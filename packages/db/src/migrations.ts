@@ -548,7 +548,17 @@ export function runMigrations(ledger: MigrationLedger, path: string): void {
     } },
     // 2026-11-27 (docs/plans/condense-1127.md §C): about 340 event names condensed into 47 families, history included; the two progress
     // ticks left the ledger. The mapping lives only in event-condense.ts, which `importSnapshot` also runs on what it reads.
-    { version: 28, up: () => { condenseEventTypes(ledger.db); } }
+    { version: 28, up: () => { condenseEventTypes(ledger.db); } },
+    // The change feed (docs/plans/realtime-sync-1128.md §2.1): one row per write to a workspace's rows, filled by triggers the store
+    // installs on the hosted beta, read by linked devices through `GET /api/device/changes`. Not exported; pruned after seven days.
+    { version: 29, up: () => {
+      ledger.db.exec(`
+        CREATE TABLE IF NOT EXISTS row_changes (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, table_name TEXT NOT NULL, pk_json TEXT NOT NULL,
+          op TEXT NOT NULL CHECK(op IN ('u','d')), at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS row_changes_by_workspace ON row_changes(workspace_id, seq);
+        CREATE INDEX IF NOT EXISTS row_changes_by_time ON row_changes(at);`);
+    } }
   ];
 
   const current = Number(ledger.db.pragma("user_version", { simple: true }));

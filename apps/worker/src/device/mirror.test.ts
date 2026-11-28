@@ -5,8 +5,8 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { SOURCE_FOLDERS_SETTING, sourceFolderIndexSetting } from "@crossline/core";
-import { CrosslineStore, mirrorSnapshot } from "@crossline/db";
-import { installVersion, mirrorPass } from "./mirror";
+import { CrosslineStore, mirrorChanges, mirrorSnapshot } from "@crossline/db";
+import { installVersion, mirrorPass, nextMirrorDelay } from "./mirror";
 import { readDeviceState } from "./payloads";
 
 let dir: string;
@@ -109,4 +109,63 @@ test("a site ledger newer than this install says to update, and is not fetched a
   try { await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link, state, fetch: fetchImpl }); }
   finally { if (previous === undefined) delete process.env.CROSSLINE_APP_VERSION; else process.env.CROSSLINE_APP_VERSION = previous; }
   expect(calls).toHaveLength(2);
+});
+
+test("after a snapshot from a site with the feed, the device follows the feed row by row and falls back to a snapshot on reset", async () => {
+  server.installChangeFeed();
+  server.setSetting(sw, "schedule.lineShares", "start");
+  const paths: string[] = [];
+  let resetNext = false;
+  const fetchImpl = (async (url: URL) => {
+    paths.push(url.pathname);
+    const body = url.pathname === "/api/device/changes"
+      ? (resetNext ? { ...mirrorChanges(server, sw, 0), reset: true, changes: [] } : mirrorChanges(server, sw, Number(url.searchParams.get("since")), 2))
+      : { ...mirrorSnapshot(server, sw), seq: server.changeSeq() };
+    return new Response(new Uint8Array(gzipSync(JSON.stringify(body))), { headers: { etag: "\"e\"" } });
+  }) as unknown as typeof fetch;
+  const state = readDeviceState(path.join(dir, "device"));
+  const run = () => mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link, state, fetch: fetchImpl, waitSeconds: 0 });
+
+  const first = await run();
+  expect(first.seq).toBe(server.changeSeq());
+  expect(nextMirrorDelay(first)).toBe(1_000);
+  expect(local.getSetting(lw, "schedule.lineShares")).toBe("start");
+
+  // Three changes, two per batch: one pass reads both batches.
+  server.setSetting(sw, "schedule.lineShares", "phone");
+  server.setSetting(sw, "plan.a", "1");
+  server.setSetting(sw, "plan.b", "2");
+  const second = await run();
+  expect(paths.slice(1)).toEqual(["/api/device/changes", "/api/device/changes"]);
+  expect(second).toMatchObject({ seq: server.changeSeq(), at: second.checkedAt });
+  expect(local.getSetting(lw, "schedule.lineShares")).toBe("phone");
+  expect(local.getSetting(lw, "plan.b")).toBe("2");
+
+  // Nothing new: the feed answers empty and nothing is written.
+  const quiet = await run();
+  expect(quiet.at).toBe(second.at);
+
+  // The feed no longer reaches back: a whole snapshot, without the ETag, and its number taken.
+  resetNext = true;
+  server.setSetting(sw, "schedule.lineShares", "after reset");
+  const before = paths.length;
+  const reset = await run();
+  expect(paths.slice(before)).toEqual(["/api/device/changes", "/api/device/snapshot"]);
+  expect(reset.seq).toBe(server.changeSeq());
+  expect(local.getSetting(lw, "schedule.lineShares")).toBe("after reset");
+});
+
+test("a site without the feed (404) keeps the device on the ten-minute snapshot", async () => {
+  const state = readDeviceState(path.join(dir, "device"));
+  state.mirror = { seq: 5 };
+  const paths: string[] = [];
+  const fetchImpl = (async (url: URL) => {
+    paths.push(url.pathname);
+    if (url.pathname === "/api/device/changes") return new Response("not found", { status: 404 });
+    return new Response(new Uint8Array(gzipSync(JSON.stringify(mirrorSnapshot(server, sw)))), { headers: { etag: "\"e\"" } });
+  }) as unknown as typeof fetch;
+  const outcome = await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link, state, fetch: fetchImpl, waitSeconds: 0 });
+  expect(paths).toEqual(["/api/device/changes", "/api/device/snapshot"]);
+  expect(outcome.seq).toBeUndefined();
+  expect(nextMirrorDelay(outcome)).toBe(10 * 60_000);
 });

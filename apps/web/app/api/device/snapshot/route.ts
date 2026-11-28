@@ -17,11 +17,15 @@ export async function GET(request: Request) {
   const access = deviceAccess(request, { needsKey: false });
   if ("response" in access) return access.response;
   const workspaceId = access.ctx.workspaceId;
-  const json = JSON.stringify(mirrorSnapshot(getStore(), workspaceId));
+  // The feed's number before the rows are read: a change landing in between is sent again by the feed, and applying it twice is harmless.
+  const seq = getStore().changeSeq();
+  const snapshot = mirrorSnapshot(getStore(), workspaceId);
+  const json = JSON.stringify(snapshot);
+  // The hash leaves `seq` out: it moves with every write in the file, this request's own bookkeeping included.
   const etag = `"${createHash("sha256").update(json).digest("hex").slice(0, 40)}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
   const now = Date.now();
   if (now - (lastBody.get(workspaceId) ?? 0) < 60_000) return Response.json({ ok: false, code: "DEVICE_SNAPSHOT_TOO_SOON" }, { status: 429, headers: { "retry-after": "60" } });
   lastBody.set(workspaceId, now);
-  return new Response(new Uint8Array(gzipSync(json)), { headers: { "content-type": "application/gzip", etag, "cache-control": "no-store" } });
+  return new Response(new Uint8Array(gzipSync(JSON.stringify({ ...snapshot, seq }))), { headers: { "content-type": "application/gzip", etag, "cache-control": "no-store" } });
 }

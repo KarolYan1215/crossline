@@ -79,7 +79,11 @@
 2026-11-03，本人要求「本机账本和服务器账本始终同步，不管是谁的账号」。此前设备的本机账本停在连接那天，越来越旧；断开设备模式后回到完整模式，看到的也是那天的账本。
 
 - **方向只有一个：服务器到本机。** 设备不经这条路往上写任何东西（往上只有发件箱），所以没有冲突要合并，模型工作也不会跑两遍。任何账号连上的设备都这样，不只本人的。
-- **多久一次：** 设备 worker 启动时一次，之后每 10 分钟一次（`apps/worker/src/device/mirror.ts` `mirrorPass`，`MIRROR_INTERVAL_MS`）。
+- **多久一次：** 设备 worker 启动时取一次整份；托管站有改动流时（2026-11-28 起，docs/plans/realtime-sync-1128.md §2.1）之后一直跟着改动流走，手机上的改动约一秒到本机；托管站还没有改动流（旧版本，`/api/device/changes` 回 404）时仍每 10 分钟取一次整份（`apps/worker/src/device/mirror.ts` `mirrorPass`、`nextMirrorDelay`）。
+- **改动流：** 托管站（只在 `CROSSLINE_PUBLIC_BETA=1` 时）打开账本时按表结构给每张带 `workspace_id` 且有主键的表装 `AFTER INSERT/UPDATE/DELETE` 触发器（`installChangeFeed`，`rc_<表>_i/u/d`；身份表、`model_usage`、`activity_segments`、`beta_invites` 不装，见 `CHANGE_FEED_SKIPPED_TABLES`），把改动的主键写进 `row_changes`（迁移 29，派生表，不导出），保留 7 天（`pruneChanges`）。
+  - `GET /api/device/changes?since=<seq>&wait=<秒>`：设备令牌；有改动立刻返回，没有就最多挂 25 秒，每半秒看一次。每个主键只给一次、给现在的整行（已删的只给主键，`op: "d"`），过滤与整份镜像相同（`mirrorChanges`）；一批最多 500 行，`more: true` 时接着取。`since` 比改动流现有的还早（剪掉了）或比现在还新（账本被换过）时回 `reset: true`，本机重新取整份。
+  - 整份镜像带上取它那一刻的 `seq`（ETag 不算它），本机从这个数接着取改动流；同一行在两者之间改了会再发一遍，按主键再写一次无害。
+  - 本机在一个事务里按主键写入或删除（`applyMirrorChanges` → `applyRows`，INSERT OR REPLACE），保留本机自己的行、改写工作区 id 和本人 id、记住同一文件的孪生 id（`twins`，存在 `state.json`），表或列不认识时与整份镜像一样报「需要更新这台电脑上的 Crossline」。
 - **托管站：** `GET /api/device/snapshot`，设备令牌（与其他 `/api/device/*` 同一个 `deviceAccess`），返回该账号工作区的 `mirrorSnapshot`（`packages/db/src/mirror.ts`）gzip 压缩，`content-type: application/gzip`。
   - 不发：身份表（principals、workspaces、成员、设备租约、Tailscale 绑定、审计）；机器专属设置 `MACHINE_SETTINGS`（与 `migrate-workspace.ts --keep-settings` 同一份，现在从 `@crossline/db` 导出）；所有 `*.token.sha256`；托管站自己的 `device.*`、`node.*` 记账。
   - ETag 是返回内容的哈希，带 `If-None-Match` 且没变时回 304。没用 `changeToken()`：它随整个文件的任何一次写入都变，连这次请求自己写的 `device.recent` 也算，永远对不上。
@@ -95,7 +99,7 @@
   - 发件箱、设备状态文件、令牌本来就在账本之外，不受影响。
 - **不复制文件。** 镜像的是账本；托管站的 `materials`、`sources`、画像文件不下载，账本里指向服务器路径的 `uri` 在本机打不开。设备模式下页面都去托管站，不影响使用。
 - **备份：** 每天第一次替换前，用 SQLite 在线备份把整个账本复制成 `crossline.db.mirror-<日期>.bak`，留最近 3 份。
-- **状态：** 记在设备状态文件（`data/device/state.json` 的 `mirror`：上次同步、上次检查、ETag、错误），不在账本里，因为账本会被替换。`/device` 页面「本机账本」一行显示「本机账本已与服务器同步：<时间>」，失败时显示错误代码，十分钟后自动再试；失败后下一次不带 ETag，重新取整份。
+- **状态：** 记在设备状态文件（`data/device/state.json` 的 `mirror`：上次同步、上次检查、ETag、错误、改动流的 `seq` 和 `twins`），不在账本里，因为账本会被替换。`/device` 页面「本机账本」一行显示「本机账本已与服务器同步：<时间>」，失败时显示错误代码；跟着改动流时一分钟后再试，否则十分钟；失败后下一次不带 ETag，重新取整份。
 - **两边代码版本要接近。** 托管站比本机多出的表或列，导入会拒绝（`RESTORE_UNKNOWN_TABLE` / `RESTORE_UNKNOWN_COLUMN`），页面上显示这个错误；更新本机的 Crossline 即可。本机更新、服务器旧没有问题。
 
 ## 接口
@@ -105,6 +109,7 @@
 - `GET/POST/DELETE /api/device/token`：会话登录，查看、生成、撤销设备令牌。
 - `GET /api/device/hello`：设备令牌，确认连接。
 - `GET /api/device/snapshot`：设备令牌，本账号账本的镜像（见上一节）。GET，不在 CSRF 发现式测试的范围里。
+- `GET /api/device/changes`：设备令牌，改动流的长轮询（见上一节）。GET，不在 CSRF 发现式测试的范围里。
 - `POST /api/device/activity`、`/api/device/sources`、`/api/device/recordings`：设备令牌，只接受上面说的形状，未知字段一律忽略；每小时最多 600 次。
 - `POST /api/device/folder-screen`：设备令牌，只收文件清单（路径、大小、日期），转给托管 worker 的文件夹筛选，答要留的路径；没有模型答复时答 `FOLDER_SCREEN_UNAVAILABLE`，设备改留最近改过的文件。
 

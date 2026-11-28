@@ -7,7 +7,7 @@ import { readLocale } from "./locale";
 import type { RelationExtras, StoredMilestone, StoredMilestoneAnchor, StoredMilestoneRelation, StoredMilestoneTemplate } from "./milestone-types";
 import type { CapacityCommitment, EvidenceClaimInput, RecordEvidenceRow, StepPlanInput, StoredCapture, StoredCaptureAttachment, StoredDurationObservation, StoredEvidenceClaim, StoredExecution, StoredMaterial, StoredPlanVersion, StoredStepPlan, StoredTaskStep, StoredWaitingItem, StoredWorkOrder } from "./work-order-types";
 import type { ModelUsageSummary, RecentActivityEntry, StoredActivitySegment, StoredEnergyObservation, StoredModelUsage } from "./signal-types";
-import { DERIVED_TABLES, LEDGER_SCHEMA, RETIRED_COLUMNS, RETIRED_TABLES } from "./schema";
+import { CHANGE_FEED_SKIPPED_TABLES, DERIVED_TABLES, LEDGER_SCHEMA, RETIRED_COLUMNS, RETIRED_TABLES } from "./schema";
 import { runMigrations } from "./migrations";
 import { type DocChunk, type DocChunkHit, type StoredBackgroundFact, type StoredDiligenceReport, type StoredLesson, type StoredOnboardingMessage, type StoredOnboardingSession, type StoredOpportunity, type StoredPreference, type StoredProfileFact, type StoredProject, type StoredSentence, type StoredSourceDocument, type UsedRef, LAPSING_PREFERENCE_SOURCES, LESSON_LAPSE_DAYS, PREFERENCE_LAPSE_DAYS, STATED_PREFERENCE_SOURCES } from "./profile-types";
 import type { ConversationRole, StoredAssistantAttachment, StoredAssistantThread, StoredConversation, StoredConversationMessage } from "./conversation-types";
@@ -142,6 +142,10 @@ export class CrosslineStore {
     if (hasLegacyTasks) this.#migrateLegacyTasks();
     this.#runMigrations(path);
     this.#markPromotedCaptures();
+    // The hosted beta serves its ledger to linked devices row by row (docs/plans/realtime-sync-1128.md §2.1); everywhere else the feed's
+    // old rows are only pruned. `CROSSLINE_PUBLIC_BETA` is what already marks the hosted beta (`assistantAvailable`).
+    if (process.env.CROSSLINE_PUBLIC_BETA === "1") this.installChangeFeed();
+    this.pruneChanges();
   }
 
   /** Each row the query returns (shaped like the retired `plan_changes`) becomes a `plan.changed` `change_archived` event; the migration and the restore share it. */
@@ -3693,6 +3697,121 @@ export class CrosslineStore {
     // A table created or dropped by this connection moves neither of the two above; the store's own row cache must not outlive it.
     const schema = this.#prepare("PRAGMA schema_version").pluck().get();
     return `${String(dataVersion)}:${String(ownChanges)}:${String(schema)}`;
+  }
+
+  /**
+   * The change feed's triggers (docs/plans/realtime-sync-1128.md §2.1): every insert, update and delete on a workspace's rows writes the
+   * row's key to `row_changes`. Found from the schema, so a new table is covered the day it exists; a trigger whose table changed is
+   * written again. Idempotent; the tables in `CHANGE_FEED_SKIPPED_TABLES` and tables with no key get none. Returns how many it keeps.
+   */
+  installChangeFeed(): number {
+    if (!this.#hasTable("row_changes")) return 0;
+    const at = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+    const wanted = new Map<string, string>();
+    for (const table of this.tableNames()) {
+      if (CHANGE_FEED_SKIPPED_TABLES.includes(table) || !this.#columnsOf(table).includes("workspace_id")) continue;
+      const key = this.tableKeys(table).unique[0];
+      if (!key?.length) continue;
+      const keyOf = (side: string) => `json_array(${key.map((column) => `${side}."${column}"`).join(", ")})`;
+      const row = (side: string, op: string) =>
+        `INSERT INTO row_changes (workspace_id, table_name, pk_json, op, at) VALUES (${side}.workspace_id, '${table}', ${keyOf(side)}, '${op}', ${at});`;
+      wanted.set(`rc_${table}_i`, `CREATE TRIGGER rc_${table}_i AFTER INSERT ON "${table}" BEGIN ${row("NEW", "u")} END`);
+      // A key or workspace that changes leaves its old key behind as a delete.
+      wanted.set(`rc_${table}_u`, `CREATE TRIGGER rc_${table}_u AFTER UPDATE ON "${table}" BEGIN ${row("NEW", "u")} INSERT INTO row_changes `
+        + `(workspace_id, table_name, pk_json, op, at) SELECT OLD.workspace_id, '${table}', ${keyOf("OLD")}, 'd', ${at} `
+        + `WHERE ${keyOf("OLD")} <> ${keyOf("NEW")} OR OLD.workspace_id <> NEW.workspace_id; END`);
+      wanted.set(`rc_${table}_d`, `CREATE TRIGGER rc_${table}_d AFTER DELETE ON "${table}" BEGIN ${row("OLD", "d")} END`);
+    }
+    const existing = new Map((this.#prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND substr(name, 1, 3) = 'rc_'")
+      .all() as Array<{ name: string; sql: string }>).map((trigger) => [trigger.name, trigger.sql]));
+    const same = [...wanted].every(([name, sql]) => existing.get(name) === sql) && [...existing.keys()].every((name) => wanted.has(name));
+    if (same) return wanted.size;
+    this.#db.transaction(() => {
+      for (const [name, sql] of existing) if (wanted.get(name) !== sql) this.#db.exec(`DROP TRIGGER IF EXISTS "${name}"`);
+      for (const [name, sql] of wanted) if (existing.get(name) !== sql) this.#db.exec(sql);
+    }).immediate();
+    return wanted.size;
+  }
+
+  /** Drops the feed's rows older than `days` (seven by default). */
+  pruneChanges(days = 7, now = new Date()): number {
+    if (!this.#hasTable("row_changes")) return 0;
+    return this.#prepare("DELETE FROM row_changes WHERE at < ?").run(new Date(now.getTime() - days * 86_400_000).toISOString()).changes;
+  }
+
+  /** The last number the feed handed out (0 before the first change): what a whole snapshot is taken at. */
+  changeSeq(): number {
+    if (!this.#hasTable("row_changes")) return 0;
+    return Number(this.#prepare("SELECT seq FROM sqlite_sequence WHERE name = 'row_changes'").pluck().get() ?? 0);
+  }
+
+  /**
+   * One workspace's changes after `since`, at most `limit` feed rows, each key once with the row as it is now (`op: "d"` when it is
+   * gone). `reset` when `since` lies outside what the feed still holds — pruned past it, or a ledger replaced under it — and the reader
+   * must take a whole snapshot again. Read in one transaction, so the rows and `seq` agree.
+   */
+  changesSince(workspaceId: string, since: number, limit = 500): { seq: number; reset: boolean; more: boolean;
+    changes: Array<{ table: string; op: "u" | "d"; key: Record<string, string | number | null>; row?: Record<string, string | number | null> }> } {
+    return this.#db.transaction(() => {
+      const current = this.changeSeq();
+      const lowest = Number(this.#prepare("SELECT MIN(seq) FROM row_changes").pluck().get() ?? current + 1);
+      if (since > current || since < lowest - 1) return { seq: current, reset: true, more: false, changes: [] };
+      const feed = this.#prepare("SELECT seq, table_name, pk_json FROM row_changes WHERE workspace_id = ? AND seq > ? ORDER BY seq LIMIT ?")
+        .all(workspaceId, since, limit) as Array<{ seq: number; table_name: string; pk_json: string }>;
+      const latest = new Map<string, { table: string; values: Array<string | number | null> }>();
+      for (const item of feed) {
+        const id = JSON.stringify([item.table_name, item.pk_json]);
+        latest.delete(id);
+        latest.set(id, { table: item.table_name, values: JSON.parse(item.pk_json) as Array<string | number | null> });
+      }
+      const known = new Set(this.tableNames());
+      const changes = [...latest.values()].filter(({ table }) => known.has(table)).map(({ table, values }) => {
+        const columns = this.tableKeys(table).unique[0] ?? [];
+        const key = Object.fromEntries(columns.map((column, index) => [column, values[index] ?? null]));
+        const row = this.rowByKey(table, key);
+        return row && row.workspace_id === workspaceId ? { table, op: "u" as const, key, row } : { table, op: "d" as const, key };
+      });
+      // A full batch says there is more; an empty one moves the reader to the feed's end, past other workspaces' changes.
+      return { seq: feed.length === limit ? feed[feed.length - 1]!.seq : current, reset: false, more: feed.length === limit, changes };
+    })();
+  }
+
+  /** The row of `table` whose columns equal `key`, or undefined. Names are checked against the schema. */
+  rowByKey(table: string, key: Record<string, string | number | null>): Record<string, string | number | null> | undefined {
+    if (!this.tableNames().includes(table)) throw new Error("UNKNOWN_TABLE");
+    const columns = new Set(this.#columnsOf(table));
+    const names = Object.keys(key);
+    if (!names.length || names.some((name) => !columns.has(name))) throw new Error("UNKNOWN_COLUMN");
+    return this.#prepare(`SELECT * FROM "${table}" WHERE ${names.map((name) => `"${name}" IS ?`).join(" AND ")}`)
+      .get(...names.map((name) => key[name] ?? null)) as Record<string, string | number | null> | undefined;
+  }
+
+  /**
+   * Writes rows a linked device received from the change feed: each upsert replaces whatever row it clashes with on a key (the server is
+   * the authority), each delete removes the row with that key. A table or column this copy does not know is refused by name, as a
+   * restore refuses it. A changed document's passages are cut again. The caller holds the transaction.
+   */
+  applyRows(table: string, upserts: Array<Record<string, string | number | null>>, deletes: Array<Record<string, string | number | null>>): void {
+    if (!this.tableNames().includes(table)) throw new Error(`RESTORE_UNKNOWN_TABLE:${table}`);
+    const columns = new Set(this.#columnsOf(table));
+    const where = (names: string[]) => names.map((name) => `"${name}" IS ?`).join(" AND ");
+    for (const key of deletes) {
+      const names = Object.keys(key);
+      if (!names.length || names.some((name) => !columns.has(name))) throw new Error(`RESTORE_UNKNOWN_COLUMN:${table}`);
+      if (table === "source_documents" && typeof key.id === "string") this.#prepare("DELETE FROM doc_chunks WHERE document_id = ?").run(key.id);
+      this.#prepare(`DELETE FROM "${table}" WHERE ${where(names)}`).run(...names.map((name) => key[name] ?? null));
+    }
+    for (const row of upserts) {
+      const names = Object.keys(row);
+      const unknown = names.find((name) => !columns.has(name));
+      if (unknown) throw new Error(`RESTORE_UNKNOWN_COLUMN:${table}.${unknown}`);
+      this.#prepare(`INSERT OR REPLACE INTO "${table}" (${names.map((name) => `"${name}"`).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`)
+        .run(...names.map((name) => row[name] ?? null));
+      if (table === "source_documents" && typeof row.id === "string" && typeof row.workspace_id === "string") {
+        this.#prepare("DELETE FROM doc_chunks WHERE document_id = ?").run(row.id);
+        this.#indexDocument(row.workspace_id, row.id);
+      }
+    }
   }
 
   close(): void {

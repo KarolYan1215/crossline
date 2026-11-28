@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
-import { isWorkspaceMirror, replaceWorkspaceFrom, type CrosslineStore } from "@crossline/db";
+import { applyMirrorChanges, isMirrorChanges, isWorkspaceMirror, replaceWorkspaceFrom, type CrosslineStore } from "@crossline/db";
 import { tOfWorkspace } from "../locale";
 import { folderDocuments } from "../source-folders";
 import type { DeviceState } from "./payloads";
@@ -19,7 +19,19 @@ export const MIRROR_BACKUPS_KEPT = 3;
  * `error` is what the device page shows; `code` names it. `outdated` is the install (`installVersion`) on which the site's ledger was
  * found newer than this computer's schema: no further fetch is made until the installed version changes.
  */
-export type MirrorState = { at?: string; etag?: string; checkedAt?: string; error?: string; errorAt?: string; code?: string; outdated?: string };
+export type MirrorState = { at?: string; etag?: string; checkedAt?: string; error?: string; errorAt?: string; code?: string; outdated?: string;
+  /** The change feed's number this copy holds (docs/plans/realtime-sync-1128.md §2.1); absent until a site that has the feed sent a snapshot. */
+  seq?: number;
+  /** Site file id → this computer's id of the same file, so later feed batches name the local one. */
+  twins?: Record<string, string> };
+
+/** How long one feed request waits on the site for a change; the next one goes out as soon as it answers. */
+export const FEED_WAIT_SECONDS = 25;
+/** After a failed feed request, before the next. */
+export const FEED_RETRY_MS = 60_000;
+/** When the next mirror pass is due: at once while following the feed, after a minute when it failed, else the old ten minutes. */
+export const nextMirrorDelay = (mirror: MirrorState | undefined) =>
+  mirror?.seq === undefined ? MIRROR_INTERVAL_MS : mirror.error ? FEED_RETRY_MS : 1_000;
 
 export const DEVICE_INSTALL_OUTDATED = "DEVICE_INSTALL_OUTDATED";
 /** What changes when this computer's Crossline is updated: the launcher's release and the ledger schema the code migrated to. */
@@ -55,7 +67,7 @@ async function backupOnce(store: CrosslineStore, ledger: string, now: Date): Pro
  * outcome in `state.mirror`, outside the ledger (the ledger is what gets replaced); a failure is said there and tried again next pass.
  */
 export async function mirrorPass(input: { store: CrosslineStore; ledger: string; workspaceId: string | undefined; link: { url: string; token: string | undefined };
-  state: DeviceState; fetch?: typeof fetch; now?: Date }): Promise<MirrorState> {
+  state: DeviceState; fetch?: typeof fetch; now?: Date; waitSeconds?: number }): Promise<MirrorState> {
   const { store, workspaceId, link, state } = input;
   const now = input.now ?? new Date();
   const previous = state.mirror ?? {};
@@ -66,20 +78,51 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
   const installed = installVersion(store);
   // The site's ledger has tables or columns this install does not know: fetching again changes nothing until it is updated.
   if (previous.code === DEVICE_INSTALL_OUTDATED && previous.outdated === installed) return previous;
+  const get = (route: string, headers: Record<string, string> = {}, timeoutMs = 5 * 60_000) =>
+    (input.fetch ?? fetch)(new URL(route, link.url), { signal: AbortSignal.timeout(timeoutMs), headers: { authorization: `Bearer ${link.token}`, ...headers } });
+  const recordingShas = () => store.listEvents(workspaceId, { type: "recording.changed", change: ["transcribed", "silent"] }).map((event) => event.entityId);
+  // Recordings the site transcribed itself (the phone's inbox) reach this ledger too: they are the site's, never this device's to send.
+  const adoptSiteRecordings = (ours: Set<string>) => { state.recordings = [...new Set([...state.recordings, ...recordingShas().filter((sha) => !ours.has(sha))])]; };
   try {
-    const response = await (input.fetch ?? fetch)(new URL("/api/device/snapshot", link.url), { signal: AbortSignal.timeout(5 * 60_000),
-      headers: { authorization: `Bearer ${link.token}`, ...(previous.etag && !previous.error ? { "if-none-match": previous.etag } : {}) } });
+    // Following the feed (docs/plans/realtime-sync-1128.md §2.1): changes after the number held, applied row by row, until the site has
+    // no more. A site without the feed (404) or one whose feed no longer reaches back (`reset`) sends a whole snapshot instead.
+    if (previous.seq !== undefined && !previous.error) {
+      let seq = previous.seq, twins = previous.twins ?? {}, applied = 0, snapshot = false;
+      for (let round = 0; round < 20; round++) {
+        const wait = round === 0 ? input.waitSeconds ?? FEED_WAIT_SECONDS : 0;
+        const response = await get(`/api/device/changes?since=${seq}&wait=${wait}`, {}, (wait + 60) * 1000);
+        if (response.status === 404) { snapshot = true; break; }
+        if (!response.ok) return failed(`DEVICE_MIRROR_HTTP_${response.status}`);
+        const feed = JSON.parse(gunzipSync(Buffer.from(await response.arrayBuffer())).toString("utf8")) as unknown;
+        if (!isMirrorChanges(feed)) return failed("DEVICE_MIRROR_INVALID");
+        if (feed.reset) { snapshot = true; break; }
+        if (feed.changes.length) {
+          await backupOnce(store, input.ledger, now);
+          const ours = new Set(recordingShas());
+          const result = applyMirrorChanges(store, feed, { workspaceId, keep: deviceKeeps(store, workspaceId), spare: ["activity_segments"], twins });
+          twins = result.twins;
+          applied += result.applied;
+          adoptSiteRecordings(ours);
+        }
+        seq = feed.seq;
+        if (!feed.more) break;
+      }
+      if (!snapshot) return (state.mirror = { ...kept, seq, twins, checkedAt: now.toISOString(), ...(applied ? { at: now.toISOString() } : {}) });
+    }
+    // A whole snapshot. The ETag only while not following a feed: after a reset the whole body is needed, and its `seq` with it.
+    const useEtag = previous.etag && !previous.error && previous.seq === undefined;
+    const response = await get("/api/device/snapshot", useEtag ? { "if-none-match": previous.etag! } : {});
     if (response.status === 304) return (state.mirror = { ...previous, checkedAt: now.toISOString() });
     if (!response.ok) return failed(`DEVICE_MIRROR_HTTP_${response.status}`);
     const mirror = JSON.parse(gunzipSync(Buffer.from(await response.arrayBuffer())).toString("utf8")) as unknown;
     if (!isWorkspaceMirror(mirror)) return failed("DEVICE_MIRROR_INVALID");
     await backupOnce(store, input.ledger, now);
-    const recordingShas = () => store.listEvents(workspaceId, { type: "recording.changed", change: ["transcribed", "silent"] }).map((event) => event.entityId);
     const ours = new Set(recordingShas());
-    replaceWorkspaceFrom(store, mirror, { workspaceId, keep: deviceKeeps(store, workspaceId), spare: ["activity_segments"] });
-    // Recordings the site transcribed itself (the phone's inbox) are now in this ledger too: they are the site's, never this device's to send.
-    state.recordings = [...new Set([...state.recordings, ...recordingShas().filter((sha) => !ours.has(sha))])];
-    return (state.mirror = { at: now.toISOString(), checkedAt: now.toISOString(), etag: response.headers.get("etag") ?? "" });
+    let twins: Record<string, string> = {};
+    replaceWorkspaceFrom(store, mirror, { workspaceId, keep: deviceKeeps(store, workspaceId), spare: ["activity_segments"], onTwins: (found) => { twins = found; } });
+    adoptSiteRecordings(ours);
+    return (state.mirror = { at: now.toISOString(), checkedAt: now.toISOString(), etag: response.headers.get("etag") ?? "",
+      ...(typeof mirror.seq === "number" ? { seq: mirror.seq, twins } : {}) });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/^RESTORE_UNKNOWN_(?:TABLE|COLUMN)/.test(message))

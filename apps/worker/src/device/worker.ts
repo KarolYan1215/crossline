@@ -20,7 +20,7 @@ import { loginNodeWithApiKey, readNodeAccount, type NodeAccount } from "../node/
 import { createDeviceLinkService, nodeEnabled, nodeLevel, type DeviceLink } from "./link";
 import { REMOTE_READ_MAX_BYTES } from "@crossline/core/remote-control";
 import type { RemoteHooks } from "../node/remote";
-import { MIRROR_INTERVAL_MS, mirrorPass } from "./mirror";
+import { mirrorPass, nextMirrorDelay } from "./mirror";
 import { DEVICE_PASSES } from "./mode";
 import { createOutbox, type OutboxItem, type SendResult } from "./outbox";
 import { activityItem, commitItems, readDeviceState, recordingItems, reviveDocuments, sourceItems, tooLargeForSite, writeDeviceState, type QueuedItem } from "./payloads";
@@ -266,23 +266,26 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
     await flush();
   };
 
-  // The hosted ledger, mirrored onto this computer's workspace (server to device only), at start and every ten minutes.
+  // The hosted ledger, mirrored onto this computer's workspace (server to device only): a snapshot at start, then the site's change
+  // feed followed without a pause (docs/plans/realtime-sync-1128.md §2.1), or every ten minutes from a site without the feed.
   let mirroring = false;
-  const mirror = async () => {
+  const mirror = async (waitSeconds?: number) => {
     if (mirroring) return;
     mirroring = true;
     try {
-      const outcome = await mirrorPass({ store, ledger: path.join(dataDir, "crossline.db"), workspaceId: owner, link, state, fetch: fetchImpl });
+      const outcome = await mirrorPass({ store, ledger: path.join(dataDir, "crossline.db"), workspaceId: owner, link, state, fetch: fetchImpl,
+        ...(waitSeconds === undefined ? {} : { waitSeconds }) });
       writeDeviceState(deviceDir, state);
       if (outcome.error) log({ type: "device.mirror_failed", error: outcome.error });
       else if (outcome.at === outcome.checkedAt) log({ type: "device.mirrored", at: outcome.at });
     } finally { mirroring = false; }
   };
 
-  await step("mirror", mirror);
+  await step("mirror", () => mirror(0));
   await pass();
   if (options.runOnce) { await server?.stop(); return; }
-  setInterval(() => { void step("mirror", mirror); }, MIRROR_INTERVAL_MS);
+  const follow = () => { setTimeout(() => { void step("mirror", () => mirror()).finally(follow); }, nextMirrorDelay(state.mirror)); };
+  follow();
   // Activity changes by the minute: looked at every two minutes and sent when it changed; the full pass on the worker's own interval.
   setInterval(() => { void step("activity", activity).then(flush); }, 2 * 60_000);
   let passing = false;
