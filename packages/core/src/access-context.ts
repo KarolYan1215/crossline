@@ -20,7 +20,8 @@ export type AccessContext = {
   };
   /** `device-token`: a phone shortcut's bearer token, scoped to one kind of write (docs/energy-and-ecosystem.md §5). */
   /** `mcp`: an outside agent (Claude, ChatGPT, Codex) calling the MCP server with a token the person made for it (docs/mcp-server.md). */
-  authMethod: "session" | "tailscale-binding" | "system-job" | "device-token" | "mcp";
+  /** `replica`: a write the person made on a linked computer's own page, forwarded by its worker with the device token (docs/plans/realtime-sync-1128.md §2.2). */
+  authMethod: "session" | "tailscale-binding" | "system-job" | "device-token" | "mcp" | "replica";
   requestId: string;
   /** With `authMethod: "mcp"`: the name the person gave the token (「Claude Code」), recorded on every change made through it. */
   via?: string;

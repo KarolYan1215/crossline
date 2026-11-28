@@ -20,6 +20,7 @@ import { loginNodeWithApiKey, readNodeAccount, type NodeAccount } from "../node/
 import { createDeviceLinkService, nodeEnabled, nodeLevel, type DeviceLink } from "./link";
 import { REMOTE_READ_MAX_BYTES } from "@crossline/core/remote-control";
 import type { RemoteHooks } from "../node/remote";
+import { forwardToSite, validForward } from "./forward";
 import { mirrorPass, nextMirrorDelay } from "./mirror";
 import { DEVICE_PASSES } from "./mode";
 import { createOutbox, type OutboxItem, type SendResult } from "./outbox";
@@ -238,6 +239,19 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
         return signed;
       },
       status: () => ({ ...outbox.stats(), modelNeeded: state.modelNeeded ?? 0, lastPassAt: state.lastPassAt ?? null, workspaceId: owner ?? null, mirror: state.mirror ?? null }) }),
+    // A write on this computer's own page goes to the site as the person's (docs/plans/realtime-sync-1128.md §2.2): only the machine's
+    // owner, whose workspace this copy mirrors, and with the ids of the site's copy in place of this one's.
+    forward: async (workspaceId, body) => {
+      if (!owner || workspaceId !== owner) return { status: 403, body: { blocker: { code: "REPLICA_OTHER_ACCOUNT", message: "only the linked account's writes are forwarded" } } };
+      const request = validForward(body);
+      if (!request) return { status: 400, body: { blocker: { code: "REPLICA_REQUEST_INVALID", message: "invalid forward" } } };
+      const site = state.mirror?.site;
+      const localOwner = store.getWorkspaceOwnerId(owner) ?? "";
+      const twins = Object.entries(state.mirror?.twins ?? {});
+      const toLocal: Array<[string, string]> = site ? [[site.workspaceId, owner], [site.ownerId, localOwner], ...twins] : twins;
+      const toSite: Array<[string, string]> = toLocal.map(([from, to]) => [to, from]);
+      return forwardToSite({ url: link.url, token: link.token, request, fetch: fetchImpl, swaps: { toSite, toLocal }, mirror: () => state.mirror, label });
+    },
     transcription: {
       status: () => transcriber.status(),
       download: async () => {

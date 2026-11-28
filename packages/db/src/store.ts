@@ -3745,6 +3745,19 @@ export class CrosslineStore {
     return Number(this.#prepare("SELECT seq FROM sqlite_sequence WHERE name = 'row_changes'").pluck().get() ?? 0);
   }
 
+  /** One workspace's last `limit` feed rows, newest first, with their keys (what `lastTravellingSeq` looks through). */
+  latestChanges(workspaceId: string, limit = 200): Array<{ seq: number; table: string; key: Record<string, string | number | null> }> {
+    if (!this.#hasTable("row_changes")) return [];
+    const rows = this.#prepare("SELECT seq, table_name, pk_json FROM row_changes WHERE workspace_id = ? ORDER BY seq DESC LIMIT ?")
+      .all(workspaceId, limit) as Array<{ seq: number; table_name: string; pk_json: string }>;
+    const known = new Set(this.tableNames());
+    return rows.filter((row) => known.has(row.table_name)).map((row) => {
+      const columns = this.tableKeys(row.table_name).unique[0] ?? [];
+      const values = JSON.parse(row.pk_json) as Array<string | number | null>;
+      return { seq: row.seq, table: row.table_name, key: Object.fromEntries(columns.map((column, index) => [column, values[index] ?? null])) };
+    });
+  }
+
   /**
    * One workspace's changes after `since`, at most `limit` feed rows, each key once with the row as it is now (`op: "d"` when it is
    * gone). `reset` when `since` lies outside what the feed still holds — pruned past it, or a ledger replaced under it — and the reader

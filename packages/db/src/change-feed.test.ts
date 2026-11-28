@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { CHANGE_FEED_SKIPPED_TABLES } from "./schema";
-import { applyMirrorChanges, CrosslineStore, mirrorChanges, type MirrorChanges } from "./index";
+import { applyMirrorChanges, CrosslineStore, lastTravellingSeq, mirrorChanges, type MirrorChanges } from "./index";
 
 /** A hosted ledger with the feed on (the constructor installs it only under CROSSLINE_PUBLIC_BETA=1). */
 const hosted = () => {
@@ -120,5 +120,16 @@ test("without the feed's triggers (a local ledger) writes leave the feed empty",
   const ws = store.createPrincipalWithWorkspace("local", "个人").workspace.id;
   store.setSetting(ws, "schedule.lineShares", "{}");
   expect(store.changeSeq()).toBe(0);
+  store.close();
+});
+
+test("read-your-writes waits for the last change a device receives, never for the site's own bookkeeping", () => {
+  const store = hosted();
+  const ws = store.createPrincipalWithWorkspace("hosted", "个人").workspace.id;
+  store.setSetting(ws, "plan.note", "the write");
+  const written = store.changeSeq();
+  store.setSetting(ws, "device.recent", "[1]");
+  store.setSetting(ws, "device.token.sha256", "x".repeat(64));
+  expect(lastTravellingSeq(store, ws)).toBe(written);
   store.close();
 });

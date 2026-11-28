@@ -8,6 +8,7 @@ import { getStore } from "./crossline";
 import { currentLocalAccount, isLocalInstall } from "./local-install";
 import { timed } from "./sections";
 import { loginFor } from "./safe-next";
+import { forwardToPrimary, replicaAccess } from "./replica";
 
 /** On an installed copy every session is checked against the account the machine's Codex still holds. */
 const localAccount = () => isLocalInstall() ? currentLocalAccount : undefined;
@@ -21,8 +22,15 @@ export type ResolvedRoute = { ctx: AccessContext } | { response: Response };
  * hands back `ctx` on success instead of `undefined`, because every caller needs it next.
  */
 export async function resolveAccessContext(request: Request): Promise<ResolvedRoute> {
+  // A write forwarded from a linked computer's own page (lib/replica.ts): the device token, not a session.
+  const replica = replicaAccess(request);
+  if (replica) return replica;
   const result = await requireAccessContext(getAuth(), getStore(), request, localAccount());
-  if ("ctx" in result) return { ctx: result.ctx };
+  if ("ctx" in result) {
+    // On a linked computer the write is the hosted site's to run; its answer is returned in place of the route's.
+    const forwarded = await forwardToPrimary(request, result.ctx);
+    return forwarded ? { response: forwarded } : { ctx: result.ctx };
+  }
   const status = result.error === "UNAUTHENTICATED" ? 401 : 403;
   return { response: Response.json({ ok: false, code: result.error }, { status }) };
 }

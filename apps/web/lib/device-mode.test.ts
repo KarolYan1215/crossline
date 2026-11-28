@@ -4,7 +4,7 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { proxy } from "../proxy";
-import { devicePrimaryUrl, forgetDeviceLink, staysLocal } from "./device-mode";
+import { devicePrimaryUrl, forgetDeviceLink, replicaLive, staysLocal } from "./device-mode";
 
 let data: string;
 beforeEach(() => { data = mkdtempSync(path.join(tmpdir(), "crossline-device-mode-")); vi.stubEnv("CROSSLINE_DATA_DIR", data); forgetDeviceLink(); });
@@ -35,4 +35,17 @@ test("an address that is not https (or this machine) is not followed", () => {
   link("http://evil.example");
   expect(devicePrimaryUrl()).toBeUndefined();
   expect(visit("/").headers.get("location")).toBeNull();
+});
+
+test("a live replica (its worker follows the site's feed) renders its pages here; an outdated install goes back to the site", () => {
+  link("https://app.crossline.lol");
+  const state = (mirror: Record<string, unknown>) => { writeFileSync(path.join(data, "device", "state.json"), JSON.stringify({ salt: "s".repeat(32), mirror })); forgetDeviceLink(); };
+  state({ etag: "\"e\"" });
+  expect(replicaLive()).toBe(false);
+  expect(visit("/plan").status).toBe(307);
+  state({ seq: 42 });
+  expect(replicaLive()).toBe(true);
+  expect(visit("/plan").headers.get("location")).toBeNull();
+  state({ seq: 42, code: "DEVICE_INSTALL_OUTDATED" });
+  expect(visit("/plan").status).toBe(307);
 });

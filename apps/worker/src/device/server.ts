@@ -19,6 +19,8 @@ export type DeviceServerOptions = {
   folders: SourceFolderHandlers;
   link: { handle: (method: string, pathname: string, workspaceId: string, body: Record<string, unknown> | undefined) => Promise<{ status: number; body: unknown } | undefined> };
   transcription: { status: () => Promise<unknown>; download: () => Promise<unknown> };
+  /** A write on this computer's page, sent on to the hosted site (`device/forward.ts`); the body is the web app's, at most 40 MB as base64. */
+  forward?: (workspaceId: string, body: Record<string, unknown> | undefined) => Promise<{ status: number; body: unknown }>;
   /** The workspace's language, for the few answers this server words itself (docs/i18n.md). */
   locale?: (workspaceId: string) => Locale | undefined;
 };
@@ -43,6 +45,12 @@ export function startDeviceServer(options: DeviceServerOptions): Promise<{ serve
         if (method !== "GET" && request.headers.origin) { sendJson(response, 403, { blocker: { code: "SYNC_REQUEST_FORBIDDEN", message: "Use the local Web API" } }); return; }
         const answer = await options.link.handle(method, pathname, workspaceId, method === "GET" ? undefined : await readJsonBody(request).catch(() => undefined));
         if (answer) { sendJson(response, answer.status, answer.body); return; }
+      }
+      if (request.method === "POST" && pathname === "/v1/device/forward" && options.forward) {
+        if (request.headers.origin) { sendJson(response, 403, { blocker: { code: "SYNC_REQUEST_FORBIDDEN", message: "Use the local Web API" } }); return; }
+        const answer = await options.forward(workspaceId, await readJsonBody(request, 56 * 1024 * 1024).catch(() => undefined));
+        sendJson(response, answer.status, answer.body);
+        return;
       }
       if (request.method === "GET" && pathname === "/v1/transcription/status") { sendJson(response, 200, await options.transcription.status()); return; }
       if (request.method === "POST" && pathname === "/v1/transcription/download") {

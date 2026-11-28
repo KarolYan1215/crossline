@@ -46,6 +46,15 @@ export function mirrorChanges(store: CrosslineStore, workspaceId: string, since:
   return { format: 1, workspaceId, ownerId, seq: feed.seq, reset: feed.reset, more: feed.more, changes: feed.changes.filter(travels) };
 }
 
+/**
+ * The number of the workspace's last change a device would receive: a forwarded write is seen on the computer once its mirror holds at
+ * least this (read-your-writes, docs/plans/realtime-sync-1128.md §2.2). The hosted side's own bookkeeping (`device.recent`, written by
+ * this very request) never travels, so it is skipped — waiting for it would wait for a change that is never sent.
+ */
+export function lastTravellingSeq(store: CrosslineStore, workspaceId: string): number {
+  return store.latestChanges(workspaceId).find((change) => travels({ table: change.table, op: "u", key: change.key }))?.seq ?? 0;
+}
+
 export function isMirrorChanges(value: unknown): value is MirrorChanges {
   const feed = value as Partial<MirrorChanges> | null;
   return Boolean(feed) && feed!.format === 1 && typeof feed!.workspaceId === "string" && typeof feed!.ownerId === "string"

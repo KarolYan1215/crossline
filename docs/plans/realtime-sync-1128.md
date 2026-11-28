@@ -132,6 +132,8 @@
   - 2026-11-28 已做（未提交、未上线）：迁移 29 `row_changes`；`installChangeFeed` / `changesSince` / `applyRows`（`packages/db/src/store.ts`）；`mirrorChanges` / `applyMirrorChanges`（`packages/db/src/mirror.ts`）；`GET /api/device/changes`；整份镜像带 `seq`；设备 worker 跟着改动流走（`mirrorPass`、`nextMirrorDelay`）。测试：`packages/db/src/change-feed.test.ts`、`apps/worker/src/device/mirror.test.ts`。
   - 还没做：文件按需下载（`/api/device/file/<id>`）、工作区 id 统一（现在每批仍按字符串改写 id）；端到端「任一边写入，另一边 2 秒内看到」还没在真实托管实例上跑。
 - **P2 写入转发**：`replica` 令牌、`proxy.ts` 转发与本机白名单、读己之写、本机页面不再重定向。
+  - 2026-11-28 已做（未提交、未上线），细节在 docs/device-mode.md「实时副本」：没有另发一种令牌，按决定 2 的原话由**设备令牌**本身做 `replica`（`x-crossline-replica: 1` 加设备令牌，托管 beta 上才认，`authMethod: "replica"`），本人不用再贴一次令牌；转发不在 `proxy.ts` 里做，而在 `resolveAccessContext` 里（每条路由读请求体之前都调它，本机的跨站检查和会话照旧先过），经设备 worker 发出（令牌只在 worker 手里）；读己之写由 worker 问 `/api/device/seq` 再等本机镜像；页面只在本机已跟着改动流时才在本机渲染（`replicaLive`）。测试：`apps/web/lib/replica.test.ts`、`apps/worker/src/device/forward.test.ts`、`apps/web/lib/device-mode.test.ts`、`packages/db/src/change-feed.test.ts`。
+  - 还没做：没核对过本机渲染的页面里是否有服务端组件直接问本机 supervisor（设备模式下它答「模型工作在网页版进行」），归 P3；推送订阅用的是本机的 VAPID 钥匙，留在本机，归 P3；没有在真实托管实例上端到端跑过。
 - **P3 执行端补齐**：逐项核对本地版完整模式的能力（填表、浏览器读取、shell 助手、桌面通知、本机模型提供方、HiGHS 求解）在副本模式下由节点完成；做不到的写进 device-mode.md 的「已知的损失」。
 - **P4 离线**：白名单命令进发件箱、重放、冲突进待确认。
 - **P5 合并本人的两本账**（第五节），然后本地版连上。

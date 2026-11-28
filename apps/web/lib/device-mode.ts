@@ -27,7 +27,25 @@ export function devicePrimaryUrl(now = Date.now()): string | undefined {
 }
 
 /** Forgets the cached answer (after linking or unlinking from this app, and in tests). */
-export function forgetDeviceLink(): void { cached = undefined; }
+export function forgetDeviceLink(): void { cached = undefined; live = undefined; }
+
+let live: { at: number; dir: string; value: boolean } | undefined;
+/**
+ * Whether this linked computer is a live replica (docs/plans/realtime-sync-1128.md §2.2): its worker follows the site's change feed
+ * (`mirror.seq` in `<data>/device/state.json`, written by the worker) and the site's ledger is not newer than this install. Only then
+ * do its pages render here, from its own copy, with writes forwarded; before that they go to the site as they always did.
+ */
+export function replicaLive(now = Date.now()): boolean {
+  const dir = dataDir();
+  if (live && live.dir === dir && now - live.at < 15_000) return live.value;
+  let value = false;
+  try {
+    const state = JSON.parse(readFileSync(path.join(dir, "device", "state.json"), "utf8")) as { mirror?: { seq?: unknown; code?: unknown } };
+    value = typeof state.mirror?.seq === "number" && state.mirror.code !== "DEVICE_INSTALL_OUTDATED";
+  } catch { value = false; }
+  live = { at: now, dir, value };
+  return value;
+}
 
 /** Paths that stay on this machine in device mode: the device page, signing in to reach it, and what pages load. */
 export function staysLocal(pathname: string): boolean {

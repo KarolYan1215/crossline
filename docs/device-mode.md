@@ -102,6 +102,18 @@
 - **状态：** 记在设备状态文件（`data/device/state.json` 的 `mirror`：上次同步、上次检查、ETag、错误、改动流的 `seq` 和 `twins`），不在账本里，因为账本会被替换。`/device` 页面「本机账本」一行显示「本机账本已与服务器同步：<时间>」，失败时显示错误代码；跟着改动流时一分钟后再试，否则十分钟；失败后下一次不带 ETag，重新取整份。
 - **两边代码版本要接近。** 托管站比本机多出的表或列，导入会拒绝（`RESTORE_UNKNOWN_TABLE` / `RESTORE_UNKNOWN_COLUMN`），页面上显示这个错误；更新本机的 Crossline 即可。本机更新、服务器旧没有问题。
 
+## 实时副本：页面在本机渲染，写入转给托管站
+
+2026-11-28 本人决定（docs/plans/realtime-sync-1128.md §2.2，决定 2、3）。只在本机已经跟着改动流走时生效（`replicaLive`：`state.json` 的 `mirror.seq` 是数字，且没有 `DEVICE_INSTALL_OUTDATED`）；之前和托管站还没有改动流时，页面照旧重定向到托管站。
+
+- **页面：** 在本机渲染，读本机副本（`apps/web/proxy.ts`）。
+- **写入：** 每条 API 路由都先调 `resolveAccessContext`；在已连接的本机上，过了本机自己的跨站检查和会话之后，它把 POST/PUT/PATCH/DELETE 原样交给设备 worker（`POST /v1/device/forward`，能力令牌签名），由 worker 带设备令牌和 `x-crossline-replica: 1` 发给托管站同一路由，托管站的答复原样作为这条路由的答复（`apps/web/lib/replica.ts` `forwardToPrimary`）。不带 cookie、Origin、本机能力令牌；只带 `content-type`、`accept`、`accept-language`、`if-match`、`if-none-match` 和应用自己的 `x-crossline-*`。JSON 请求和答复里的工作区 id、本人 id、孪生文件 id 在两份之间互换（`apps/worker/src/device/forward.ts`）。
+- **留在本机的写入**（`REPLICA_LOCAL_ROUTES`，前缀按路径段匹配）：`/device` 一族、登录与账号、本机 Codex 登录和模型连接、语言 cookie、节点配对、Graph 写入登录、推送订阅、语音模型与转写、屏幕活动/作息/编程助手时间/摄像头与输入节奏/自启/设备位置/录音/遥测的开关、文件夹授权与排除和「仅本地」与 PDK 词、git 仓库、填表的网站登录和敏感资料、本机浏览器与屏幕、令牌（MCP、健康）、恢复与诊断。其余写入一律转发，新路由默认归托管站，不会被下一批改动流覆盖。`replica.test.ts` 检查每个前缀都是真路由，且先读请求体再取会话的路由（`locale`、`node/pair`）都留在本机。
+- **转发的读取**（`REPLICA_FORWARDED_READS`）：只有托管 worker 能答的读取（代理、自动化、邮件、导入、日历来源与订阅、表单、研究、模型列表、公共技能安装）。其余读取在本机副本上。
+- **托管站：** 只在托管 beta 上（`CROSSLINE_PUBLIC_BETA=1`）认 `x-crossline-replica`；设备令牌有效时当作本人的请求，`authMethod: "replica"`，走同一套路由和校验（`replicaAccess`）。账号、登录、设备令牌、MCP 令牌、健康令牌、节点配对、邀请（`REPLICA_REFUSED_ROUTES`）一律 403 `REPLICA_ROUTE_REFUSED`——本人保留给已登录浏览器的三件事。安装版的账本里没有设备令牌哈希（镜像不发），也不认这个头。
+- **读己之写：** 托管站答复写入成功后，worker 问 `GET /api/device/seq`（本账号最后一条会发给设备的改动号，托管站自己的 `device.*` 记账跳过，`lastTravellingSeq`），等本机镜像追到这个号再把答复交给页面，最多 5 秒（答复里 `synced`）。读取和被拒的写入不等。
+- **只有机主的写入转发：** worker 只转发本机镜像的那个工作区（`runtimeOwner`）的请求，别的本机账号答 `REPLICA_OTHER_ACCOUNT`。
+
 ## 接口
 
 托管站（全部先过 `isCrossSiteWrite`，CSRF 发现式测试覆盖）：
@@ -116,7 +128,10 @@
 本机：
 
 - `GET/POST/DELETE /api/device/link`：会话登录，转给 worker 的 `/v1/device/link`（完整模式和设备模式都有）。
-- 设备模式下除 `/device`、登录页和静态资源外，本机每个页面都重定向到托管站（`apps/web/proxy.ts`）。
+- 设备模式下除 `/device`、登录页和静态资源外，本机每个页面都重定向到托管站（`apps/web/proxy.ts`）——本机成为实时副本之后不再重定向（上一节）。
+- `POST /v1/device/forward`（worker，能力令牌）：把本机页面的一条写入发给托管站（上一节）。
+
+托管站另有 `GET /api/device/seq`：设备令牌，读己之写用的改动号。GET，不在 CSRF 发现式测试的范围里。
 
 ## 给本人的步骤
 

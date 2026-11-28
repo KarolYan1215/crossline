@@ -23,7 +23,9 @@ export type MirrorState = { at?: string; etag?: string; checkedAt?: string; erro
   /** The change feed's number this copy holds (docs/plans/realtime-sync-1128.md §2.1); absent until a site that has the feed sent a snapshot. */
   seq?: number;
   /** Site file id → this computer's id of the same file, so later feed batches name the local one. */
-  twins?: Record<string, string> };
+  twins?: Record<string, string>;
+  /** The site's ids of the same workspace and owner, so a forwarded write names the site's (`device/forward.ts`). */
+  site?: { workspaceId: string; ownerId: string } };
 
 /** How long one feed request waits on the site for a change; the next one goes out as soon as it answers. */
 export const FEED_WAIT_SECONDS = 25;
@@ -87,7 +89,7 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
     // Following the feed (docs/plans/realtime-sync-1128.md §2.1): changes after the number held, applied row by row, until the site has
     // no more. A site without the feed (404) or one whose feed no longer reaches back (`reset`) sends a whole snapshot instead.
     if (previous.seq !== undefined && !previous.error) {
-      let seq = previous.seq, twins = previous.twins ?? {}, applied = 0, snapshot = false;
+      let seq = previous.seq, twins = previous.twins ?? {}, applied = 0, snapshot = false, site = previous.site;
       for (let round = 0; round < 20; round++) {
         const wait = round === 0 ? input.waitSeconds ?? FEED_WAIT_SECONDS : 0;
         const response = await get(`/api/device/changes?since=${seq}&wait=${wait}`, {}, (wait + 60) * 1000);
@@ -96,6 +98,7 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
         const feed = JSON.parse(gunzipSync(Buffer.from(await response.arrayBuffer())).toString("utf8")) as unknown;
         if (!isMirrorChanges(feed)) return failed("DEVICE_MIRROR_INVALID");
         if (feed.reset) { snapshot = true; break; }
+        site = { workspaceId: feed.workspaceId, ownerId: feed.ownerId };
         if (feed.changes.length) {
           await backupOnce(store, input.ledger, now);
           const ours = new Set(recordingShas());
@@ -107,7 +110,7 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
         seq = feed.seq;
         if (!feed.more) break;
       }
-      if (!snapshot) return (state.mirror = { ...kept, seq, twins, checkedAt: now.toISOString(), ...(applied ? { at: now.toISOString() } : {}) });
+      if (!snapshot) return (state.mirror = { ...kept, seq, twins, ...(site ? { site } : {}), checkedAt: now.toISOString(), ...(applied ? { at: now.toISOString() } : {}) });
     }
     // A whole snapshot. The ETag only while not following a feed: after a reset the whole body is needed, and its `seq` with it.
     const useEtag = previous.etag && !previous.error && previous.seq === undefined;
@@ -122,7 +125,7 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
     replaceWorkspaceFrom(store, mirror, { workspaceId, keep: deviceKeeps(store, workspaceId), spare: ["activity_segments"], onTwins: (found) => { twins = found; } });
     adoptSiteRecordings(ours);
     return (state.mirror = { at: now.toISOString(), checkedAt: now.toISOString(), etag: response.headers.get("etag") ?? "",
-      ...(typeof mirror.seq === "number" ? { seq: mirror.seq, twins } : {}) });
+      site: { workspaceId: mirror.workspaceId, ownerId: mirror.ownerId }, ...(typeof mirror.seq === "number" ? { seq: mirror.seq, twins } : {}) });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/^RESTORE_UNKNOWN_(?:TABLE|COLUMN)/.test(message))
