@@ -402,7 +402,12 @@ function inLane<T>(lanes: Map<string, Promise<void>>, lane: string, run: () => P
   return previous.then(run).finally(() => { release(); if (lanes.get(lane) === mine) lanes.delete(lane); });
 }
 const isAssistant = (skillName: string) => /crossline-agent:(shell|functions)$/.test(skillName);
-/** Two turns on one thread never overlap (the interview and the input box send one after another on the same thread). */
+/**
+ * Two turns on one thread never overlap (the interview and the input box send one after another on the same thread), and neither does a
+ * turn and the thread's compaction. Keyed by the thread id alone: a turn is queued on the client it was given (a runtime pool) and the
+ * compaction on the pool member the run was bound to, so a key by client object put them in different lines (2026-11-28, hosted beta:
+ * the next interview round was refused with `ActiveTurnNotSteerable { turn_kind: Compact }`). Thread ids are unique across runtimes.
+ */
 const threadLanes = new Map<string, Promise<void>>();
 
 /** The account a run is for, as the gate counts it: a model evaluation's many keys are one account. */
@@ -1625,7 +1630,7 @@ export async function continueSkillTurn<T>(client: CodexRpcBoundary, threadId: s
 function continueOnThread<T>(client: CodexRpcBoundary, threadId: string, message: string,
   options: ContinueTurnOptions<T>): Promise<SkillRunResult<T>> {
   if (options.signal?.aborted) return Promise.resolve({ ok: false, blocker: { code: "SKILL_CANCELED", message: said(options.locale)("已取消；未开始运行。") }, audit: {} });
-  return inLane(threadLanes, `${runtimeKey(client)}:${threadId}`, () => executeSkill(client, { ...options, threadId }, async (context): Promise<SkillRunResult<T>> => {
+  return inLane(threadLanes, threadId, () => executeSkill(client, { ...options, threadId }, async (context): Promise<SkillRunResult<T>> => {
     // The runtime the thread lives on (a compute node's, if it was started there).
     const client = context.client;
     const audit: AnalysisAudit = { threadId };
@@ -1944,7 +1949,7 @@ export function compactionDue(client: CodexRpcBoundary, threadId: string, skillN
 /** Queues a compaction behind the thread's current turn when one is due; the next turn on the thread waits for it. */
 function queueCompaction(client: CodexRpcBoundary, threadId: string, skillName: string): void {
   if (!compactionDue(client, threadId, skillName)) return;
-  void inLane(threadLanes, `${runtimeKey(client)}:${threadId}`, () => compactThread(client, threadId, skillName)).catch(() => undefined);
+  void inLane(threadLanes, threadId, () => compactThread(client, threadId, skillName)).catch(() => undefined);
 }
 
 /** Compacts one thread now, if still due. Resolves true when the runtime reported the compaction done; logged as `skill.compacted`. */

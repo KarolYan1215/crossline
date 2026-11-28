@@ -25,7 +25,7 @@ test("replay 15's round 45: the rounds in the part, the part never walked, what 
   expect(lines[0]).toBe("这是第 36 轮；当前部分 lines 连这一轮已经 32 轮。");
   expect(lines[1]).toBe("谈过的部分：narrative、compass、energy、situation、lines。");
   expect(lines[2]).toBe("开始标准：从第 8 轮起已齐，本人可以按「结束并出报告」；右栏「一周」里有按记下的时间画的一周草稿。");
-  expect(lines[3]).toBe("ready_for_milestones 还差：还没谈到「主线」。");
+  expect(lines[3]).toBe("ready_for_milestones 还差：还没谈到「日程」。");
   expect(lines[4]).toBe("最近 3 轮：每轮题数 1、1、1；出卡 4 张（本人评：准 1、部分对 1、不准 1、未评 1）。");
 });
 

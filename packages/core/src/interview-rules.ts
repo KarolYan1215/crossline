@@ -465,5 +465,18 @@ export const INTERVIEW_RULES: readonly InterviewRule[] = [
     text: { file: INTERVIEW_SKILL, anchor: "每轮都用 `mark_round` 的 `stage` 标出这一轮在哪一部分" } },
   { id: "IR-189", layer: "L2", verdict: "model", status: "active", rule: "项目要不要每周固定到场由访谈判断，没人说过时间的问一次，只问时间",
     text: { file: INTERVIEW_SKILL, anchor: "**一个项目要不要每周固定到场，由你判断。**" } },
+  // W-322～W-326 (hosted beta walkthrough, 2026-11-27): stated in the Skill, no new check (model context before a rule).
+  { id: "IR-203", layer: "L2", verdict: "model", status: "active", rule: "你提的做法和推断不说成本人说的，不给它配时间",
+    text: { file: INTERVIEW_SKILL, anchor: "**你提的不算本人说的。**" } },
+  { id: "IR-204", layer: "L2", verdict: "model", status: "active", rule: "提到前面的一问先在快照里找到它，progress.next 的打算不算问过；本人说没问过时以快照为准，不争辩",
+    text: { file: INTERVIEW_SKILL, anchor: "**本人说你没问过、记错了或那不是本人的话，以快照为准，不争辩：**" } },
+  { id: "IR-205", layer: "L2", verdict: "model", status: "active", rule: "快照里答过的截止算数，openItems 和清单晚一轮更新",
+    text: { file: INTERVIEW_SKILL, anchor: "**快照里答过的截止算数，`openItems` 和清单还列着也一样**" } },
+  { id: "IR-206", layer: "L2", verdict: "model", status: "active", rule: "观察卡上的事实都在 refs 引文里；玩笑、反话、随口的例子不作依据",
+    text: { file: INTERVIEW_SKILL, anchor: "**卡上的每个事实都在 `refs` 的引文里。**" } },
+  { id: "IR-207", layer: "L2", verdict: "model", status: "active", rule: "最后一部分过了六轮换到没谈过的主线或项目；想法阶段的项目落地只问一轮本周第一步",
+    text: { file: INTERVIEW_SKILL, anchor: "**还在想法阶段的项目（本人说没开始、没定、以后再说）落地只问一轮：**" } },
+  { id: "IR-208", layer: "L2", verdict: "model", status: "active", rule: "问题卡的选项不和题干矛盾",
+    text: { file: INTERVIEW_SKILL, anchor: "题干排除了的，不再列成选项。" } },
 ];
 /* i18n-ignore-end */

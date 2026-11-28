@@ -26,6 +26,12 @@ export function FileReadList({ data, open, onChanged }: { data: NonNullable<Onbo
     setBusy("");
     onChanged();
   };
+  // Dates said in a reply (`reply-N`) are listed here too: the heading said 「从文件读出」 with no file uploaded but a CV (hosted beta,
+  // 2026-11-28). It names where they came from.
+  const fromReplies = adopted.filter((item) => item.sourceRef.startsWith("reply-")).length;
+  const count = { count: adopted.length };
+  const heading = fromReplies === 0 ? t("从文件读出 {{count}} 项，已加入日历和画像", count) : fromReplies === adopted.length
+    ? t("从回答里读出 {{count}} 项，已加入日历和画像", count) : t("从文件和回答里读出 {{count}} 项，已加入日历和画像", count);
   const row = (item: (typeof data.items)[number]) => <li key={`${item.batchId}:${item.id}`} data-adopted={item.adopted || undefined}>
     <span className="ob-date-title">{item.title}</span>
     <span className="ob-date-when">{item.when}</span>
@@ -34,7 +40,7 @@ export function FileReadList({ data, open, onChanged }: { data: NonNullable<Onbo
     {quote === item.id && <blockquote>{item.quote}{item.note && <small>{item.note}</small>}</blockquote>}
   </li>;
   return <details className="ob-dates ob-file-list" open={open} aria-label={t("文件读出的清单")}>
-    <summary><b>{t("从文件读出 {{count}} 项，已加入日历和画像", { count: adopted.length })}</b>{left.length > 0 && <span className="ob-muted">{t("，另有 {{count}} 项不确定", { count: left.length })}</span>}</summary>
+    <summary><b>{heading}</b>{left.length > 0 && <span className="ob-muted">{t("，另有 {{count}} 项不确定", { count: left.length })}</span>}</summary>
     <ul>{(all ? adopted : adopted.slice(0, SHOWN)).map(row)}</ul>
     {adopted.length > SHOWN && !all && <button type="button" className="ob-text" onClick={() => setAll(true)}>{t("展开全部 {{count}} 项", { count: adopted.length })}</button>}
     {left.length > 0 && <><p className="ob-muted">{t("读到了，但不确定，没有加入：")}</p><ul>{left.map(row)}</ul></>}

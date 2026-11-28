@@ -9,6 +9,12 @@ describe("interviewCompleteness", () => {
     expect(result).toEqual({ lowerBound: false, score: 0, full: false, missing: ["学生线的每周可用时间"] });
   });
 
+  it("keeps its fill while the last replies are read, and names no missing item then (hosted beta, 2026-11-28)", () => {
+    const result = interviewCompleteness({ lowerBound: false, settling: true, stagesSeen: [...COMPLETENESS_PARTS], dimensions: allDimensions });
+    expect(result).toMatchObject({ lowerBound: false, settling: true, missing: [] });
+    expect(result.score).toBeGreaterThan(0.5);
+  });
+
   it("fills with parts walked, dimensions evidenced, hypotheses settled and a career with a trial, and is full only when all are", () => {
     const partial = interviewCompleteness({ lowerBound: true, stagesSeen: ["narrative", "compass"], dimensions: allDimensions.slice(0, 5),
       hypotheses: [{ status: "open" }, { status: "supported" }] });
@@ -16,6 +22,9 @@ describe("interviewCompleteness", () => {
     expect(partial.score).toBeGreaterThan(0);
     expect(partial.score).toBeLessThan(1);
     expect(partial.missing).toContain("还没谈到「能量」");
+    // The parts by the progress bar's names: `orientation` is 「日程」 there, `lines` 「主线」 (hosted beta, 2026-11-28).
+    expect(partial.missing).toContain("还没谈到「日程」");
+    expect(partial.missing).toContain("还没谈到「主线」");
     expect(partial.missing).toContain(`验证或推翻的推断还不到 ${HYPOTHESES_WANTED} 条（现有 1 条）`);
     expect(partial.missing).toContain("还没有带试做的职业方向");
 

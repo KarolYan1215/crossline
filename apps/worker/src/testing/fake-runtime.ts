@@ -80,6 +80,7 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
   const turnParams: Array<Record<string, unknown>> = [];
   const steers: Array<Record<string, unknown>> = [];
   let compactions = 0;
+  const compacting = new Set<string>();
   // As the real runtime does: a connection gets a thread's events only while subscribed (thread/start, thread/resume); a turn
   // started on a thread it unsubscribed from still runs, silently.
   const subscribed = new Set<string>();
@@ -125,6 +126,12 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
       queueMicrotask(() => rpc.receiveLine(JSON.stringify({ id: request.id, error: { code: -32600, message: `thread not found: ${String(request.params?.threadId)}` } })));
       return;
     }
+    // As the real runtime does (`turn_input.rs`): a turn sent while the thread's compaction runs is refused, not queued.
+    if (request.method === "turn/start" && compacting.has(String(request.params?.threadId))) {
+      queueMicrotask(() => rpc.receiveLine(JSON.stringify({ id: request.id,
+        error: { code: -32603, message: "failed to submit turn input: ActiveTurnNotSteerable { turn_kind: Compact }" } })));
+      return;
+    }
     if (request.method === "turn/interrupt") {
       interrupts += 1;
       if (options.completeOnInterrupt) queueMicrotask(() => rpc.receiveLine(JSON.stringify({ method: "turn/completed",
@@ -152,7 +159,9 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
     if (request.method === "thread/compact/start") {
       const thread = String(request.params?.threadId);
       const turnId = `compact-${(compactions += 1)}`;
+      compacting.add(thread);
       setTimeout(() => {
+        compacting.delete(thread);
         rpc.receiveLine(JSON.stringify({ method: "turn/started", params: { threadId: thread, turn: { id: turnId, status: "inProgress" } } }));
         rpc.receiveLine(JSON.stringify({ method: "item/started", params: { threadId: thread, turnId, item: { type: "contextCompaction", id: `item-${turnId}` } } }));
         rpc.receiveLine(JSON.stringify({ method: "item/completed", params: { threadId: thread, turnId, item: { type: "contextCompaction", id: `item-${turnId}` } } }));

@@ -6,6 +6,8 @@ import { finishView, FinishButton, shouldRemindFull } from "./finish-button";
 import { falsifierCondition, InsightCard } from "./insight-card";
 import type { Hypothesis, ResearchThread } from "./interview-contract";
 import { ResearchPanel } from "./research-panel";
+import { StageBar } from "./portrait-panel";
+import { FileReadList } from "./file-read-list";
 import { ValuesRadar } from "../portrait/portrait-charts";
 import { CareerSection, HypothesesSection } from "../portrait/career-sections";
 
@@ -93,6 +95,12 @@ test("the finish button waits for the lower bound, saying what is missing, draws
   expect(below).toMatch(/<button[^>]*disabled/);
   expect(below).toContain("开始使用前还差：固定日程、每周可用时间");
   expect(below).toContain('aria-valuenow="30"');
+  // The last replies being read: off a few seconds, its bar kept, and no 「还差」 (hosted beta, 2026-11-28).
+  const settling = renderToStaticMarkup(<FinishButton sessionId="s" completeness={{ lowerBound: false, settling: true, score: 0.9, full: false, missing: [] }} />);
+  expect(settling).toMatch(/<button[^>]*disabled/);
+  expect(settling).toContain('aria-valuenow="90"');
+  expect(settling).toContain("正在整理刚才的回答");
+  expect(settling).not.toContain("开始使用前还差");
   const above = renderToStaticMarkup(<FinishButton sessionId="s" completeness={{ lowerBound: true, score: 0.6, full: false, missing: [] }} />);
   expect(above).not.toMatch(/<button[^>]*disabled/);
   expect(above).toContain("结束并出报告");
@@ -143,4 +151,19 @@ test("the portrait lists career options with the requirement matrix, sources and
   expect(hypotheses.indexOf("乙")).toBeLessThan(hypotheses.indexOf("甲"));
   expect(hypotheses).toContain("本人认为准");
   expect(renderToStaticMarkup(<HypothesesSection number="10" hypotheses={[]} />)).toBe("");
+});
+
+test("past the last part the bar does not say the interview is over while rounds go on (hosted beta, 2026-11-28)", () => {
+  const html = renderToStaticMarkup(<StageBar stage="details" flow="v2" progress={{ index: 6, total: 6, label: "细节", reached: 6 }} />);
+  expect(html).not.toContain("访谈已完成");
+  expect(html).toContain("6 个部分都谈过 · 补问细节");
+});
+
+test("dates taken from replies are not said to come from files (hosted beta, 2026-11-28)", () => {
+  const item = (id: string, sourceRef: string) => ({ id, kind: "date" as const, title: id, project: "", confidence: "high" as const, when: "2026-12-15", quote: "12/15",
+    sourceRef, note: "", checked: true, blocks: 0, batchId: "b1", adopted: true });
+  const heading = (refs: string[]) => renderToStaticMarkup(<FileReadList open data={{ items: refs.map((ref, index) => item(`d${index}`, ref)), dropped: [] }} onChanged={() => undefined} />);
+  expect(heading(["reply-5", "reply-7"])).toContain("从回答里读出 2 项");
+  expect(heading(["src-1"])).toContain("从文件读出 1 项");
+  expect(heading(["src-1", "reply-9"])).toContain("从文件和回答里读出 2 项");
 });

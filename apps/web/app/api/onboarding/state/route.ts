@@ -85,7 +85,7 @@ export async function GET(request: Request) {
     // The 「结束并出报告」 button (2026-11-12): off below the start standard, filled by how complete the portrait is, full well above it.
     completeness: (() => {
       const model = json<{ dimensions?: Array<{ id: string; evidenced: boolean }>; hypotheses?: Array<{ status: string }>; careers?: Array<{ trial?: { task?: string } }>; points?: Array<{ section?: string; retracted?: boolean }> } | null>("profile.model", null);
-      return interviewCompleteness({ lowerBound: ready, lowerMissing: start.startMissing.map((item) => item.label),
+      return interviewCompleteness({ lowerBound: ready, settling: Boolean(status?.readyToStart && settling), lowerMissing: start.startMissing.map((item) => item.label),
         stagesSeen: raw.filter((message) => message.role === "assistant").map((message) => String((message.content as { stage?: unknown }).stage ?? "")),
         ...(model?.dimensions ? { dimensions: model.dimensions } : {}), ...(model?.hypotheses ? { hypotheses: model.hypotheses } : {}),
         ...(model?.careers ? { careers: model.careers } : {}), ...(Array.isArray(model?.points) ? { points: model.points } : {}), ...(interviewLocale(store, workspaceId) ? { locale: interviewLocale(store, workspaceId)! } : {}) });

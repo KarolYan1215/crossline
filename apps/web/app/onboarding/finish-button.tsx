@@ -69,6 +69,7 @@ export function FinishButton({ sessionId, completeness, disabled: busy = false, 
       <span className="ob-finish-track" role="meter" aria-label={t("访谈完善度")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={view.percent}
         aria-valuetext={t("完善度 {{percent}}%", { percent: view.percent })}><i style={{ width: `${view.percent}%` }} /></span>
     </button>
+    {completeness?.settling && !refused && <small className="ob-finish-missing" role="status">{t("正在整理刚才的回答，几秒后就能按")}</small>}
     {missing.length > 0 && <small id="ob-finish-missing" className="ob-finish-missing">
       {t("开始使用前还差：{{items}}", { items: missing.slice(0, 4).join(t("、")) })}{missing.length > 4 ? t(" 等 {{count}} 项", { count: missing.length }) : ""}</small>}
     {!view.disabled && completeness?.storyShort && <small className="ob-finish-missing">{t("人生故事还没讲，报告里的叙事会很短")}</small>}

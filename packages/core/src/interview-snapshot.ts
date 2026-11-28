@@ -52,7 +52,7 @@ export function renderInterviewSnapshot(input: SnapshotInput): string {
   const withAnswer = new Set(answered.slice(-SNAPSHOT_ANSWERS_SHOWN).map((question) => question.id));
   lines.push("", "二、已问过的题。出新题（回复里的主问题、问题卡）前逐条对照意思，不看字面：意思相同的不再问；答了一部分只问缺的，并说出已有的；"
     + "在 mark_round 的 asked（回复里的问题）或问题卡上写 gist（这道题问的是什么，几个字）和 repeats（意思相同的那道题的编号，没有写 0），"
-    + "接着某个回答往深问时 followUp 设 true。");
+    + "接着某个回答往深问时 followUp 设 true。回复里提到前面的哪一问，就得是这里的一道；这里没有的，不说成问过。");
   if (!shown.length) lines.push("- （还没有问过题）");
   for (const question of shown) {
     const meaning = question.gist?.trim() ? `${question.gist.trim()}｜原题：${clip(question.text, 60)}` : clip(question.text, 80);
