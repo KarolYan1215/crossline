@@ -52,6 +52,17 @@ test("each conversation of an AI chat export gets the model's summary; the inter
   expect(await createChatDigester(store, workspaceId, "C:\\repo", () => undefined, { dataDir: data })()).toEqual({ summarized: 0, notes: 0 });
 });
 
+test("a note already stored under the export's note id is taken as the note instead of stopping every later export", async () => {
+  save("chat", "conversations.json", exportText);
+  store.saveSourceDocument({ id: `${CHAT_NOTE_ID}chat`, ownerId: "user-1", workspaceId, kind: "text", fileName: "conversations（对话摘要）.md", mediaType: "text/markdown",
+    sha256: "earlier-note", uri: "file:///earlier-note", extractedText: "上一次写下的摘要", extractionStatus: "done", createdAt: "2026-03-11T00:00:00Z" });
+  const answer = JSON.stringify({ segments: [{ id: "s0", summary: "本人在改论文摘要。" }, { id: "s1", summary: "贴了报错日志。" }] });
+  const runtime = fakeRuntime([answer], "crossline:crossline-capture-digest:source");
+  expect(await createChatDigester(store, workspaceId, "C:\\repo", () => runtime.rpc, { dataDir: data })()).toEqual({ summarized: 2, notes: 1 });
+  expect(readChatDigests(store.getSetting(workspaceId, CHAT_DIGEST_SETTING)).chat?.noteDocumentId).toBe(`${CHAT_NOTE_ID}chat`);
+  expect(await createChatDigester(store, workspaceId, "C:\\repo", () => undefined, { dataDir: data })()).toEqual({ summarized: 0, notes: 0 });
+});
+
 test("a conversation the model passes over twice is written into the note without a summary, so the note is not held back", async () => {
   save("chat", "conversations.json", exportText);
   const partial = JSON.stringify({ segments: [{ id: "s0", summary: "本人在改论文摘要。" }] });

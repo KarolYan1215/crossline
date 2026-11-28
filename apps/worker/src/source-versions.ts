@@ -67,7 +67,12 @@ export function createVersionJudge(store: CrosslineStore, workspaceId: string, c
       if (!latest || !older || !refOf.has(older.id) || !refOf.has(latest.id)) continue;
       const body = olderVersionNote({ fileName: older.fileName, ref: refOf.get(older.id)! }, { fileName: latest.fileName, ref: refOf.get(latest.id)! },
         { summary: pair.olderSummary, differences: pair.differences }, locale);
-      const note = saveNote(store, workspaceId, older, body, options.dataDir);
+      // One pair's note failing must not keep the pairs from being recorded as asked: unrecorded, every pass asks the model again.
+      let note: StoredSourceDocument;
+      try { note = saveNote(store, workspaceId, older, body, options.dataDir); } catch (error) {
+        console.warn(JSON.stringify({ type: "sources.version_note_failed", workspaceId, documentId: older.id, error: String(error).slice(0, 300) }));
+        continue;
+      }
       now.superseded[older.id] = { latestId: latest.id, noteDocumentId: note.id, summary: pair.olderSummary, differences: pair.differences, at };
       // A file that was the latest of an earlier pair and is now older: what pointed at it points at the newest.
       for (const entry of Object.values(now.superseded)) if (entry.latestId === older.id) entry.latestId = latest.id;
@@ -84,6 +89,10 @@ function readHashes(store: CrosslineStore, workspaceId: string): Record<string, 
 }
 
 function saveNote(store: CrosslineStore, workspaceId: string, older: StoredSourceDocument, body: string, dataDir: string): StoredSourceDocument {
+  // A note an earlier run left (it stopped before recording the pair) is the note: the model's words differ each run, and a second
+  // row under the same id is refused by the primary key.
+  const kept = store.listSourceDocuments(workspaceId).find((doc) => doc.id === `${VERSION_NOTE_ID}${older.id}`);
+  if (kept) return kept;
   const bytes = Buffer.from(body, "utf8");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const root = path.resolve(dataDir, "sources");
