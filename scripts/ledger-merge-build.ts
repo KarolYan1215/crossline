@@ -20,7 +20,7 @@
  * The rows of this computer that never leave it (§3) are taken out first: `mirrorLocalSetting` settings and `activity_segments`.
  *
  *   pnpm exec tsx scripts/ledger-merge-build.ts --local-data <dir> --hosted-db <crossline.db> --hosted-workspace <id>
- *     --to-email <address> --out <crossline-transfer.tgz> [--local-workspace <id>]
+ *     --to-email <address> --out <crossline-transfer.tgz> [--local-workspace <id>] [--extra-db <db> --extra-workspace <id> [--extra-data <dir>]]
  *
  * Both ledgers are read through an SQLite online backup; only the staging copy is written. Nothing is uploaded.
  */
@@ -54,13 +54,20 @@ const machine = (key: string) => MACHINE_SETTINGS.some((prefix) => key === prefi
 const staging = path.join(tmpdir(), `crossline-merge-${process.pid}`);
 rmSync(staging, { recursive: true, force: true });
 mkdirSync(path.join(staging, "files"), { recursive: true });
-const merged = path.join(staging, "crossline.db"), hostedCopy = path.join(staging, "hosted.db");
-for (const [from, to] of [[path.join(localData, "crossline.db"), merged], [hostedDb, hostedCopy]] as const) {
-  const live = new Database(from, { readonly: true, fileMustExist: true });
-  await live.backup(to);
+// The server's ledger first; then, optionally, a second one whose rows the server never had (`--extra-db`: the retired resident copy,
+// docs/plans/realtime-sync-1128.md §7 P5), deduplicated against everything already merged. Its settings are not brought (the server's
+// are the person's), and its files that live in its own data folder (`--extra-data`) are packed with this computer's.
+const sources = [{ db: hostedDb, ws: hostedWs, server: true, data: undefined as string | undefined },
+  ...(arg("extra-db") ? [{ db: path.resolve(arg("extra-db")!), ws: need("extra-workspace"), server: false, data: arg("extra-data") && path.resolve(arg("extra-data")!) }] : [])];
+const merged = path.join(staging, "crossline.db");
+for (const [index, [from, to]] of [[path.join(localData, "crossline.db"), merged], ...sources.map((source, i) => [source.db, path.join(staging, `source-${i}.db`)])].entries()) {
+  const live = new Database(from!, { readonly: true, fileMustExist: true });
+  await live.backup(to!);
   live.close();
+  if (index) sources[index - 1]!.db = to!;
 }
-const m = new Database(merged), h = new Database(hostedCopy, { readonly: true });
+const m = new Database(merged);
+let h = new Database(sources[0]!.db, { readonly: true });
 const localWs = arg("local-workspace") ?? (() => {
   const rows = m.prepare("SELECT id FROM workspaces").all();
   if (rows.length !== 1) throw new Error(`${rows.length} local workspaces: pass --local-workspace`);
@@ -68,17 +75,19 @@ const localWs = arg("local-workspace") ?? (() => {
 })();
 const ownerOf = (db: Db, ws: string) => String(db.prepare("SELECT owner_id FROM work_orders WHERE workspace_id = ? UNION SELECT owner_id FROM source_documents WHERE workspace_id = ? LIMIT 1").get(ws, ws)?.owner_id
   ?? db.prepare("SELECT principal_id AS owner_id FROM workspace_members WHERE workspace_id = ? AND role = 'owner'").get(ws)?.owner_id);
-const localOwner = ownerOf(m, localWs), hostedOwner = ownerOf(h, hostedWs);
-const hostedRows = (table: string, where = "") => h.prepare(`SELECT * FROM "${table}" WHERE workspace_id = ? ${where}`).all(hostedWs);
+const localOwner = ownerOf(m, localWs);
+let sourceWs = hostedWs, hostedOwner = ownerOf(h, hostedWs);
+const hostedRows = (table: string, where = "") => h.prepare(`SELECT * FROM "${table}" WHERE workspace_id = ? ${where}`).all(sourceWs);
 const localRows = (table: string) => m.prepare(`SELECT * FROM "${table}" WHERE workspace_id = ?`).all(localWs);
-const rewrite = (value: unknown) => typeof value === "string" ? value.split(hostedWs).join(localWs).split(hostedOwner).join(localOwner) : value;
+const rewrite = (value: unknown) => typeof value === "string" ? value.split(sourceWs).join(localWs).split(hostedOwner).join(localOwner) : value;
 const insert = (table: string, row: Row) => {
   const columns = Object.keys(row);
   m.prepare(`INSERT INTO "${table}" (${columns.map((c) => `"${c}"`).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
     .run(...columns.map((column) => rewrite(row[column])));
 };
 const counts: Record<string, { brought: number; skipped: number }> = {};
-const tally = (table: string, brought: boolean) => { const c = (counts[table] ??= { brought: 0, skipped: 0 }); brought ? c.brought++ : c.skipped++; };
+let label = "server";
+const tally = (table: string, brought: boolean) => { const c = (counts[`${label}.${table}`] ??= { brought: 0, skipped: 0 }); brought ? c.brought++ : c.skipped++; };
 const maxOf = (sql: string) => Number(m.prepare(sql).get(localWs)?.n ?? 0);
 
 m.transaction(() => {
@@ -86,6 +95,39 @@ m.transaction(() => {
   const removedSettings = localRows("settings").map((row) => String(row.key)).filter((key) => mirrorLocalSetting(key) && !machine(key));
   for (const key of removedSettings) m.prepare("DELETE FROM settings WHERE workspace_id = ? AND key = ?").run(localWs, key);
   const removedSegments = m.prepare("DELETE FROM activity_segments WHERE workspace_id = ?").run(localWs).changes;
+  counts.settings_removed_local = { brought: 0, skipped: removedSettings.length };
+  counts.activity_segments_removed_local = { brought: 0, skipped: removedSegments };
+})();
+const serverDb = h;
+for (const source of sources) {
+  if (!source.server) h = new Database(source.db, { readonly: true });
+  sourceWs = source.ws; label = source.server ? "server" : "extra";
+  hostedOwner = ownerOf(h, source.ws);
+  m.transaction(() => mergeSource(source.server, source.data))();
+  if (!source.server) h.close();
+}
+h = serverDb;
+// The high-water marks of the renumbered tables (`workspace_counters`), past the last number given out.
+for (const [name, sql] of [["source_documents.ref_no", "SELECT max(ref_no) AS n FROM source_documents WHERE workspace_id = ?"],
+  ["evidence_sentences.id", "SELECT max(id) AS n FROM evidence_sentences WHERE workspace_id = ?"]] as const) {
+  m.prepare(`INSERT INTO workspace_counters (workspace_id, name, value) VALUES (?, ?, ?)
+    ON CONFLICT(workspace_id, name) DO UPDATE SET value = max(value, excluded.value)`).run(localWs, name, maxOf(sql));
+}
+
+function mergeSource(server: boolean, filesFrom: string | undefined) {
+  // A file in the source's own data folder is packed with this computer's and named under this computer's data folder, which the
+  // server's import rewrites to its own; any other address (a folder read in place, a 「仅本地」 placeholder) stays as it is.
+  const ownFiles = filesFrom && `file:///${path.resolve(filesFrom, "sources").replace(/\\/g, "/")}/`;
+  const placed = (row: Row): Row => {
+    const uri = String(row.uri ?? "");
+    if (!ownFiles || !uri.startsWith(ownFiles)) return row;
+    const name = decodeURIComponent(uri.slice(ownFiles.length));
+    const from = path.join(filesFrom!, "sources", name);
+    if (!existsSync(from)) return row;
+    mkdirSync(path.join(staging, "files", "sources"), { recursive: true });
+    cpSync(from, path.join(staging, "files", "sources", name));
+    return { ...row, uri: `file:///${path.resolve(localData, "sources").replace(/\\/g, "/")}/${uri.slice(ownFiles.length)}` };
+  };
 
   // Files, by content. `src-N` of a hosted file → the local number of the same content, or a new one after the local ones.
   const localDocs = new Map(localRows("source_documents").map((row) => [String(row.sha256), row]));
@@ -95,7 +137,7 @@ m.transaction(() => {
     const same = localDocs.get(String(row.sha256));
     if (same) { refMap.set(Number(row.ref_no), Number(same.ref_no)); docMap.set(String(row.id), String(same.id)); tally("source_documents", false); continue; }
     refMap.set(Number(row.ref_no), nextRef);
-    insert("source_documents", { ...row, ref_no: nextRef++ });
+    insert("source_documents", { ...placed(row), ref_no: nextRef++ });
     broughtDocs.add(String(row.id));
     tally("source_documents", true);
   }
@@ -197,6 +239,7 @@ m.transaction(() => {
   }
 
   // Settings: the local person's win; the server's own device, node and token settings stay the server's.
+  if (!server) return;
   const localKeys = new Set(localRows("settings").map((row) => String(row.key)));
   const oldSession = String(hostedRows("onboarding_sessions")[0]?.id ?? "~none~");
   for (const row of hostedRows("settings")) {
@@ -206,14 +249,7 @@ m.transaction(() => {
     if (bring) insert("settings", row);
     tally("settings", bring);
   }
-  // The high-water marks of the renumbered tables (`workspace_counters`), past the last number given out.
-  const counters = [["source_documents.ref_no", nextRef - 1], ["evidence_sentences.id", nextSentence - 1]] as const;
-  for (const [name, value] of counters) m.prepare(`INSERT INTO workspace_counters (workspace_id, name, value) VALUES (?, ?, ?)
-    ON CONFLICT(workspace_id, name) DO UPDATE SET value = max(value, excluded.value)`).run(localWs, name, value);
-  counts.settings_removed_local = { brought: 0, skipped: removedSettings.length };
-  counts.activity_segments_removed_local = { brought: 0, skipped: removedSegments };
-  counts.workspace_counters = { brought: counters.length, skipped: 0 };
-})();
+}
 
 // Every table the hosted workspace holds rows in that this merge does not bring, for the report.
 const handled = new Set(["source_documents", "doc_chunks", "evidence_sentences", "workspace_projects", "profile_facts", "question_ledger", "energy_observations",
@@ -224,7 +260,7 @@ const notHandled = (h.prepare("SELECT name FROM sqlite_master WHERE type = 'tabl
 const integrity = String(m.prepare("PRAGMA integrity_check").get()?.integrity_check);
 const foreignKeys = m.prepare("PRAGMA foreign_key_check").all().length;
 m.close(); h.close();
-rmSync(hostedCopy, { force: true });
+for (const source of sources) rmSync(source.db, { force: true });
 
 const portrait = path.join("portrait", localWs.replace(/[^a-zA-Z0-9_-]/g, "_"));
 const folders: string[] = [];
@@ -234,7 +270,7 @@ for (const folder of ["materials", "sources", portrait]) {
   cpSync(from, path.join(staging, "files", folder), { recursive: true });
   folders.push(folder);
 }
-const summary = { workspaceId: localWs, fromData: localData, toEmail, folders, packedAt: new Date().toISOString(), merge: { hostedWorkspace: hostedWs, counts, notBrought: Object.fromEntries(notHandled), integrity, foreignKeys } };
+const summary = { workspaceId: localWs, fromData: localData, toEmail, folders, packedAt: new Date().toISOString(), merge: { sources: sources.map((source) => ({ workspace: source.ws, server: source.server })), counts, notBrought: Object.fromEntries(notHandled), integrity, foreignKeys } };
 writeFileSync(path.join(staging, "manifest.json"), JSON.stringify(summary, null, 1));
 const systemTar = process.platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
 execFileSync(existsSync(systemTar) ? systemTar : "tar", ["-czf", out, "-C", staging, "."], { stdio: "inherit" });
