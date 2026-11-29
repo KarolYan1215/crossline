@@ -9,11 +9,11 @@ import { isLocalInstall } from "./install-mode";
 export { isLocalInstall };
 
 /**
- * Before anyone is signed in there is no AccessContext to sign a supervisor capability with. These three operations on the
- * machine's own Codex — read which account it holds, start its ChatGPT sign-in, cancel that — are signed for the empty workspace,
+ * Before anyone is signed in there is no AccessContext to sign a supervisor capability with. These operations on the machine's own
+ * Codex — read which account it holds, start its ChatGPT sign-in, cancel that, sign it out (「换一个 ChatGPT 账号」) — are signed for the empty workspace,
  * which the supervisor serves from the owner runtime. A capability names its one operation, so this can reach nothing else.
  */
-const BOOTSTRAP_OPERATIONS = new Set(["GET /v1/codex/account", "POST /v1/codex/login", "POST /v1/codex/login/cancel"]);
+const BOOTSTRAP_OPERATIONS = new Set(["GET /v1/codex/account", "POST /v1/codex/login", "POST /v1/codex/login/cancel", "POST /v1/codex/logout"]);
 
 export async function bootstrapSupervisor<T>(method: "GET" | "POST", pathname: string, body?: unknown): Promise<T> {
   if (!isLocalInstall() || !BOOTSTRAP_OPERATIONS.has(`${method} ${pathname}`)) throw new Error("BOOTSTRAP_OPERATION_REFUSED");

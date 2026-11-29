@@ -125,6 +125,7 @@
 | shell 助手、剪辑 | 节点 | 节点的 shell 开关（`nodeShell`）开着时。 |
 | 填表 | 节点 | 填表引擎在节点上，敏感资料只在本机的 `NodeVault`（`node-vault`）。本机页面上的「网站登录」「敏感资料」路由（`apply-logins`、`apply-profile`）答 `DEVICE_MODE`：网站登录仍只在完整模式的机主电脑上（安全边界不放宽），敏感资料照旧在托管站页面上设，由托管站交给本机的 `NodeVault`。 |
 | 手机远程控制 | 节点 | `/v1/device/remote` 现在交给设备服务（此前落到 `DEVICE_MODE`，`/device` 页面的远程控制设置打不开）。 |
+| 本机登录（`/login`） | 本机 Codex | 设备服务答安装版登录页用的几个操作（`apps/worker/src/device/codex-account.ts`，2026-11-29）：`GET /v1/codex/account`、`POST /v1/codex/login`（只 ChatGPT）、`POST /v1/codex/login/cancel`，以及只给登录前引导（空 workspace）的 `POST /v1/codex/logout`，答法与完整 supervisor 相同。每次用一个短命的本机 Codex 运行时（`withControl`），账号读数缓存 30 秒；一次 ChatGPT 登录的运行时留到浏览器完成、取消或 15 分钟，完成时读到的账号也更新 `/device` 页面显示的节点账号。此前这些落到 `DEVICE_MODE`，本机登录页一直停在「正在启动 Codex · N 秒」。 |
 | 额度 | 托管站 | 设置页和访谈的额度读托管站（`/api/runtime/quota`、`/api/onboarding/quota` 转发）：花额度的是托管 worker。此前设置页显示「模型未连接」。 |
 | 浏览器里选的文件夹先筛名字 | 托管站 | `onboarding/sources/screen` 转发，由托管站的模型筛（只有名字、大小、日期，与在托管站上传一样）。此前留在本机，答「筛选不可用」。 |
 | 排程求解（HiGHS） | 托管站 | 排程是托管站的工作（`PRIMARY_ONLY_PASSES`），本机不需要求解器。 |
@@ -133,9 +134,8 @@
 
 - **桌面通知与推送订阅**：本机页面是 `http://127.0.0.1`，推送订阅要求 https 来源（`PUSH_ORIGIN_NOT_HTTPS`），本机页面订阅不了；提醒走托管站的网页推送，在手机或托管站页面上订阅。
 - **Crossline 自己的语音引擎**：`/v1/voice/*` 设备服务不答（语音服务带模型校正，接进设备 worker 等于开一条模型路径）；本机页面用浏览器的引擎。
-- **本机的模型连接与 Codex 登录页**（`codex/account`、`model/provider`）答 `DEVICE_MODE`：本机 Codex 的登录在 `/device`，其他模型供应商在托管站设置。
+- **本机的模型连接**（`model/provider`，以及 `codex/login` 的 API key 和设备码两种方式）答 `DEVICE_MODE`：API key 在 `/device` 填，其他模型供应商在托管站设置。
 - **本机浏览器与屏幕的查看页**（`remote-browser`、`computer`、`forms/browser-use`）答 `DEVICE_MODE`：这些是给手机看这台电脑用的，走节点的远程控制。
-- 每个请求的本机账号检查（`currentLocalAccount` 问 `/v1/codex/account`）每 10 秒失败一次，按「Codex 启动中」处理，不登出，不影响使用。
 
 ### 离线（P4，2026-11-28，决定 4）
 

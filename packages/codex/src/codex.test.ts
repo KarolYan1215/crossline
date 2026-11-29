@@ -40,6 +40,7 @@ function fakeSidecar() {
             return { type: "chatgpt", loginId: "login-1", authUrl: "https://auth.example.test" };
           }
           if (method === "account/login/cancel") return { status: "canceled" };
+          if (method === "account/logout") return {};
           if (method === "account/read") return account;
           if (method === "plugin/install") return { authPolicy: "on_install", appsNeedingAuth: [] };
           if (method === "app/installed") return { apps: [{ id: "connector_947e0d954944416db111db556030eea6", runtimeName: "Google Calendar", enabled: true, callable: true }] };
@@ -498,6 +499,22 @@ describe("supervisor capability enforcement", () => {
       const response = await fetch(`${supervisor.url}/v1/codex/status`);
       expect(response.status).toBe(200);
       expect(typeof (await response.json() as { supervisorBootId?: unknown }).supervisorBootId).toBe("string");
+    } finally { await supervisor.stop(); }
+  });
+
+  test("only the installer's bootstrap (the empty workspace) signs the machine's own Codex out", async () => {
+    const sidecar = fakeSidecar();
+    const supervisor = await codexModule.startCodexSupervisor({ port: 0, sidecarFactory: async () => sidecar.handle, capabilitySecret: SECRET });
+    try {
+      const { supervisorBootId } = await (await fetch(`${supervisor.url}/v1/codex/status`)).json() as { supervisorBootId: string };
+      const logout = (workspaceId: string) => fetch(`${supervisor.url}/v1/codex/logout`, { method: "POST", headers: {
+        "x-crossline-capability": signCapability({ ...claims("POST /v1/codex/logout", supervisorBootId), workspaceId }, SECRET) } });
+      expect((await logout("w1")).status).toBe(404);
+      expect(sidecar.requests.some(({ method }) => method === "account/logout")).toBe(false);
+      const bootstrap = await logout("");
+      expect(bootstrap.status).toBe(200);
+      expect(await bootstrap.json()).toEqual({ ok: true });
+      expect(sidecar.requests.at(-1)).toEqual({ method: "account/logout", params: {} });
     } finally { await supervisor.stop(); }
   });
 

@@ -226,6 +226,7 @@
   "第一次启动约需半分钟，之后打开即可使用。": "The first start takes about half a minute; after that it opens right away.",
   "登录步骤": "Sign-in steps",
   "取消登录": "Cancel sign-in",
+  "换一个 ChatGPT 账号": "Use a different ChatGPT account",
   "数据只存在这台电脑；模型用本人的 ChatGPT 额度运行，登录凭据由本机的 Codex 保管，不会上传。": "Your data stays on this computer. Models run on your own ChatGPT quota, and your sign-in is kept by Codex on this machine and never uploaded.",
   "几条人生主线，排进同一张日历": "Your life's tracks, on one calendar",
   "注册": "Sign up",

@@ -55,6 +55,8 @@ test("the compute node is the one way a device runs Codex: only the raw app-serv
     .toEqual(['import { spawnAppServerLines } from "@crossline/codex";']);
   // It answers and relays; it never starts a thread or a turn of its own.
   expect(agent).not.toMatch(/runCodexSkill|startCodexSupervisor|startCodexAppServer|method: "(?:thread|turn)\/start"/);
+  // The sign-in the local `/login` asks for (codex-account.ts) reads, starts and ends a login; it never runs a thread either.
+  expect(readFileSync(path.join(import.meta.dirname, "codex-account.ts"), "utf8")).not.toMatch(/"(?:thread|turn)\/start"|runCodexSkill/);
   // The device worker starts it only when the switch file says so.
   expect(readFileSync(path.join(import.meta.dirname, "worker.ts"), "utf8")).toMatch(/nodeEnabled\(dataDir\) && link\.token/);
 });

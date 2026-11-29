@@ -59,8 +59,10 @@
 2. 登录成功后，读 `account/read` 拿到邮箱，在 `auth.db` 建（或找到）这个用户，并签发会话。这个签发路由只接受 loopback 请求，而且要求 Codex 当前确实已登录这个账号。
 3. 本机版关闭邮箱密码、验证码和 Google 登录（`resolveCrosslineAuthOptions` 不传 smtp 和 google）。
 4. Codex 退出登录时，会话随之失效。
+5. 「退出登录」只清 Crossline 的会话，Codex 仍登着，所以退出后跳到 `/login?signedOut=1`：登录页不自动进入，等本人按主按钮（Codex 还登着就直接进，否则照常开始 ChatGPT 登录）；或按「换一个 ChatGPT 账号」，先让本机 Codex 退出（`POST /api/local-auth/login` 带 `{ action: "logout" }` → 引导操作 `POST /v1/codex/logout` → `account/logout`），再开始新的 ChatGPT 登录。OpenAI 的页面若仍记着浏览器里的 ChatGPT 账号，要在那里换账号。
+6. 本机连着网页版（副本模式，docs/device-mode.md）时，这些操作由设备服务用本机 Codex 回答，登录方式不变。
 
-实现：插件 `packages/auth/src/codex-local.ts` 提供 `POST /api/auth/codex-local/session`，只接受直连 loopback 的请求：Host 与 Origin 都必须是 `127.0.0.1:<端口>` 或 `localhost:<端口>`；不能有 `Forwarded`；`x-forwarded-for` 只能是一个回环地址，`x-forwarded-host` 只能等于 Host。不能简单地「有转发头就拒」：Next.js 会给每个没有这些头的请求补上 socket 对端和 Host（`base-server.js` 的 `??=`），第一版这样写，结果把所有真实登录都拒了。再用 `handleOAuthUserInfo` 以 `providerId: "codex"` 建或找用户。登录前没有会话，也就没有 AccessContext 可以签 capability，所以 `apps/web/lib/local-install.ts` 只为三个操作（读账号、开始登录、取消登录）给空 workspace 签引导 capability，supervisor 把空 workspace 当机主运行时处理。`requireAccessContext` 收到 `localAccount` 时每次请求都核对（web 端缓存 10 秒）：Codex 返回 null（已退出）或换了邮箱，就删掉该用户的全部会话；Codex 暂时问不到（启动中、重启中）不登出。
+实现：插件 `packages/auth/src/codex-local.ts` 提供 `POST /api/auth/codex-local/session`，只接受直连 loopback 的请求：Host 与 Origin 都必须是 `127.0.0.1:<端口>` 或 `localhost:<端口>`；不能有 `Forwarded`；`x-forwarded-for` 只能是一个回环地址，`x-forwarded-host` 只能等于 Host。不能简单地「有转发头就拒」：Next.js 会给每个没有这些头的请求补上 socket 对端和 Host（`base-server.js` 的 `??=`），第一版这样写，结果把所有真实登录都拒了。再用 `handleOAuthUserInfo` 以 `providerId: "codex"` 建或找用户。登录前没有会话，也就没有 AccessContext 可以签 capability，所以 `apps/web/lib/local-install.ts` 只为四个操作（读账号、开始登录、取消登录、退出 Codex 登录）给空 workspace 签引导 capability，supervisor 把空 workspace 当机主运行时处理；退出只认空 workspace，已登录的请求退不了机器的 Codex。`requireAccessContext` 收到 `localAccount` 时每次请求都核对（web 端缓存 10 秒）：Codex 返回 null（已退出）或换了邮箱，就删掉该用户的全部会话；Codex 暂时问不到（启动中、重启中）不登出。
 
 ## 回传
 

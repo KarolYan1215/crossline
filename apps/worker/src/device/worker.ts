@@ -27,6 +27,7 @@ import { DEVICE_PASSES } from "./mode";
 import { createOutbox, type OutboxItem, type SendResult } from "./outbox";
 import { activityItem, commitItems, readDeviceState, recordingItems, reviveDocuments, sourceItems, tooLargeForSite, writeDeviceState, type QueuedItem } from "./payloads";
 import { startDeviceServer } from "./server";
+import { createDeviceCodexAccount } from "./codex-account";
 /** The secret store's folder for what the node keeps for the hosted account (the vault of sensitive profile items). */
 const NODE_VAULT_SCOPE = "node-vault";
 
@@ -201,6 +202,9 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
   // Who this computer's Codex is signed in as, for the device page (read once; an API-key sign-in there updates it).
   let nodeAccount: NodeAccount | undefined;
   if (nodeEnabled(dataDir) && !options.runOnce) void readNodeAccount(localAppServer).then((account) => { nodeAccount = account; }).catch(() => undefined);
+  // The installed copy's `/login` asks this computer's Codex through the device server (docs/device-mode.md, 登录); what it learns,
+  // a ChatGPT sign-in finished there included, is the account the device page shows.
+  const codexAccount = createDeviceCodexAccount({ spawn: localAppServer, onAccount: (account) => { nodeAccount = account; } });
 
   // This copy's ids and the site's, both ways, for a forwarded write and for a replayed command.
   const swaps = () => {
@@ -221,7 +225,7 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
   const queueOffline = offline.queue;
   const ownerOnly = { state: "blocked" as const, code: "FOLDER_OWNER_ONLY", message: tFor(owner ? localeOf(store, owner) : undefined)("文件夹在这台电脑上，只有它的主人能授权。") };
   const server = await startDeviceServer({
-    port: options.port, capabilitySecret: options.capabilitySecret, locale: (workspaceId) => workspaceId ? localeOf(store, workspaceId) : undefined,
+    port: options.port, capabilitySecret: options.capabilitySecret, codex: codexAccount, locale: (workspaceId) => workspaceId ? localeOf(store, workspaceId) : undefined,
     folders: {
       preview: async (workspaceId, folderPath, names) => workspaceId === owner ? previewFolder(folderPath, folderDeps(workspaceId), personNames(store, workspaceId, names)) : ownerOnly,
       add: async (workspaceId, folderPath, rules) => {

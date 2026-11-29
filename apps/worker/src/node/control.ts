@@ -18,6 +18,8 @@ export async function withControl<T>(spawn: () => AppServerLines,
     if (typeof message.id === "number" && !message.method) { pending.get(message.id)?.(message); pending.delete(message.id); return; }
     if (typeof message.method === "string" && message.id === undefined) waiting.get(message.method)?.((message.params ?? {}) as Record<string, unknown>);
   });
+  // A runtime that exits (or never started: no Codex binary) fails what it was asked rather than leaving it waiting forever.
+  runtime.onExit(() => { for (const settle of pending.values()) settle({ error: "CODEX_RUNTIME_EXITED" }); pending.clear(); });
   const request: ControlRequest = (method, params) => new Promise((resolve, reject) => {
     const id = ++next;
     pending.set(id, (message) => message.error ? reject(new Error(JSON.stringify(message.error))) : resolve((message.result ?? {}) as Record<string, unknown>));

@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { handleSourceFolderRequest, readJsonBody, sendJson, type SourceFolderHandlers } from "@crossline/codex";
 import { verifyCapability } from "@crossline/codex/capability";
 import { tFor, type Locale } from "@crossline/core";
+import type { DeviceCodexAccount } from "./codex-account";
 
 /**
  * A linked device's loopback server (docs/device-mode.md), on the port the supervisor would use, so the local web app's `/device` page
- * works unchanged: the folder routes (the folders are on this machine), the link itself, and the speech model's status and one-time
- * download. Everything else — every route that would run a model — answers `DEVICE_MODE`: there is no Codex here to run it.
+ * works unchanged: the folder routes (the folders are on this machine), the link itself, the speech model's status and one-time
+ * download, and this computer's own Codex sign-in (`codex`: the installed copy's `/login` reads and starts it here as on the supervisor).
+ * Everything else — every route that would run a model — answers `DEVICE_MODE`: there is no Codex here to run it.
  *
  * Every route but the status one checks the same capability token the supervisor does (signed by the web app with the shared secret),
  * so nothing else on the loopback can drive it.
@@ -21,9 +23,39 @@ export type DeviceServerOptions = {
   transcription: { status: () => Promise<unknown>; download: () => Promise<unknown> };
   /** A write on this computer's page, sent on to the hosted site (`device/forward.ts`); the body is the web app's, at most 40 MB as base64. */
   forward?: (workspaceId: string, body: Record<string, unknown> | undefined) => Promise<{ status: number; body: unknown }>;
+  /** This computer's Codex sign-in: read, a ChatGPT sign-in and its cancel, and (for the pre-session bootstrap only) sign-out. */
+  codex?: DeviceCodexAccount;
   /** The workspace's language, for the few answers this server words itself (docs/i18n.md). */
   locale?: (workspaceId: string) => Locale | undefined;
 };
+
+/**
+ * The supervisor's sign-in routes, with the same answers as the full supervisor's (`packages/codex`). Only a ChatGPT sign-in is started
+ * here (an API key goes through the device page's node login); sign-out only for the empty workspace — the installed copy's pre-session
+ * bootstrap (「换一个 ChatGPT 账号」), never a signed-in request.
+ */
+async function handleCodexAccount(request: IncomingMessage, response: ServerResponse, pathname: string, workspaceId: string,
+  codex: DeviceCodexAccount): Promise<boolean> {
+  if (request.method === "GET" && pathname === "/v1/codex/account") { sendJson(response, 200, await codex.read()); return true; }
+  if (request.method !== "POST" || !["/v1/codex/login", "/v1/codex/login/cancel", "/v1/codex/logout"].includes(pathname)) return false;
+  if (pathname === "/v1/codex/logout" && workspaceId) return false;
+  if (request.headers.origin) { sendJson(response, 403, { blocker: { code: "SYNC_REQUEST_FORBIDDEN", message: "Use the local Web API" } }); return true; }
+  if (pathname === "/v1/codex/login") {
+    const type = ((await readJsonBody(request).catch(() => undefined)) as { type?: unknown } | undefined)?.type;
+    if (type !== undefined && type !== "chatgpt") return false;
+    sendJson(response, 200, await codex.login());
+    return true;
+  }
+  if (pathname === "/v1/codex/login/cancel") {
+    const result = await codex.cancel();
+    if (result) sendJson(response, 200, result);
+    else sendJson(response, 409, { blocker: { code: "CODEX_LOGIN_NOT_PENDING", message: "No Codex login is pending" } });
+    return true;
+  }
+  await codex.logout();
+  sendJson(response, 200, { ok: true });
+  return true;
+}
 
 export function startDeviceServer(options: DeviceServerOptions): Promise<{ server: Server; url: string; bootId: string; stop: () => Promise<void> }> {
   const host = options.host ?? "127.0.0.1";
@@ -52,6 +84,7 @@ export function startDeviceServer(options: DeviceServerOptions): Promise<{ serve
         sendJson(response, answer.status, answer.body);
         return;
       }
+      if (options.codex && await handleCodexAccount(request, response, pathname, workspaceId, options.codex)) return;
       if (request.method === "GET" && pathname === "/v1/transcription/status") { sendJson(response, 200, await options.transcription.status()); return; }
       if (request.method === "POST" && pathname === "/v1/transcription/download") {
         if (request.headers.origin) { sendJson(response, 403, { blocker: { code: "SYNC_REQUEST_FORBIDDEN", message: "Use the local Web API" } }); return; }
