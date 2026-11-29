@@ -140,5 +140,7 @@
   - 2026-11-28 已做（未上线），细节在 docs/device-mode.md「离线」：`apps/worker/src/device/offline.ts`（`createReachability`、`offlinePayload`、`createOfflineQueue`），托管站 `apps/web/lib/commands.ts`（`runCommand`，`/api/commands` 加 `work_order.stop_at`、`block.confirm`、`ask.snooze`、`conversation.note`）和 `apps/web/lib/replica-conflicts.ts`（ask `replica_conflict`、设置 `replica.conflicts`）。离线横幅 `replica_offline`。测试：`offline.test.ts`（排队、白名单外被拒、按序重放、中途断开接着发、409 与重复）、`app/api/commands/route.test.ts`（副本的重复与 409 进待确认）、`lib/replica-conflicts.test.ts`（再试一次 / 不要了）。
   - 还没做：离线时按钮置灰（现在是点了以后答「离线，联网后再改」）、「待发送」逐条标在卡片上（现在只在顶部横幅里计数）；真实托管实例上的断网重放。
 - **P5 合并本人的两本账**（第五节），然后本地版连上。
+  - 2026-11-28 已做第 2 步（只读预览）：`scripts/ledger-merge.ts --local <本地版账本> --hosted <托管站备份> --out <preview.json>`，两本都经在线备份复制后只读打开，写 `preview.json`（本人在 `choices` 和 `details.tasks.strike` 里改）和同名 `.md`。按决定 6 给每类的默认选择；按 SQLite 整数编号的表（`doc_chunks`、`evidence_sentences`、`question_ledger`）标成「托管站的行重新编号」，不算冲突；预置行（`milestone_templates`、`plan_versions`）不带；设置里令牌哈希（`*.token.sha256`）永不复制，按天派生的键（`schedule.day:*`、`schedule.minutes:*`、`metrics.planChurn:*`、`nudge.blocks:*`）和旧访谈的整理状态、旧画像（`portrait.*`、`profile.*`）默认不带，随存档。第一次预览用的托管站一侧是退役常驻版 11-27 23:18 的镜像（工作区 bf8be609，迁移 27），不是托管站本身：真正合并前要用托管站当时的 `[backup]` 再出一次。
+  - 还没做：第 3 步（生成合并快照、过第三节的过滤、`[migrate]` / `[migrate-apply]`）要等本人看过预览；第 4 步本地版连上。
 
 验证：发现式测试——每张带 `workspace_id` 的表都有触发器，改动流从不返回别的工作区的行、从不返回 `MIRROR_LOCAL` 设置，本机白名单路由从不转发；隔离测试照旧；端到端用一个临时托管实例加一个副本，在任一边写入，另一边 2 秒内看到；离线重放的重复和冲突各一条测试；合并脚本在两本真实账本的副本上试运行，预览交本人看。
