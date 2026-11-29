@@ -9,10 +9,10 @@ import {
   mentionsSelfHarm, safetyRound, sensitiveReplies, withoutDisclosures, lessonAnswer, LESSON_QUESTION, type LessonConsent, readTurnProgress, safetyReplyOnly,
   type KnownSources, type OnboardingDialogue, type OnboardingTurnContext, ONBOARDING_PROGRESS_SETTING, ONBOARDING_LAST_FAILURE, readPartialTurn, type OnboardingProgress, calendarWeek,
   tFor, flowOf, INTERVIEW_FLOW_STAGES, INTERVIEW_ROUND_LIMIT, ONBOARDING_STAGES, readCardAnswers, mergeInstrumentAnswers, readInstrumentAnswers,
-  PROFILE_INSTRUMENTS_SETTING, type InterviewFlow, type ProfileCard, checkChecklistVerdicts, judgedItems, renderInterviewSnapshot, datesWritten,
+  PROFILE_INSTRUMENTS_SETTING, type InterviewFlow, type ProfileCard, checkChecklistVerdicts, judgedItems, renderInterviewSnapshot, renderSnapshotDelta, datesWritten,
   type StoredVerdict
 } from "@crossline/core";
-import { continueSkillTurn, runCodexSkill, steerTurn, type CodexRpcBoundary, type SkillProgress, type SkillTools } from "@crossline/codex";
+import { continueSkillTurn, runCodexSkill, steerTurn, threadCompactions, type CodexRpcBoundary, type SkillProgress, type SkillTools } from "@crossline/codex";
 import {
   EXTRACT_REREAD_SETTING, readExtractState, firstSentenceOf, markFinishing, interviewChecklistFor, interviewGapsFor, interviewLocale, lockInterviewLocale, queueExtractDocs, readExtractDocs, unfiledFilesIn,
   insightKey, type CrosslineStore, type StoredOnboardingMessage, type StoredSourceDocument
@@ -22,7 +22,7 @@ import { localeOf } from "./locale";
 import { adoptLineGoal, identityLines } from "./lines";
 import { answerMainQuestions, checklistAnswered, interviewLedger, linesAnsweredUnread, recordAsked, recordReplyAnswers, recordRound, syncGapQuestions } from "./question-ledger";
 import { mergeTools } from "./ledger-index";
-import { SATURATED_RUNS, standingLines } from "./onboarding-standing";
+import { readyStillMissing, SATURATED_RUNS, standingLines, type StandingInput } from "./onboarding-standing";
 import { interviewReadTools, READ_TOOLS_INSTRUCTIONS } from "./onboarding-read-tools";
 import { CARD_TOOLS_INSTRUCTIONS, cardTools, checkAsked, checkInsights, checkOpenItems, checkQuestions, checkResearch, emptyDraft, withDraft } from "./onboarding-cards";
 import { correctionUnread, createOnboardingExtractor, extractionReached, requestAllLanes, requestExtraction, type ExtractLane } from "./onboarding-extract";
@@ -389,6 +389,8 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     const focus = sessionId.startsWith("line-") ? identityLines(store, workspaceId).find((line) => line.id === sessionId.slice(5)) : undefined;
     const focusLine = focus ? { id: focus.id, label: focus.label, goal: focus.goal ?? "" } : null;
     let threadId = session.codexThreadId;
+    /** The ledger snapshot the round sends, whole or as a delta, recorded once the round went through (`snapshotsSent`). */
+    let sentSnapshot: { text: string; compactions: number } | undefined;
     let announcedNow = announced;
     let sent = fresh;
     const heardAt = new Date().toISOString();
@@ -436,11 +438,10 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
       .map((event) => event.payload as { replies?: number; facts?: number; lane?: string })
       .filter((payload) => (payload.lane ?? "ledger") === "ledger" && Number(payload.replies) > 0)
       .slice(-SATURATED_RUNS).map((payload) => Number(payload.facts) || 0);
-    const standing = () => {
-      if (focusLine) return {};
+    const standingInput = (): StandingInput => {
       const ratings = readInsightRatings(store.getSetting(workspaceId, ONBOARDING_INSIGHTS));
       const profile = readProfile();
-      return { standing: standingLines({
+      return {
         rounds: assistantRounds.map((message) => {
           const content = message.content as { stage?: string; questions?: unknown[]; insight?: { text?: string }; moreInsights?: Array<{ text?: string }> };
           const cards = [content.insight, ...(content.moreInsights ?? [])].filter((card) => Boolean(card?.text)).length;
@@ -451,8 +452,9 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
         stage: stageNow, startMetRound, facts: extractedFacts(),
         startMissing: checklistNow().filter((item) => item.start && !item.done).map((item) => item.label),
         profile: { dimensions: profile.dimensions, hypotheses: profile.hypotheses, careers: profile.careers }
-      }) };
+      };
     };
+    const standing = () => focusLine ? {} : { standing: standingLines(standingInput()) };
     // The app's own questions still waiting, put to the person only when the dialogue names them (`openItems`). Whether the portrait fits
     // is asked on the portrait page; which project a file belongs to is the app's bookkeeping, put beside the round (`filing` below).
     // A waiting question the person answered in words the code did not read (replay 2026-11-26: 「十一月中旬，已经过了」 under 「我来写
@@ -676,6 +678,9 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
 
     /** A first turn: everything the ledger knows goes in, because the thread starts empty. */
     const startThread = async (documents: typeof fresh, history?: OnboardingTurnContext["history"]) => {
+      const snapshot = snapshotNow();
+      // A new thread holds nothing yet: the whole snapshot goes with its first round.
+      sentSnapshot = { text: snapshot, compactions: 0 };
       const context: OnboardingTurnContext = {
         ...standing(), ...guideFor(true),
         version: "crossline.onboarding.turn.v1",
@@ -685,7 +690,7 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
         today, timeZone, sources: clipDocuments(documents), ...(waiting > 0 ? { sourcesWaiting: waiting } : {}), ...(history ? { history } : {}), ...disclosureNote(), ...scaleReadings(), reply: { id: replyId, text: withoutTaps(replyText) },
         focusLine, profile: readProfile(), stage: ((session!.coverage as { stage?: OnboardingStage }).stage ?? (focusLine ? "details" : INTERVIEW_FLOW_STAGES[flow][0]!)),
         checklist: openChecklist(8, undefined, sessionId), ...startStandard(), ...openItems(),
-        snapshot: snapshotNow(), ...pace(), ...roundNotes(),
+        snapshot, ...pace(), ...roundNotes(),
         ...(workHistory().length ? { workHistory: workHistory() } : {}), ...(week.length ? { calendar: week } : {}),
         ...(publicAssessment ? { publicAssessment } : {}), research: researchNow(),
         lines: identityLines(store, workspaceId).map((line) => ({ id: line.id, label: line.label, rank: line.rank ?? null, hard: Boolean(line.hard), goals: line.goals ?? [],
@@ -716,19 +721,33 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
       ...(publicAssessment ? { publicAssessment } : {}), ...(waiting > 0 ? { sourcesWaiting: waiting } : {}), research: researchNow(),
       lines: identityLines(store, workspaceId).map((line) => ({ id: line.id, label: line.label, goals: line.goals ?? [] })) });
     /**
-     * A later round's input on a route with tools (2026-11-22): the ledger snapshot first (2026-11-25: written from the ledger after the last
-     * round, so the model judges against it and not against a thread that may have been compacted), then the person's words, then one line
+     * A later round's input on a route with tools (2026-11-22): the ledger first (2026-11-25: written from the ledger after the last round,
+     * so the model judges against it and not against a thread that may have been compacted; 2026-11-28: whole once per stretch of
+     * context, a delta otherwise), then the person's words, then one line
      * saying what is new — the files that came (read with `read_file`), a calendar that changed — and where the rest is. A disclosure's
      * note is in the snapshot: it is a safety rule.
      */
-    const roundLine = (newSources: Array<{ id: string; fileName: string }>) => {
+    const roundLine = (newSources: Array<{ id: string; fileName: string }>, thread: string) => {
+      // The ledger once at the head of a stretch of context, then what changed (2026-11-28, the owner: the whole snapshot every round
+      // was most of a round's input, and the thread kept a copy of each until it was compacted). The whole one again after a compaction
+      // (counted when it is queued, so a round that waits behind one gets it) or when this process has sent this thread none.
+      const snapshot = snapshotNow();
+      const compactions = threadCompactions(thread);
+      const before = snapshotsSent.get(thread);
+      sentSnapshot = { text: snapshot, compactions };
+      const head = before && before.compactions === compactions
+        ? renderSnapshotDelta(before.text, snapshot, messages.filter((message) => message.role === "user").length) : snapshot;
+      // What the portrait still lacks once the start standard stands, every round while it does (2026-11-28: 24 rounds of the owner's
+      // interview went into one part's details while it sat unread in `read_interview_state`). The Skill's 「先补齐」 says what to do.
+      const missing = focusLine ? [] : readyStillMissing(standingInput());
       // What the person asked is the model's to read in the reply; how long the part has run is in the progress header.
       const parts = [replyId, // i18n-ignore-start: the round's note to the model
+        ...(missing.length ? [`画像还差：${missing.join("；")}`] : []),
         ...(newSources.length ? [`新文件 ${newSources.length} 份：${newSources.map((source) => `《${source.fileName}》(${source.id})`).join("、")}，用 read_file 读`] : []),
         ...(waiting > 0 ? [`还有 ${waiting} 份文件排在后面`] : []),
         ...(calendarChanged ? ["日历本周有变化"] : []),
         "进度、开始标准、调研和其余状态用 read_interview_state 读"];
-      return `${snapshotNow()}\n\n${withoutTaps(replyText)}\n\n〔${parts.join("｜")}〕`; // i18n-ignore-end
+      return `${head}\n\n${withoutTaps(replyText)}\n\n〔${parts.join("｜")}〕`; // i18n-ignore-end
     };
 
     // The wait, made visible (docs/onboarding-v3.md 「等待」): what the model is reading and has written so far, polled by the page and
@@ -781,7 +800,7 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
         const withTools = cardMode === "tools";
         // With tools: the person's words and one line (`roundLine`); the state is read on demand. On a fallback route the round's state
         // still goes as JSON, since that model cannot read it.
-        const message = withTools ? roundLine(fresh.map(([id, doc]) => ({ id, fileName: doc.fileName })))
+        const message = withTools ? roundLine(fresh.map(([id, doc]) => ({ id, fileName: doc.fileName })), session.codexThreadId)
           : JSON.stringify({ ...guideFor(false), ...roundState(), reply: { id: replyId, text: withoutTaps(replyText) },
             ...(fresh.length ? { newSources: clipDocuments(fresh) } : {}), ...(calendarChanged ? { calendar: week } : {}) });
         result = await continueSkillTurn<OnboardingDialogue>(client, session.codexThreadId, message, {
@@ -798,6 +817,8 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
         if (!result.ok && result.blocker.code === "SKILL_THREAD_LOST") result = await rebuild();
       }
     } finally { clearInterval(heartbeat); store.deleteSetting(workspaceId, progressKey); activeTurns.delete(activeKey); }
+    // The snapshot this round's thread now holds, for the next round's delta. A fallback route sends the whole state every round.
+    if (result.ok && threadId && sentSnapshot) snapshotsSent.set(threadId, sentSnapshot);
     if (!result.ok) return blocked(result.blocker.code, result.blocker.message, result.blocker.detail);
     // The main interview never ends itself (the owner, 2026-11-12): only the person's 「结束并出报告」 ends it, once the start standard stands
     // (`finishInterview`). A model that is done says so in its reply; the app adds no question of its own to the round (2026-11-14 audit:
@@ -901,6 +922,12 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
 
 /** The turn running now per interview (`<workspace>:<session>`), while it runs on a route with tools: what 「插入本轮」 steers. */
 const activeTurns = new Map<string, { client: CodexRpcBoundary; threadId: string; turnId: string }>();
+/**
+ * The ledger snapshot each interview thread last received in this process, and how many compactions the thread had then
+ * (`threadCompactions`; 2026-11-28, the owner). A round sends the whole snapshot when the thread has none on record here (a new thread, a
+ * worker restart) or was compacted since, and the delta otherwise (`renderSnapshotDelta`).
+ */
+const snapshotsSent = new Map<string, { text: string; compactions: number }>();
 /** Where the person's queued messages wait (D17): the worker's own queue, taken whole when the running round ends. */
 export const interviewQueueKey = (sessionId: string) => `onboarding.queue:${sessionId}`;
 export function readQueued(store: CrosslineStore, workspaceId: string, sessionId: string): Array<{ text: string; at: string }> {

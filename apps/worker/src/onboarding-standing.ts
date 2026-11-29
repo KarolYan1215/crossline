@@ -38,6 +38,12 @@ export function roundsInPart(stages: readonly string[], stage: string): number {
   return inStage;
 }
 
+/** What `ready_for_milestones` still lacks, once the start standard stands (empty below it, or when nothing is missing). */
+export function readyStillMissing(input: Pick<StandingInput, "rounds" | "stage" | "startMetRound" | "startMissing" | "profile">): string[] {
+  if (input.startMetRound === null) return [];
+  return interviewCompleteness({ lowerBound: true, stagesSeen: [...input.rounds.map((item) => item.stage), input.stage], ...input.profile }).missing;
+}
+
 export function standingLines(input: StandingInput): string[] {
   const round = input.rounds.length + 1;
   const stagesSeen = [...input.rounds.map((item) => item.stage), input.stage];

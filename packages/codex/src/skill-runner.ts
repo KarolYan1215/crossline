@@ -1287,6 +1287,8 @@ async function startIsolatedThread<T>(scope: Scope, options: SkillRunOptions<T>,
   const threadId = record(started?.thread)?.id;
   if (!identifier(threadId) || (resumeId && threadId !== resumeId)) fail("SKILL_PROTOCOL_INVALID");
   if (started?.approvalPolicy !== "untrusted" || record(started.sandbox)?.type !== "readOnly" || !Array.isArray(started.instructionSources) || started.instructionSources.length) fail("SKILL_PERMISSION_DENIED");
+  // A thread started or forked now has never been compacted (`threadCompactions`); a resumed one keeps its count.
+  if (!resumeId) compactions.delete(threadId as string);
   return threadId;
 }
 
@@ -1434,6 +1436,9 @@ async function runTurnsUntilValid<T>(client: CodexRpcBoundary, scope: Scope, con
         // before it searches again or writes an answer built on it. Only the kind is logged, never the string.
         console.info(JSON.stringify({ type: "skill.web_query_refused", skill: run.skillName, kind: hostedSearchLeak(item, run.webGuard), at: new Date().toISOString() }));
         settle?.reject(withDetail(new Error("SKILL_TOOL_FORBIDDEN"), "web_search:private"));
+      } else if (item?.type === "contextCompaction") {
+        // The runtime compacted the thread inside this turn (it would have overflowed): what the thread held before is a summary now.
+        if (message.method === "item/completed") noteCompaction(run.threadId);
       } else if (item && !run.allowedItemTypes.includes(String(item.type)) && !HARMLESS_ITEM_TYPES.has(String(item.type))) {
         console.info(JSON.stringify({ type: "skill.item_forbidden", skill: run.skillName, item: String(item.type),
           ...(item.type === "mcpToolCall" ? { server: String(item.server ?? ""), tool: String(item.tool ?? "") } : {}), at: new Date().toISOString() }));
@@ -1786,8 +1791,9 @@ export const INTERVIEW_THREAD_KEEP_MS = 60 * 60_000;
 export const INTERVIEW_COMPACT_AT = 0.75;
 /**
  * The owner's decision of 2026-11-27 (docs/plans/condense-1127.md): an interview's thread is compacted once it holds about 120k tokens,
- * whatever the window. Each round brings its own ledger snapshot, so the earlier rounds' snapshots in the thread repeat what the newest
- * says; left to 0.75 of a large window, one ChatGPT replay sent ~300k tokens a call by round 48 and used up the account's quota.
+ * whatever the window. Each round then brought its own ledger snapshot, so the earlier rounds' snapshots in the thread repeated what the
+ * newest said; left to 0.75 of a large window, one ChatGPT replay sent ~300k tokens a call by round 48 and used up the account's quota.
+ * Since 2026-11-28 the whole snapshot goes once per stretch of context and the rounds between carry a delta (`threadCompactions`).
  */
 export const INTERVIEW_COMPACT_TOKENS = 120_000;
 export const threadKeepMs = (skillName: string) => interviewThread(skillName) ? Math.max(THREAD_KEEP_MS, INTERVIEW_THREAD_KEEP_MS) : THREAD_KEEP_MS;
@@ -2014,10 +2020,23 @@ export function compactionDue(client: CodexRpcBoundary, threadId: string, skillN
     ? Math.min(context.window * Math.max(COMPACT_AT, INTERVIEW_COMPACT_AT), INTERVIEW_COMPACT_TOKENS) : context.window * COMPACT_AT;
   return context.used >= limit ? context : undefined;
 }
+/**
+ * How many times each thread was compacted in this process, by the app (`compactThread`) or by the runtime inside a turn (2026-11-28,
+ * the owner: the interview's ledger snapshot goes once at the head of a stretch of context, and again only once that context is gone).
+ * A compaction queued and not yet done counts already: the next turn waits for it, so what that turn is sent lands in compacted context.
+ * A thread this process never saw compacted reads 0, and a caller that never sent to it in this process cannot tell what it holds.
+ */
+const compactions = new Map<string, number>();
+const compactionsQueued = new Set<string>();
+function noteCompaction(threadId: string): void { compactions.set(threadId, (compactions.get(threadId) ?? 0) + 1); }
+export const threadCompactions = (threadId: string): number => (compactions.get(threadId) ?? 0) + (compactionsQueued.has(threadId) ? 1 : 0);
+
 /** Queues a compaction behind the thread's current turn when one is due; the next turn on the thread waits for it. */
 function queueCompaction(client: CodexRpcBoundary, threadId: string, skillName: string): void {
   if (!compactionDue(client, threadId, skillName)) return;
-  void inLane(threadLanes, threadId, () => compactThread(client, threadId, skillName)).catch(() => undefined);
+  compactionsQueued.add(threadId);
+  void inLane(threadLanes, threadId, () => compactThread(client, threadId, skillName)).catch(() => undefined)
+    .finally(() => compactionsQueued.delete(threadId));
 }
 
 /** Compacts one thread now, if still due. Resolves true when the runtime reported the compaction done; logged as `skill.compacted`. */
@@ -2038,7 +2057,7 @@ export async function compactThread(client: CodexRpcBoundary, threadId: string, 
     // Kept for the conversation as after any turn.
     releaseThread(client, threadId, threadKeepMs(skillName));
   }
-  if (outcome.ok) contextsOf(client).delete(threadId);
+  if (outcome.ok) { contextsOf(client).delete(threadId); noteCompaction(threadId); }
   console.info(JSON.stringify({ type: "skill.compacted", skill: skillName, threadId, ok: outcome.ok, ...(outcome.code ? { code: outcome.code } : {}),
     beforeTokens: before.used, window: before.window, ...(outcome.tokens ? { tokens: outcome.tokens } : {}), ms: Date.now() - startedAt }));
   return outcome.ok;

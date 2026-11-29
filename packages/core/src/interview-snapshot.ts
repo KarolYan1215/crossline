@@ -3,7 +3,8 @@ import type { LedgerQuestion } from "./question-ledger";
 
 /**
  * The interview's ledger snapshot (2026-11-25, the owner: 「通过账本作为可信的、不会被上下文压缩的外部记忆，来确保既没有重复追问，也不会
- * 漏掉该问的」). Rendered from the ledger at the start of every round and put at the head of the round's message, after the thread's fixed
+ * 漏掉该问的」). Rendered from the ledger at the start of every round; the whole of it heads the round's message once per stretch of
+ * context, and the rounds between get `renderSnapshotDelta` (2026-11-28). It goes after the thread's fixed
  * prefix (docs/token-economy.md: what changes goes last): the checklist with the model's last verdict per item, every question asked so
  * far with its meaning and the person's answer, and the days the person gave. The thread may be compacted; the snapshot is not, so the
  * model judges against it, not against what it remembers.
@@ -66,6 +67,48 @@ export function renderInterviewSnapshot(input: SnapshotInput): string {
   lines.push(dated.length ? dated.map((item) => `- ${item.ref}：${item.dates.join("、")}`).join("\n") : "- （本人还没写过具体日期）");
 
   if (input.disclosure) lines.push("", `四、${input.disclosure}`);
+  return lines.join("\n");
+}
+
+/** A snapshot line's key: a question by its number, a checklist item or a reply by what comes before 「｜」 or 「：」. */
+const lineKey = (line: string): string => /^- (#\d+) /u.exec(line)?.[1] ?? /^- ([^｜：]+)[｜：]/u.exec(line)?.[1] ?? line;
+const SECTION = /^([一二三四])、/u;
+type SnapshotSection = { title: string; lines: Map<string, string> };
+function snapshotSections(text: string): Map<string, SnapshotSection> {
+  const out = new Map<string, SnapshotSection>();
+  let at: SnapshotSection | undefined;
+  for (const line of text.split("\n")) {
+    const section = SECTION.exec(line);
+    if (section) {
+      at = { title: line.slice(0, line.indexOf("。") > 0 ? line.indexOf("。") : line.length), lines: new Map() };
+      out.set(section[1]!, at);
+      // The disclosure's note is the whole section.
+      if (section[1] === "四") at.lines.set(line, line);
+      continue;
+    }
+    if (at && line.startsWith("- ") && !line.startsWith("- （")) at.lines.set(lineKey(line), line);
+  }
+  return out;
+}
+
+/**
+ * What changed in the ledger snapshot since the one the thread last received (2026-11-28, the owner: 「不要自动每一轮都把所有内容都带
+ * 进去，在一个长段的上下文里开头一提就可以了，超出上下文了可以再附上一遍账本」). The whole snapshot goes at the head of a stretch of
+ * context — a new thread, a thread this process has not sent to, one compacted since — and the rounds after it send only the lines that
+ * are new or changed, under their section's name, and the keys that left. It replaced a whole snapshot every round, which the thread kept
+ * one copy of per round until it was compacted. The disclosure's note is a safety rule and goes every round.
+ */
+export function renderSnapshotDelta(previous: string, current: string, round: number): string {
+  const before = snapshotSections(previous);
+  const lines = [`〔账本增量 · 第 ${round} 轮开始前 · 上次账本快照之后的变化。完整快照在这段上下文的开头，规则照它；以快照加历次增量为准，全文可用 read_interview_state 读〕`];
+  for (const [id, section] of snapshotSections(current)) {
+    if (id === "四") { lines.push("", ...section.lines.values()); continue; }
+    const old = before.get(id)?.lines ?? new Map<string, string>();
+    const changed = [...section.lines].filter(([key, line]) => old.get(key) !== line).map(([, line]) => line);
+    const gone = [...old.keys()].filter((key) => !section.lines.has(key)).map((key) => `- ${key}：已不在账本快照里`);
+    if (changed.length || gone.length) lines.push("", `${section.title}（有变化的行）`, ...changed, ...gone);
+  }
+  if (lines.length === 1) lines.push("- （账本没有变化）");
   return lines.join("\n");
 }
 /* i18n-ignore-end */
