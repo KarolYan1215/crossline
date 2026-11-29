@@ -90,7 +90,7 @@ export const JOB_STATES = {
 
 /** `person.decided`: what the decision was about. */
 export const PERSON_SUBJECTS = [
-  "apply.kit", "apply.profile", "availability", "calendar.write", "capture", "diligence", "estimate", "favourites", "import", "invite", "mail",
+  "apply.kit", "apply.profile", "availability", "calendar.read", "calendar.write", "capture", "diligence", "estimate", "favourites", "import", "invite", "mail",
   "onboarding", "opportunity", "opportunity.watch", "permission", "portrait", "prep", "profile", "schedule", "skill", "skill.grown", "source",
   "sources", "step", "target"
 ] as const;

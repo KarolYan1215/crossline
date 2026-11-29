@@ -55,6 +55,11 @@ test("writes go to the site, this computer's own routes and ordinary reads stay 
   expect(forwardsToPrimary("POST", "apply-profile/phone")).toBe(false);
   expect(forwardsToPrimary("GET", "work-orders")).toBe(false);
   expect(forwardsToPrimary("GET", "mail/accounts")).toBe(true);
+  // Microsoft Graph runs on the hosted site per account (2026-11-29): both calendar sign-ins, and their status, are the site's.
+  for (const route of ["calendar/write-login", "calendar/read-login"]) {
+    expect(forwardsToPrimary("POST", route), route).toBe(true);
+    expect(forwardsToPrimary("GET", route), route).toBe(true);
+  }
   // A prefix is a whole path segment: `forms` does not swallow `formsx`, `forms/browser-use` stays here.
   expect(forwardsToPrimary("GET", "forms/browser-use")).toBe(false);
   expect(forwardsToPrimary("GET", "formsx")).toBe(false);

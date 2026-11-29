@@ -23,6 +23,10 @@ test("the hosted side leaves out machine settings, token hashes and identity tab
   expect(mirror.tables.principals).toBeUndefined();
   expect(mirror.tables.workspace_members).toBeUndefined();
   expect(mirrorLocalSetting("recording.token.sha256")).toBe(true);
+  // Graph runs on the hosted site per account (2026-11-29): its writer account, failures and read accounts reach the computer; the
+  // computer's own Outlook choice for its fallback read does not.
+  for (const key of ["calendar.write.account", "calendar.publish.failure", "calendar.sync.failure", "calendar.graph.read"]) expect(mirrorLocalSetting(key), key).toBe(false);
+  for (const key of ["calendar.sources", "calendar.sources.seeded", "calendar.graph.owner"]) expect(mirrorLocalSetting(key), key).toBe(true);
   server.close();
 });
 

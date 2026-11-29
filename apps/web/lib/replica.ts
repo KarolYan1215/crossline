@@ -26,7 +26,6 @@ export const REPLICA_LOCAL_ROUTES = [
   "codex/account", "model/provider", // this computer's Codex sign-in and model connection
   "locale", // the browser's cookie (and it reads its body first)
   "node/pair", "connectors/tailscale",
-  "calendar/write-login", // the Graph app is this install's
   "push", // the subscription is made with this install's key
   "voice/transcribe", "voice/model", "transcription", // the speech model and the clip are this computer's
   "settings/local-activity", "settings/sleep-tracking", "settings/agent-history", "settings/energy-signals", "settings/autostart",
@@ -41,6 +40,8 @@ export const REPLICA_LOCAL_ROUTES = [
 /** Reads that only the hosted worker can answer (they ask its supervisor, which a device does not run); every other read is local. */
 export const REPLICA_FORWARDED_READS = [
   "agent/tasks", "apps/calendar", "automations", "calendar/sources", "calendar/subscriptions", "forms", "import", "mail", "onboarding/research",
+  // Microsoft Graph runs on the hosted site, per account (2026-11-29, docs/device-mode.md 「Outlook 日历」): both sign-ins are made there.
+  "calendar/write-login", "calendar/read-login",
   "settings/models", "skills/public/install",
   // The quota is the site's: its worker spends it (P3, 2026-11-28).
   "onboarding/quota", "runtime/quota"

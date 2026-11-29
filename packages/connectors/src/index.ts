@@ -1,6 +1,6 @@
 import { tFor, type Locale } from "@crossline/i18n";
 import { PublicClientApplication, type ICachePlugin } from "@azure/msal-node";
-import { createKeyFileSecretStore } from "./secret-file";
+import { createKeyFileSecretStore, type SecretStore } from "./secret-file";
 import { DataProtectionScope, PersistenceCachePlugin, PersistenceCreator } from "@azure/msal-node-extensions";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -140,12 +140,25 @@ export function graphCacheConfiguration(localAppData = process.env.LOCALAPPDATA,
 }
 
 /**
+ * A cache that belongs to one workspace rather than the machine: the hosted site serves many accounts, so each keeps its Microsoft
+ * sign-ins in its own slot of the worker's secret store (`<workspace>/msal-graph-cache`), and a session made over it sees no one else's.
+ */
+export type GraphCacheOwner = { store: SecretStore; workspaceId: string };
+const GRAPH_CACHE_SLOT = "msal-graph-cache";
+
+/**
  * Where MSAL keeps the Microsoft sign-ins. On Windows: the DPAPI-protected file above. On a Linux server (the hosted beta, which has no
  * keyring and no DPAPI) the cache is one AES-256-GCM file under the data directory, keyed by `CROSSLINE_SECRET_KEY` — the same key and
  * format as the mail passwords (`createKeyFileSecretStore`). Without that key nothing is written in plain text: the sign-in is refused.
  * Before 2026-11-10 the Linux path was a Windows path and a keyring the container does not have, so Graph could not work on hosted at all.
  */
-export async function graphCachePlugin(localAppData?: string, platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): Promise<ICachePlugin> {
+export async function graphCachePlugin(localAppData?: string, platform: string = process.platform, env: NodeJS.ProcessEnv = process.env,
+  own?: GraphCacheOwner): Promise<ICachePlugin> {
+  // One account's own cache (the hosted site, docs/device-mode.md 「Outlook 日历」): its slot in the worker's secret store, nothing shared.
+  if (own) return {
+    async beforeCacheAccess(context) { const kept = await own.store.read(own.workspaceId, GRAPH_CACHE_SLOT); if (kept) context.tokenCache.deserialize(kept); },
+    async afterCacheAccess(context) { if (context.cacheHasChanged) await own.store.write(own.workspaceId, GRAPH_CACHE_SLOT, context.tokenCache.serialize()); }
+  };
   if (platform === "win32") {
     const persistenceConfig = graphCacheConfiguration(localAppData);
     mkdirSync(path.dirname(persistenceConfig.cachePath), { recursive: true });
@@ -155,8 +168,8 @@ export async function graphCachePlugin(localAppData?: string, platform: string =
   if (!key) throw new Error("GRAPH_CACHE_NEEDS_SECRET_KEY");
   const store = createKeyFileSecretStore(path.resolve(env.CROSSLINE_DATA_DIR?.trim() || "data"), key);
   return {
-    async beforeCacheAccess(context) { const kept = await store.read("_machine", "msal-graph-cache"); if (kept) context.tokenCache.deserialize(kept); },
-    async afterCacheAccess(context) { if (context.cacheHasChanged) await store.write("_machine", "msal-graph-cache", context.tokenCache.serialize()); }
+    async beforeCacheAccess(context) { const kept = await store.read("_machine", GRAPH_CACHE_SLOT); if (kept) context.tokenCache.deserialize(kept); },
+    async afterCacheAccess(context) { if (context.cacheHasChanged) await store.write("_machine", GRAPH_CACHE_SLOT, context.tokenCache.serialize()); }
   };
 }
 
@@ -183,6 +196,8 @@ export async function createGraphAuthSession(config: {
   localAppData?: string;
   authority?: string;
   access?: "read" | "write" | "calendar-write";
+  /** This workspace's own cache instead of the machine's (the hosted site); unset on an installed copy. */
+  cache?: GraphCacheOwner;
 }): Promise<GraphCredentialProvider & {
   loginWithDeviceCode(onCode: (info: { userCode: string; verificationUri: string; message: string }) => void): Promise<{ username: string }>;
   /** Every account the persisted cache holds, in the order MSAL returns them. */
@@ -196,7 +211,7 @@ export async function createGraphAuthSession(config: {
       clientId: config.clientId,
       authority: graphAuthority(config.tenantId, config.authority)
     },
-    cache: { cachePlugin: await graphCachePlugin(config.localAppData) }
+    cache: { cachePlugin: await graphCachePlugin(config.localAppData, process.platform, process.env, config.cache) }
   });
   const scopes = config.access === "calendar-write" ? GRAPH_CALENDAR_WRITE_SCOPES : config.access === "write" ? GRAPH_WRITE_SCOPES : GRAPH_READ_SCOPES;
   const accountById = async (accountId: string) =>

@@ -21,6 +21,9 @@ CROSSLINE_NEXT_DIR=.next-prod
 CROSSLINE_CODEX_PATH=/opt/codex/codex
 CROSSLINE_TIME_ZONE=Asia/Shanghai
 CROSSLINE_AUTO_PUBLISH=off
+# Microsoft Graph per account (docs/device-mode.md 「Outlook 日历」): the installed copy's public client, device-code sign-in, no secret.
+CROSSLINE_MS_CLIENT_ID=9acb99fe-fcc7-447b-9e70-2a11781fc507
+CROSSLINE_MS_TENANT_ID=2ca68321-0eda-4908-88b2-424a8cb4b0f9
 BETTER_AUTH_SECRET=$(rand 48)
 CROSSLINE_SUPERVISOR_CAPABILITY_SECRET=$(rand 48)
 CROSSLINE_SECRET_KEY=$(rand 32)

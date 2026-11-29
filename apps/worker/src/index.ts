@@ -31,7 +31,7 @@ import { repairDuplicateImports, repairFrozenRace } from "./calendar-repair";
 import { repairLineAttributes } from "./attribute-repair";
 import { hourly } from "./self-check-host";
 import { createWriteLogin } from "./calendar-write-login";
-import { AGENT_HISTORY_CONSENT, AGENT_HISTORY_SUMMARY, BACKGROUND_PAUSED, DEVICE_TOKEN_SETTING, NODE_COMPUTE_SETTING, NODE_STATUS_SETTING, NODE_TOKEN_SETTING, EVAL_HOLD_FILE, evalHoldActive, backgroundSpend, sponsorOffPeak, CALENDAR_SYNC_FAILURE, htmlLang, FIRST_DRAFTS_SETTING, pausedKinds, spendAllows, NON_CORE_PURPOSE, type BackgroundKind, type PlanRankingInput, MODEL_EFFORT_SETTING, effortPreferenceOf, MODEL_CHOICE_SETTING, modelChoiceFor, modelChoicesOf } from "@crossline/core";
+import { AGENT_HISTORY_CONSENT, AGENT_HISTORY_SUMMARY, BACKGROUND_PAUSED, DEVICE_TOKEN_SETTING, NODE_COMPUTE_SETTING, NODE_STATUS_SETTING, NODE_TOKEN_SETTING, EVAL_HOLD_FILE, evalHoldActive, backgroundSpend, sponsorOffPeak, CALENDAR_SYNC_FAILURE, DEVICE_CALENDAR_SETTING, GRAPH_READ_ACCOUNTS_SETTING, readDeviceCalendar, type GraphReadAccount, htmlLang, FIRST_DRAFTS_SETTING, pausedKinds, spendAllows, NON_CORE_PURPOSE, type BackgroundKind, type PlanRankingInput, MODEL_EFFORT_SETTING, effortPreferenceOf, MODEL_CHOICE_SETTING, modelChoiceFor, modelChoicesOf } from "@crossline/core";
 import { createFlywheelExpander } from "./flywheel";
 import { createManualbookBuilder } from "./manualbook";
 import { guestCodexHomes, importCodexMemories } from "./codex-memory-import";
@@ -329,16 +329,30 @@ const getDiligence = (workspaceId: string) => {
   }
   return runner;
 };
-// The token session for writing to the Crossline calendar: the same cache as reading, asked for the calendar-write scopes only.
-// Made on first use so a machine that never enables writing never builds it.
-let calendarWriteSession: Promise<Awaited<ReturnType<typeof createGraphAuthSession>> | undefined> | undefined;
-const getCalendarWriteSession = () => calendarWriteSession ??= (async () => {
-  const clientId = process.env.CROSSLINE_MS_CLIENT_ID?.trim();
-  if (!clientId) return undefined;
-  return createGraphAuthSession({ clientId, ...(process.env.CROSSLINE_MS_TENANT_ID?.trim() ? { tenantId: process.env.CROSSLINE_MS_TENANT_ID.trim() } : {}), access: "calendar-write" });
-})().catch(() => undefined);
+/**
+ * Microsoft Graph sessions: one per access level, each made on first use (a machine that never writes never builds the write one). The
+ * read and write sessions share one token cache. An installed copy has one cache for the machine (its DPAPI file, owned by one workspace:
+ * `graphLoginOwner`). On the hosted site each workspace has its own (`<workspace>/msal-graph-cache` in this worker's secret store,
+ * 2026-11-29, docs/device-mode.md 「Outlook 日历」): one account's Microsoft sign-in is never used for another's calendars.
+ */
+const graphClientId = process.env.CROSSLINE_MS_CLIENT_ID?.trim();
+const graphPerWorkspace = hostedBeta;
+type GraphAuthSession = Awaited<ReturnType<typeof createGraphAuthSession>>;
+const graphSessions = new Map<string, Promise<GraphAuthSession | undefined>>();
+const graphSession = (workspaceId: string, access: "read" | "calendar-write"): Promise<GraphAuthSession | undefined> => {
+  if (!graphClientId) return Promise.resolve(undefined);
+  const key = `${access}:${graphPerWorkspace ? workspaceId : "_machine"}`;
+  let session = graphSessions.get(key);
+  if (!session) {
+    session = createGraphAuthSession({ clientId: graphClientId, ...(process.env.CROSSLINE_MS_TENANT_ID?.trim() ? { tenantId: process.env.CROSSLINE_MS_TENANT_ID.trim() } : {}),
+      access, ...(graphPerWorkspace ? { cache: { store: secrets, workspaceId } } : {}) }).catch(() => undefined);
+    graphSessions.set(key, session);
+  }
+  return session;
+};
 // The writer account's sign-in from the calendar card: the same MSAL cache the publisher reads, so a new token is used at once.
-const calendarWriteLogin = createWriteLogin(analysisStore, { session: getCalendarWriteSession, ownerOf: (workspaceId) => ownerOf(analysisStore, workspaceId) });
+const calendarWriteLogin = createWriteLogin(analysisStore, { session: (workspaceId) => graphSession(workspaceId, "calendar-write"),
+  ownerOf: (workspaceId) => ownerOf(analysisStore, workspaceId) });
 /**
  * The account's own model runtime for work it asked for (tools-mode assistant, mail sorting, automations): the start-on-use handle,
  * so an idle guest runtime starts again instead of the run being skipped — and never the owner's runtime for anyone else.
@@ -688,55 +702,79 @@ const subscriptionSync = (workspaceId: string) => {
  * Graph calendar sync only exists when a client id is configured. Without one there is nothing to read, and
  * inventing a connector that always fails would put a permanent blocker on every tick.
  *
- * The Graph login itself is one credential session for the whole worker process — signing in is a real
- * interactive device-code flow done once (`scripts/graph-add-account.ts`), not a per-workspace thing.
- * What was wrong was never the credential; it was that every function built from it closed over one
- * hardcoded `workspaceId`, so the real ledger rows (selection, sync cursor, imported blocks) it read and
- * wrote always landed on that one legacy workspace regardless of which real account actually asked.
- * `sync`/`listSources`/`saveSources` below all take the real caller's `workspaceId` as a parameter now.
+ * On an installed copy the Graph login is one credential session for the whole worker process — signing in is a real
+ * interactive device-code flow done once (`scripts/graph-add-account.ts`), not a per-workspace thing, and it belongs to one
+ * workspace (`graphLoginOwner`). Every function below takes the real caller's `workspaceId`, so the ledger rows it reads and
+ * writes (selection, sync cursor, imported blocks) land on the account that asked.
+ *
+ * On the hosted site (2026-11-29, docs/device-mode.md 「Outlook 日历」) each workspace has its own session over its own token cache,
+ * signed in from the calendar list (`calendarReadLogin` below). Each pass notes which of its accounts can be read
+ * (`calendar.graph.read`): a linked computer stops reading those, and what it sent for them is ignored here.
  */
 const calendar = await (async () => {
-  const clientId = process.env.CROSSLINE_MS_CLIENT_ID?.trim();
   // Said out loud: "no log at all" made an unconfigured sync indistinguishable from a broken one.
-  if (!clientId) { console.info(JSON.stringify({ type: "graph.not_configured" })); return undefined; }
+  if (!graphClientId) { console.info(JSON.stringify({ type: "graph.not_configured" })); return undefined; }
   try {
-    const credential = await createGraphAuthSession({
-      clientId,
-      ...(process.env.CROSSLINE_MS_TENANT_ID?.trim() ? { tenantId: process.env.CROSSLINE_MS_TENANT_ID.trim() } : {}),
-      access: "read"
-    });
-    // No token means nobody has signed in yet. That is a normal state, not a failure to report every
-    // fifteen minutes: the sync simply does not start until the device-code login has been done.
-    if (!await credential.getAccessToken()) {
-      console.info(JSON.stringify({ type: "graph.not_signed_in" }));
-      return undefined;
+    let machine: GraphAuthSession | undefined;
+    if (!graphPerWorkspace) {
+      machine = await graphSession("", "read");
+      if (!machine) throw new Error("GRAPH_AUTH_UNAVAILABLE");
+      // No token means nobody has signed in yet. That is a normal state, not a failure to report every
+      // fifteen minutes: the sync simply does not start until the device-code login has been done.
+      if (!await machine.getAccessToken()) {
+        console.info(JSON.stringify({ type: "graph.not_signed_in" }));
+        return undefined;
+      }
     }
+    const sessionOf = async (workspaceId: string) => machine ?? await graphSession(workspaceId, "read");
     // Per workspace: the placeholders a reader writes (an untitled event, an unnamed calendar) are in that workspace's language.
     const readerFor = (workspaceId: string) => (bound: GraphCredentialProvider, calendarId?: string) =>
       new GraphReadSource({ credential: bound, futureDays: 63, ...(calendarId ? { calendarId } : {}), locale: localeOf(analysisStore, workspaceId) });
 
+    /**
+     * The hosted site's accounts whose read token it can get, written to `calendar.graph.read` when that changed. An account signed in
+     * only for writing (same cache) without read consent does not count, so the computer keeps reading it.
+     */
+    const noteHostedReads = async (workspaceId: string, session: GraphAuthSession) => {
+      const readable: GraphReadAccount[] = [];
+      for (const account of await session.listAccounts().catch(() => [])) {
+        if (await session.credentialFor(account.id).getAccessToken().catch(() => undefined)) readable.push({ id: account.id, username: account.username });
+      }
+      const value = JSON.stringify(readable);
+      if ((analysisStore.getSetting(workspaceId, GRAPH_READ_ACCOUNTS_SETTING) || "[]") !== value) analysisStore.setSetting(workspaceId, GRAPH_READ_ACCOUNTS_SETTING, value);
+      return readable;
+    };
+    // On the hosted site, the calendars the linked computer was reading for an account are the ones ticked when the site takes it over.
+    const sentByComputer = (workspaceId: string) => (accountId: string) => graphPerWorkspace
+      ? (readDeviceCalendar(analysisStore.getSetting(workspaceId, DEVICE_CALENDAR_SETTING))?.sources ?? [])
+        .filter((source) => source.key.startsWith(`${accountId}:`)).map((source) => source.key.slice(accountId.length + 1))
+      : [];
+
     // A newly signed-in account arrives with its default calendar already ticked instead of appearing
     // to do nothing — done once per real workspace (not once globally), the first time any of the three
-    // functions below is actually asked about that workspace.
+    // functions below is actually asked about that workspace, and again after a sign-in from the page.
     const catalogueSeeded = new Set<string>();
-    const ensureCatalogueSeeded = async (workspaceId: string) => {
+    const ensureCatalogueSeeded = async (workspaceId: string, credential: GraphAuthSession) => {
       if (catalogueSeeded.has(workspaceId)) return;
       catalogueSeeded.add(workspaceId);
       const catalogue = await listCatalogue(credential, analysisStore, workspaceId, readerFor(workspaceId));
-      seedNewAccounts(analysisStore, workspaceId, catalogue);
+      seedNewAccounts(analysisStore, workspaceId, catalogue, sentByComputer(workspaceId));
       console.info(JSON.stringify({
         type: "graph.calendars", workspaceId, accounts: catalogue.length,
         selected: readSelection(analysisStore, workspaceId).length
       }));
     };
     const syncers = new Map<string, ReturnType<typeof createGraphSync>>();
-    const getSyncer = (workspaceId: string) => {
+    // The session is the same object for a workspace for the life of the worker (made once, above), so the syncer may keep it.
+    const getSyncer = (workspaceId: string, credential: GraphAuthSession) => {
       let syncer = syncers.get(workspaceId);
       if (!syncer) {
         syncer = createGraphSync(analysisStore, workspaceId, {
           // Resolved per tick, so unticking a calendar takes effect on the next sync with no restart. One syncer over every source
-          // (Graph calendars and subscriptions alike): per-source authority drops the blocks of any source not in this list.
-          sources: () => [...buildSources(analysisStore, workspaceId, credential, readerFor(workspaceId)), ...subscriptionsOf(workspaceId)],
+          // (Graph calendars and subscriptions alike): per-source authority drops the blocks of any source not in this list. On the
+          // hosted site, also what a linked computer still reads for accounts the site does not (`deviceCalendarSources` leaves the rest out).
+          sources: () => [...buildSources(analysisStore, workspaceId, credential, readerFor(workspaceId)), ...subscriptionsOf(workspaceId),
+            ...(graphPerWorkspace ? deviceCalendarSources(analysisStore, workspaceId) : [])],
           timeZone: () => calendarZone(workspaceId)
         });
         syncers.set(workspaceId, syncer);
@@ -745,9 +783,10 @@ const calendar = await (async () => {
     };
 
     // Another account on the same install never reads the owner's calendar; what it was given before this rule is withdrawn by one sync
-    // with no sources (a source with no selection loses its blocks), so the owner's meetings leave its plan too.
+    // with no sources (a source with no selection loses its blocks), so the owner's meetings leave its plan too. Not on the hosted site,
+    // where every account's sign-in is its own.
     const foreign = async (workspaceId: string): Promise<SyncOutcome | null> => {
-      if (mayUseGraphLogin(analysisStore, workspaceId)) return null;
+      if (graphPerWorkspace || mayUseGraphLogin(analysisStore, workspaceId)) return null;
       const withdrew = withdrawForeignCalendar(analysisStore, workspaceId);
       {
         // A sync with no sources refuses to run, so what came from the owner's calendar is taken out here: its blocks leave the current plan.
@@ -764,21 +803,34 @@ const calendar = await (async () => {
       }
       return { state: "blocked", code: "GRAPH_LOGIN_OTHER_ACCOUNT", message: tOfWorkspace(analysisStore, workspaceId)("本机的日历登录属于另一个账号；这个账号要读日历需用自己的微软账号登录。") };
     };
+    /** The workspace's read session when it can read anything; on the hosted site, after noting which accounts it reads. */
+    const readable = async (workspaceId: string) => {
+      const credential = await sessionOf(workspaceId);
+      if (!credential) return undefined;
+      if (graphPerWorkspace && !(await noteHostedReads(workspaceId, credential)).length) return undefined;
+      return credential;
+    };
     return {
       sync: async (workspaceId: string) => {
+        const credential = await readable(workspaceId);
+        // A hosted account with no Microsoft sign-in of its own reads its subscriptions and what its computer sent, as before.
+        if (!credential) return readsWithoutGraph(workspaceId) ? subscriptionSync(workspaceId)() : null;
         // Not this machine's Graph login, but calendars of its own by link: those are read, and the owner's blocks leave with the
         // selection withdrawn (a source not in the list loses its blocks).
-        if (!mayUseGraphLogin(analysisStore, workspaceId) && readsWithoutGraph(workspaceId)) {
+        if (!graphPerWorkspace && !mayUseGraphLogin(analysisStore, workspaceId) && readsWithoutGraph(workspaceId)) {
           withdrawForeignCalendar(analysisStore, workspaceId);
           return subscriptionSync(workspaceId)();
         }
-        return (await foreign(workspaceId)) ?? (await ensureCatalogueSeeded(workspaceId), getSyncer(workspaceId)());
+        return (await foreign(workspaceId)) ?? (await ensureCatalogueSeeded(workspaceId, credential), getSyncer(workspaceId, credential)());
       },
       listSources: async (workspaceId: string) => {
         if (await foreign(workspaceId)) return [];
-        await ensureCatalogueSeeded(workspaceId);
+        const credential = await sessionOf(workspaceId);
+        if (!credential) return [];
+        if (graphPerWorkspace) await noteHostedReads(workspaceId, credential);
+        await ensureCatalogueSeeded(workspaceId, credential);
         const fresh = await listCatalogue(credential, analysisStore, workspaceId, readerFor(workspaceId));
-        seedNewAccounts(analysisStore, workspaceId, fresh);
+        seedNewAccounts(analysisStore, workspaceId, fresh, sentByComputer(workspaceId));
         // Re-read rather than reuse: seeding may have ticked a calendar that the first pass showed
         // unticked, and showing the person a list that is already one step stale is how a checkbox
         // ends up disagreeing with what the next sync actually reads.
@@ -786,7 +838,9 @@ const calendar = await (async () => {
       },
       saveSources: async (workspaceId: string, keys: string[]) => {
         if (await foreign(workspaceId)) return [];
-        await ensureCatalogueSeeded(workspaceId);
+        const credential = await sessionOf(workspaceId);
+        if (!credential) return [];
+        await ensureCatalogueSeeded(workspaceId, credential);
         const fresh = await listCatalogue(credential, analysisStore, workspaceId, readerFor(workspaceId));
         const wanted = new Set(keys);
         const selection = fresh.flatMap((account) => account.calendars
@@ -799,13 +853,28 @@ const calendar = await (async () => {
         // selection is what the next tick reads, and a source nobody can read is a permanent failure.
         saveSelection(analysisStore, workspaceId, selection);
         return listCatalogue(credential, analysisStore, workspaceId, readerFor(workspaceId));
-      }
+      },
+      /** After a sign-in from the page: the new account is offered its calendars on the next look. */
+      signedIn: (workspaceId: string) => { catalogueSeeded.delete(workspaceId); }
     };
   } catch {
     console.warn(JSON.stringify({ type: "worker.blocked", code: "GRAPH_AUTH_UNAVAILABLE" }));
     return undefined;
   }
 })();
+
+/**
+ * Signing in to read, from the hosted site's calendar list (2026-11-29): the same device code as the writer's sign-in, into this
+ * account's own read session. Only on the hosted site; an installed copy signs in with `scripts/graph-add-account.ts`. Once done, the
+ * calendars are read at once, and the linked computer stops reading that account after its mirror brings `calendar.graph.read`.
+ */
+const calendarReadLogin = graphPerWorkspace && calendar ? createWriteLogin(analysisStore, { subject: "calendar.read",
+  session: (workspaceId) => graphSession(workspaceId, "read"), ownerOf: (workspaceId) => ownerOf(analysisStore, workspaceId),
+  onDone: (workspaceId) => {
+    calendar.signedIn(workspaceId);
+    void syncCalendarFor(workspaceId).then((outcome) => { if (outcome) recordCalendarOutcome(analysisStore, workspaceId, outcome, new Date().toISOString()); })
+      .catch(() => undefined);
+  } }) : undefined;
 
 /**
  * One calendar sync per workspace: through Graph (subscriptions included) when this machine has a Graph login, else its
@@ -1049,8 +1118,12 @@ if (!capabilitySecret) {
       start: (workspaceId: string) => calendarWriteLogin.start(workspaceId),
       status: (workspaceId: string) => calendarWriteLogin.status(workspaceId)
     },
+    ...(calendarReadLogin ? { calendarReadLogin: {
+      start: (workspaceId: string) => calendarReadLogin.start(workspaceId),
+      status: (workspaceId: string) => calendarReadLogin.status(workspaceId)
+    } } : {}),
     publishCalendar: async (workspaceId, blocks, scope) => {
-      const session = await getCalendarWriteSession();
+      const session = await graphSession(workspaceId, "calendar-write");
       if (!session) return { state: "blocked", code: "GRAPH_NOT_CONFIGURED", message: tOfWorkspace(analysisStore, workspaceId)("没有配置 Microsoft 日历（CROSSLINE_MS_CLIENT_ID）。") };
       return createCalendarPublisher(analysisStore, workspaceId, { credentialFor: (accountId) => session.credentialFor(accountId) })(blocks, scope);
     },

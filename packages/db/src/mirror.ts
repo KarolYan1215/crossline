@@ -9,14 +9,19 @@ export const MACHINE_SETTINGS = ["deployment.runtimeOwner", "calendar.graph.owne
   "calendar.sync.failure", "push.subscriptions", "sources.folders", "sources.folder.index:", "localActivity.", "activity.", "energy.camera",
   "health.token.sha256", "model.provider", "model.provider.conformance", "model.sponsor", "model.chatgptExhausted", "model.budget.monthly", "mail.", "agent.sandbox", "background.blocker",
   // Authorized git repositories are paths on this machine, and what was seen of them (docs/plans/execution-gates-1124.md J1).
-  "git."];
+  "git.",
+  // The Microsoft accounts the hosted site reads with its own per-account sign-in (docs/device-mode.md 「Outlook 日历」).
+  "calendar.graph.read"];
 
 /**
  * The person's among those (owner, 2026-11-29: 「日历订阅、邮箱、预算、发布记录改成账号级，两边同步」): their secrets sit in the store of
  * the server that runs them, so a whole-ledger move still keeps the target's, but a linked computer mirrors them like any setting — it
- * shows the hosted values and forwards changes, and the hosted worker reads the calendars and mail.
+ * shows the hosted values and forwards changes, and the hosted worker reads the calendars and mail. Since Microsoft Graph runs on the
+ * hosted site per account (same day, docs/device-mode.md 「Outlook 日历」), so do the writer's account, the last read and write failures
+ * and which accounts the site reads: a linked computer's calendar card and asks then show the site's state, not its own from before.
  */
-export const ACCOUNT_SETTINGS = ["calendar.subscriptions", "calendar.published", "mail.", "model.budget.monthly"];
+export const ACCOUNT_SETTINGS = ["calendar.subscriptions", "calendar.published", "mail.", "model.budget.monthly",
+  "calendar.write.account", "calendar.publish.failure", "calendar.sync.failure", "calendar.graph.read"];
 
 /**
  * The device mirror's line (docs/device-mode.md): the machine's settings above but the account's, the hosted side's own device and node

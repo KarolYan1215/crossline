@@ -104,3 +104,12 @@ test("the Outlook calendars a linked computer sent are read like a subscription:
   expect(await sync()).toMatchObject({ state: "synced", changes: 0 });
   expect(blocks()).toHaveLength(1);
 });
+
+test("a calendar of an account the hosted site reads itself is not taken from the computer: the site's own read has the same key", () => {
+  store.setSetting(workspaceId, DEVICE_CALENDAR_SETTING, JSON.stringify({ readAt: "2026-10-14T11:00:00.000Z", sources: [
+    { key: "home-a.tenant:cal-1", label: "日历 · a", events: [] }, { key: "home-b.tenant:cal-2", label: "日历 · b", events: [] }] }));
+  store.setSetting(workspaceId, "calendar.graph.read", JSON.stringify([{ id: "home-a.tenant", username: "a@example.edu" }]));
+  expect(deviceCalendarSources(store, workspaceId).map((source) => source.key)).toEqual(["home-b.tenant:cal-2"]);
+  store.setSetting(workspaceId, "calendar.graph.read", JSON.stringify([{ id: "home-a.tenant", username: "" }, { id: "home-b.tenant", username: "" }]));
+  expect(hasDeviceCalendar(store, workspaceId)).toBe(false);
+});

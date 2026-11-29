@@ -384,7 +384,7 @@
 - 部署只从 `main`（2026-10-17）：`images.yml` 只在推送 `main` 时构建并覆盖 `:beta`，`server.yml` 的提交信息动作（`[deploy]`、`[server]`……）也只认 `main`。
 - 测评站多人同时做（2026-10-16）：海报同时最多渲染 2 张（`ASSESS_RENDER_CONCURRENCY`），其余排队；形象同时画 3 张（`ASSESS_IMAGE_CONCURRENCY`），方舟出图通常 25–40 秒、下载 1–2 秒，但偶尔一次调用卡住（实测 293 秒、超过 300 秒，重试 24 秒就好），所以每次调用 100 秒没回就放弃重试，一轮最多 3 次（日志 `answeredSeconds`/`downloadSeconds` 记录出图与下载各自耗时），排队超过 60 个才改用模板，页面提示人多时要排队；结果邮件走 2 条连接的连接池排队发送，邮件服务暂时拒收（4xx）会在 30 秒、2 分钟、10 分钟后重试；同一出口 IP（教室、宿舍、运营商 NAT）每小时可提交 120 次、写「想做的事」120 次；assess 容器 300m（25 人同时测时峰值 168 MB）。
 - 三个容器都有内存上限且不许再用交换分区（assess 300m、web 400m、worker 550m，合计 1.25 GB；服务器实际只有 1.6 GB，第一版上限合计 1.7 GB，部署拉镜像时整机又卡死了一次；主机要配 2 GB 交换文件给系统兜底，worker 的 Codex 运行时是它的子进程，算在它头上）。2026-10-16 走查时里程碑设计、画像重写和生图同时跑，没有上限，整机换页到 Caddy 和 SSH 都不应答，两个站一起挂；超限时改为 Docker 杀掉并重启那一个容器。重启后的 worker 若拿到和上次相同的 pid，不再把自己留下的锁当成「已在运行」。
-- 设置页在托管内测里不显示：微软日历的读取与写入登录（没配 `CROSSLINE_MS_CLIENT_ID` 时；之前点了只会失败，日历列表答 404）、私有网络身份；「手机访问」改为给出 `CROSSLINE_WEB_BASE_URL` 和推送开关（`apps/web/lib/hosting.ts`）。
+- 设置页在托管内测里不显示：微软日历的读取与写入登录（没配 `CROSSLINE_MS_CLIENT_ID` 时；之前点了只会失败，日历列表答 404。2026-11-29 起 `ensure-env.sh` 配上安装版的同一个应用，每个账号用自己的微软登录读写，令牌缓存按账号分开，见 docs/device-mode.md「Outlook 日历」）、私有网络身份；「手机访问」改为给出 `CROSSLINE_WEB_BASE_URL` 和推送开关（`apps/web/lib/hosting.ts`）。
 - 第一个注册的账号就是这台服务器的「机主」，所以本人先注册。
 - 换主机（2026-11-17）：阿里云新加坡那台（47.245.88.172）到期停机，本人不续费，换到腾讯云轻量新加坡（43.134.0.203，2 核 3.7 GB，59 GB，Ubuntu 26.04）。账本、文件和两个 env 文件从 11-16 00:18Z 的异地备份还原（本人没记下 `BACKUP_PASSPHRASE`，用 `server.yml` 的 `backup-rewrap` 改用运维 GPG 钥匙加密后取回）；之后的改动和服务器上的 Codex 登录（`/srv/crossline/state`，不在备份里）丢失。主机准备：`admin` 用户（免密 sudo、`crossline-deploy` 公钥）、Docker（get.docker.com）、Caddy（官方源）、`/srv/crossline/codex/codex`（0.163.0，按哈希核对）。
 

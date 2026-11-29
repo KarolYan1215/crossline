@@ -149,7 +149,12 @@ export async function listCatalogue(
  * ticking nothing would mean signing in a second account appeared to do nothing at all. The default
  * calendar is the one answer that is useful without being presumptuous, and it stays editable.
  */
-export function seedNewAccounts(store: CrosslineStore, workspaceId: string, catalogue: CalendarCatalogue): SelectedCalendar[] {
+/**
+ * `preferred`: calendars to tick instead of the default one — on the hosted site, the ones the linked computer was reading for this
+ * account (docs/device-mode.md 「Outlook 日历」), so taking the read over keeps the same calendars in the plan.
+ */
+export function seedNewAccounts(store: CrosslineStore, workspaceId: string, catalogue: CalendarCatalogue,
+  preferred: (accountId: string) => string[] = () => []): SelectedCalendar[] {
   const selection = readSelection(store, workspaceId);
   const seeded = seededAccounts(store, workspaceId);
   // Anything already chosen counts as seeded, so upgrading from the era before this marker existed
@@ -158,13 +163,15 @@ export function seedNewAccounts(store: CrosslineStore, workspaceId: string, cata
   let added = false;
   for (const account of catalogue) {
     if (seeded.has(account.accountId) || !account.signedIn) continue;
+    const wanted = new Set(preferred(account.accountId));
+    const kept = account.calendars.filter((calendar) => wanted.has(calendar.id));
     const fallback = account.calendars.find((calendar) => calendar.isDefault) ?? account.calendars[0];
     // No calendars at all is not something to record as seeded: the next pass should try again once
     // the account can actually be read.
     if (!fallback) continue;
-    selection.push({
-      accountId: account.accountId, calendarId: fallback.id,
-      label: calendarLabel(fallback.name, account.username)
+    for (const calendar of kept.length ? kept : [fallback]) selection.push({
+      accountId: account.accountId, calendarId: calendar.id,
+      label: calendarLabel(calendar.name, account.username)
     });
     seeded.add(account.accountId);
     added = true;

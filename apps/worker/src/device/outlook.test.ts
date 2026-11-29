@@ -53,6 +53,21 @@ test("nothing is sent when one calendar fails (it would read on the site as empt
   expect(await readOutlook(store, owner, session, () => paged([]), new Date("2026-11-29T12:00:00Z"))).toEqual({ payload: { readAt: "2026-11-29T12:00:00.000Z", sources: [] } });
 });
 
+test("a fallback: an account the hosted site reads with its own sign-in is not read here, and with none left nothing is sent", async () => {
+  store.setSetting(owner, "calendar.sources", JSON.stringify([
+    { accountId: "acct", calendarId: "cal-uw", label: "日历 · kyan47" },
+    { accountId: "other", calendarId: "cal-x", label: "日历 · other" }]));
+  // The site reads `acct` itself (mirrored from it): only `other` is read and sent here.
+  store.setSetting(owner, "calendar.graph.read", JSON.stringify([{ id: "acct", username: "kyan47@wisc.edu" }]));
+  const asked: string[] = [];
+  const read = await readOutlook(store, owner, session, (_credential, calendarId) => { asked.push(calendarId); return paged([]); }, new Date("2026-11-29T12:00:00Z"));
+  expect(asked).toEqual(["cal-x"]);
+  expect(read && "payload" in read ? read.payload.sources.map((source) => source.key) : []).toEqual(["other:cal-x"]);
+  // Once the site reads every ticked account, the computer stops sending.
+  store.setSetting(owner, "calendar.graph.read", JSON.stringify([{ id: "acct", username: "" }, { id: "other", username: "" }]));
+  expect(await readOutlook(store, owner, session, () => { throw new Error("not read"); })).toBeUndefined();
+});
+
 test("a read is queued when it changed, or unchanged after six hours; a newer one supersedes one not sent yet", () => {
   const state: DeviceState = { salt: "s".repeat(32), documents: {}, recordings: [] };
   const payload = (title: string, readAt: string) => ({ readAt, sources: [{ key: "a:c", label: "日历", events: [{ id: "e", title, start: "2026-11-30T15:00:00Z", end: "2026-11-30T16:00:00Z" }] }] });

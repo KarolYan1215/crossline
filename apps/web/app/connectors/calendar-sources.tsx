@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useT } from "../locale-context";
+import { CalendarWriteLogin } from "./calendar-write-login";
 
 type Calendar = { id: string; name: string; isDefault: boolean; selected: boolean };
 type Account = { accountId: string; username: string; signedIn: boolean; calendars: Calendar[]; error?: string };
@@ -12,9 +13,10 @@ const key = (accountId: string, calendarId: string) => `${accountId}:${calendarI
  *
  * It exists because the answer used to be invisible: one account, its default calendar, no way to see
  * that was the rule. An event put on a newly created calendar produced 「日历没有变化」, which was true
- * and told the person nothing. Everything here is a read except the save, which writes one settings row.
+ * and told the person nothing. Everything here is a read except the save, which writes one settings row. `readLogin`: the hosted site
+ * (or a linked computer, which forwards it there) signs a Microsoft account in to read from here (2026-11-29).
  */
-export function CalendarSources() {
+export function CalendarSources({ readLogin = false }: { readLogin?: boolean }) {
   const t = useT();
   const [accounts, setAccounts] = useState<Account[] | undefined>();
   const [status, setStatus] = useState("");
@@ -59,6 +61,7 @@ export function CalendarSources() {
   return <section className="st-card calendar-sources" aria-label={t("读取的日历")}>
     <header><h3>{t("读取的日历")}</h3><small>{t("勾选的日历作为固定日程进入计划；新账号默认勾选其默认日历")}</small></header>
     {accounts.length === 0 && <p className="muted">{t("尚无已登录的日历账号。")}</p>}
+    {readLogin && <CalendarWriteLogin access="read" relogin={accounts.length > 0} />}
     {accounts.map((account) => <div className="calendar-account" key={account.accountId}>
       <h3>{account.username}</h3>
       {account.error

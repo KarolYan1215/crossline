@@ -51,5 +51,10 @@
   "{{calendars}}：{{count}} 个日程_one": "{{calendars}}: {{count}} event",
   "{{calendars}}：{{count}} 个日程_other": "{{calendars}}: {{count}} events",
   "最近读取 {{when}}": "last read {{when}}",
-  "。电脑用它自己的微软登录只读，不写入；电脑关机时保留最近一次读到的日程。要改读哪些日历，断开连接后在这台电脑上改。": ". The computer reads with its own Microsoft sign-in and never writes; while it is off, the events it last read stay. To change which calendars are read, unlink and change them on that computer."
+  "。电脑用它自己的微软登录只读，不写入；电脑关机时保留最近一次读到的日程。在下面「读取的日历」里用同一个微软账号登录后改由网页版读取，电脑随后停止读取。": ". The computer reads with its own Microsoft sign-in and never writes; while it is off, the events it last read stay. Sign in with the same Microsoft account under “Calendars read” below and the website reads them instead; the computer then stops.",
+  "Outlook 由网页版读取": "Outlook read by the website",
+  "。网页版用这个账号自己的微软登录只读；电脑关机时照常更新，手机上也能改读哪些日历。": ". The website reads with this account's own Microsoft sign-in and never writes; it keeps updating while your computer is off, and you can change which calendars are read from your phone too.",
+  "登录读取账号": "Sign in an account to read",
+  "再登录一个读取账号": "Sign in another account to read",
+  "用要读取日历的微软账号登录，只授权读取本人信息、日历和待办；网页版自己读，电脑关机时照常更新。": "Sign in with the Microsoft account whose calendars should be read. It grants reading your profile, calendars and to-dos only; the website reads them itself and keeps updating while your computer is off."
 }
