@@ -219,10 +219,12 @@ export function primaryOrigin(raw: string): string | undefined {
  * Files that follow a live replica on demand (docs/device-mode.md 「文件」, docs/plans/realtime-sync-1128.md §2.1): the ledger reaches the
  * computer through the change feed, the files its pages show stay on the site's disk until a page asks for one, and the computer's worker
  * then fetches it with the device token into the same place under its own data directory. Only these folders: the person's figures (the
- * workspace's own folder), their uploaded and folder-read documents (`sources`), and what tasks prepared (`materials/<task>`). Never
- * anything else under the data directory (secrets, sign-ins, Codex home, browser profiles, telemetry).
+ * workspace's own folder), their uploaded and folder-read documents (`sources`), what tasks prepared (`materials/<task>`, on the site
+ * also the repository's legacy `.crossline-materials/<task>`), and the files attached to a capture (`attachments/<capture>`, on the site
+ * the repository's `.crossline-attachments/<capture>`). Never anything else under the data directory (secrets, sign-ins, Codex home,
+ * browser profiles, telemetry).
  */
-export const DEVICE_FILE_KINDS = ["portrait", "sources", "materials"] as const;
+export const DEVICE_FILE_KINDS = ["portrait", "sources", "materials", "attachments"] as const;
 export type DeviceFileKind = (typeof DEVICE_FILE_KINDS)[number];
 /** The largest file sent this way (a drawn figure is about 1.3 MB; a kept paper rarely passes 20 MB). */
 export const DEVICE_FILE_MAX_BYTES = 64 * 1024 * 1024;
@@ -234,6 +236,7 @@ export function deviceFilePath(kind: unknown, relative: unknown): { kind: Device
   if (!segments.every((segment) => /^[^\\/:*?"<>|\u0000-\u001f]{1,200}$/.test(segment) && segment !== "." && segment !== "..")) return undefined;
   if (kind === "portrait" && (segments.length !== 1 || !FIGURE_FILE.test(segments[0]!))) return undefined;
   if (kind === "materials" && segments.length < 2) return undefined;
+  if (kind === "attachments" && segments.length !== 2) return undefined;
   return { kind: kind as DeviceFileKind, path: relative, segments };
 }
 
@@ -242,20 +245,25 @@ export function deviceFileFolder(kind: DeviceFileKind, workspaceId: string): str
   return kind === "portrait" ? ["portrait", workspaceId.replace(/[^a-zA-Z0-9_-]/g, "_")] : [kind];
 }
 
+/** The folder names a kind's files sit under in a ledger URI: the repository's legacy folder is looked for before the data directory's. */
+const URI_MARKERS: Record<Exclude<DeviceFileKind, "portrait">, string[]> = {
+  sources: ["/sources/"], materials: ["/.crossline-materials/", "/materials/"], attachments: ["/.crossline-attachments/"]
+};
+
 /**
- * The path under `sources/` or `materials/` that a ledger `file:` URI names, wherever the data directory was on the computer that wrote
- * it: a replica's rows carry the site's paths (`file:///srv/…/data/sources/<sha>.pdf`), which mean nothing on this computer.
+ * The path under `sources/`, `materials/` (or `.crossline-materials/`) or `.crossline-attachments/` that a ledger `file:` URI names,
+ * wherever the folder was on the computer that wrote it: a replica's rows carry the site's paths (`file:///srv/…/data/sources/<sha>.pdf`),
+ * which mean nothing on this computer.
  */
-export function deviceFileRelative(uri: string, kind: "sources" | "materials"): string | undefined {
+export function deviceFileRelative(uri: string, kind: Exclude<DeviceFileKind, "portrait">): string | undefined {
   let pathname: string;
   try {
     const url = new URL(uri);
     if (url.protocol !== "file:") return undefined;
     pathname = decodeURIComponent(url.pathname);
   } catch { return undefined; }
-  const marker = `/${kind}/`;
-  const at = pathname.indexOf(marker);
-  if (at < 0) return undefined;
-  const relative = pathname.slice(at + marker.length);
+  const marker = URI_MARKERS[kind].find((name) => pathname.includes(name));
+  if (!marker) return undefined;
+  const relative = pathname.slice(pathname.indexOf(marker) + marker.length);
   return deviceFilePath(kind, relative) ? relative : undefined;
 }

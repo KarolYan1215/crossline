@@ -23,6 +23,8 @@ import { TEST_CTX } from "./test-support";
 import { currentFigure, figureUrl } from "./figures";
 import { forgetMissingFiles, replicaFile } from "./replica-files";
 import { GET as figureImage } from "../app/api/portrait/image/[slot]/route";
+import { GET as captureAttachment } from "../app/api/captures/[id]/attachments/route";
+import { GET as material } from "../app/api/work-orders/[id]/materials/route";
 
 let data: string;
 let store: CrosslineStore;
@@ -68,6 +70,37 @@ test("on a linked computer a missing file is fetched by the worker once, and one
   // A path that is not plain is never passed on.
   expect(await replicaFile(ctx, "sources", "../secrets/x")).toBeUndefined();
   expect(worker.calls).toHaveLength(2);
+});
+
+test("on a linked computer a capture's attachment is fetched under its capture; one another capture's row names is not asked for", async () => {
+  linked.url = "https://app.crossline.lol";
+  session.ctx = ctx;
+  worker.answer = delivers;
+  const uri = "file:///srv/crossline/.crossline-attachments/c1/aaa.png";
+  store.saveCaptureAttachment({ id: "a1", ownerId: ctx.principalId, workspaceId: ctx.workspaceId, captureId: "c1", uri, mediaType: "image/png",
+    fileName: "照片.png", createdAt: "2026-11-29T10:00:00.000Z" });
+  const open = (captureId: string) => captureAttachment(new Request(`http://localhost:3210/api/captures/${captureId}/attachments?uri=${encodeURIComponent(uri)}`),
+    { params: Promise.resolve({ id: captureId }) });
+  const answer = await open("c1");
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("content-type")).toBe("image/png");
+  expect(await answer.text()).toBe("bytes");
+  expect(worker.calls).toEqual([{ path: "/v1/device/file", body: { kind: "attachments", path: "c1/aaa.png" } }]);
+  expect((await open("c2")).status).toBe(404);
+  expect(worker.calls).toHaveLength(1);
+});
+
+test("on a linked computer a material the site wrote to the repository's legacy folder is fetched into this task's folder", async () => {
+  linked.url = "https://app.crossline.lol";
+  session.ctx = ctx;
+  worker.answer = delivers;
+  const uri = "file:///srv/crossline/.crossline-materials/w1/summary.md";
+  store.saveMaterial({ id: "m1", ownerId: ctx.principalId, workspaceId: ctx.workspaceId, workOrderId: "w1", uri, mediaType: "text/markdown",
+    sourceRefs: [], createdAt: "2026-11-29T10:00:00.000Z" });
+  const answer = await material(new Request(`http://localhost:3210/api/work-orders/w1/materials?uri=${encodeURIComponent(uri)}`), { params: Promise.resolve({ id: "w1" }) });
+  expect(answer.status).toBe(200);
+  expect(await answer.text()).toBe("bytes");
+  expect(worker.calls).toEqual([{ path: "/v1/device/file", body: { kind: "materials", path: "w1/summary.md" } }]);
 });
 
 test("on a linked computer the chosen figure holds before its file arrives, and the image route then fetches it", async () => {

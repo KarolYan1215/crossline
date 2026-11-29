@@ -120,19 +120,20 @@
 
 ### 文件：页面要时才下载（P1 遗留，2026-11-29）
 
-账本走改动流，文件留在托管站的磁盘上，本机页面第一次要时才取（docs/plans/realtime-sync-1128.md §2.1）。只有三类，都是页面显示的东西：
+账本走改动流，文件留在托管站的磁盘上，本机页面第一次要时才取（docs/plans/realtime-sync-1128.md §2.1）。只有四类，都是页面显示的东西：
 
-| 类 | 托管站的位置 | 谁的 | 本机读它的地方 |
-| --- | --- | --- | --- |
-| `portrait` | `data/portrait/<工作区>/<形象文件名>`（只认 `FIGURE_FILE` 的名字，如 `u1-character.png`） | 令牌账号自己的画像文件夹 | `/api/portrait/image/character`（小帮手头像、画像页） |
-| `sources` | `data/sources/<sha256>.<扩展名>`（所有账号共用一个文件夹） | 该账号的某份文件（`source_documents.uri`）正指着它 | `/api/source-documents/<id>/file` |
-| `materials` | `data/materials/<任务 id>/…`（教程、流程、留下的原文） | 第一段是该账号自己的任务 | `/api/work-orders/<id>/materials`、`/api/work-orders/<id>/manualbook`、`/workbench/<id>/material` |
+| 类 | 托管站的位置 | 本机放的位置 | 谁的 | 本机读它的地方 |
+| --- | --- | --- | --- | --- |
+| `portrait` | `data/portrait/<工作区>/<形象文件名>`（只认 `FIGURE_FILE` 的名字，如 `u1-character.png`） | 同一位置（本机工作区 id） | 令牌账号自己的画像文件夹 | `/api/portrait/image/character`（小帮手头像、画像页） |
+| `sources` | `data/sources/<sha256>.<扩展名>`（所有账号共用一个文件夹） | 同一位置 | 该账号的某份文件（`source_documents.uri`）正指着它 | `/api/source-documents/<id>/file` |
+| `materials` | `data/materials/<任务 id>/…`（教程、流程、留下的原文）；没有时再找代码目录里搬家前的 `.crossline-materials/<任务 id>/…` | `data/materials/<任务 id>/…` | 第一段是该账号自己的任务 | `/api/work-orders/<id>/materials`、`/api/work-orders/<id>/manualbook`、`/workbench/<id>/material` |
+| `attachments` | 代码目录的 `.crossline-attachments/<记一下 id>/<uuid>.<扩展名>`（所有账号共用） | `data/attachments/<记一下 id>/…` | 该账号的某条附件（`capture_attachments.uri`）正指着它；路径正好两段 | `/api/captures/<id>/attachments`（工作台「记一下」的附件） |
 
 - **托管站：** `GET /api/device/file?kind=<类>&path=<相对路径>`，只认设备令牌（`deviceAccess`，与 `/api/device/changes` 同一套，计入每小时 600 次），只答令牌账号的文件。路径只能是普通的相对段（`deviceFilePath`：没有 `..`、盘符、反斜杠、控制字符），解析后（`realpath` 也一样）必须还在这一类的文件夹里；`secrets`、`auth`、`codex-home`、`browser-profiles`、`telemetry` 等不在任何一类里，问不到。最大 64 MB。GET，不在 CSRF 发现式测试的范围里。
 - **本机 worker：** `POST /v1/device/file`（能力令牌，只有机主的工作区，`apps/worker/src/device/files.ts` `fetchDeviceFile`）带设备令牌去取，写到本机数据目录的同一位置（先写 `.part` 再改名，页面读不到半个文件）；同一文件同时被要两次只取一次。令牌只在 worker 手里；出站只到已连接的托管站，与改动流同一个地址。
-- **工作区 id：** 托管站按令牌找自己的工作区，请求里不带 id；画像文件夹在本机按本机的工作区 id 命名。文件和任务的 id 两边相同（孪生文件本来就在本机）。账本里的 `uri` 是托管站的路径，本机按 `sources/`、`materials/` 之后的部分找（`deviceFileRelative`）。
+- **工作区 id：** 托管站按令牌找自己的工作区，请求里不带 id；画像文件夹在本机按本机的工作区 id 命名。文件和任务的 id 两边相同（孪生文件本来就在本机）。账本里的 `uri` 是托管站的路径，本机按 `sources/`、`materials/`（或 `.crossline-materials/`）、`.crossline-attachments/` 之后的部分找（`deviceFileRelative`）。
 - **本机网页：** 已连接时（`replicaLinked`：有 `device/link.json` 且不是托管 beta），这几个读取在本机没有这个文件时请 worker 取一次再读（`apps/web/lib/replica-files.ts` `replicaFile`）；托管站没有的文件 5 分钟内不再问，托管站或 worker 连不上时 30 秒。小帮手选的形象（`portrait.figure`）在已连接的本机上不因为文件还没到就作废（`chosenFigure`），头像请求到达时才取。教程每次重建整个文件夹重写，所以 `materials` 比最近一次 `manualbook_built` 旧的本机副本会再取一次，取不到时用旧的。
-- **不取的：** 表单截图（`forms` 的读取本来就转发托管站）、记一下的附件和提交证据的附件（在代码目录的 `.crossline-attachments`、`.crossline-evidence` 下，不在数据目录）、导入和录音的收件箱（只在写入的一侧用）。画像页的形象列表（`listFigures`）只列本机已经有的文件。
+- **不取的：** 表单截图（`forms` 的读取本来就转发托管站）；提交证据的附件（`.crossline-evidence`：没有页面把它发给浏览器，只由托管站的验收和填表草稿在服务器上读）；小帮手附件（`assistant_attachments` 表现在没有写入方，也没有页面读）；助手产出（`/api/outputs`、`/api/agent/tasks/<id>/file`：在 `CROSSLINE_AI_OUTPUT_DIR` 或 `~/Crossline/ai-output` 下而不在数据目录，按运行记录里的文件夹同步读，本机列为「在别处」）；导入和录音的收件箱（只在写入的一侧用）。画像页的形象列表（`listFigures`）只列本机已经有的文件。
 
 ### 执行端：副本模式下本机还能做什么（P3，2026-11-28）
 

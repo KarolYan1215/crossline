@@ -45,6 +45,13 @@ test("a document and a task's material land under the same path here; a missing 
   expect(existsSync(path.join(dataDir, "sources", "gone.pdf"))).toBe(false);
 });
 
+test("a capture attachment lands in this computer's attachments folder under its capture", async () => {
+  const fake = site({ "attachments/c1/aaa.png": "PNG" });
+  expect((await get(fake, { kind: "attachments", path: "c1/aaa.png" })).status).toBe(200);
+  expect(readFileSync(path.join(dataDir, "attachments", "c1", "aaa.png"), "utf8")).toBe("PNG");
+  expect(fake.asked).toEqual([{ url: `${SITE}/api/device/file?kind=attachments&path=c1%2Faaa.png`, authorization: `Bearer ${"t".repeat(40)}` }]);
+});
+
 test("a copy older than the site's rebuild is fetched again; a newer one is kept", async () => {
   const fake = site({ "materials/w1/flow.json": "{\"v\":2}" });
   const file = path.join(dataDir, "materials", "w1", "flow.json");
@@ -60,7 +67,8 @@ test("a copy older than the site's rebuild is fetched again; a newer one is kept
 test("nothing outside the allowed folders is asked for, and without a token nothing is sent", async () => {
   const fake = site({});
   for (const request of [{ kind: "secrets", path: "device-token" }, { kind: "sources", path: "../auth.db" }, { kind: "materials", path: "w1/../../x" },
-    { kind: "portrait", path: "desktop-face.txt" }, { kind: "sources", path: "a\\b" }, undefined, "sources/a.pdf"])
+    { kind: "portrait", path: "desktop-face.txt" }, { kind: "sources", path: "a\\b" }, { kind: "attachments", path: "../secrets/device-token" },
+    { kind: "attachments", path: "c1" }, { kind: "attachments", path: "c1/../../auth.db" }, { kind: "evidence", path: "w1/a.md" }, undefined, "sources/a.pdf"])
     expect((await get(fake, request)).status, JSON.stringify(request)).toBe(400);
   expect((await get(fake, { kind: "sources", path: "abc.pdf" }, { value: undefined })).status).toBe(401);
   expect(fake.asked).toEqual([]);
