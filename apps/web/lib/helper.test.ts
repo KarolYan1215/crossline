@@ -6,7 +6,7 @@ import { CrosslineStore } from "@crossline/db";
 vi.mock("server-only", () => ({}));
 vi.mock("./runtime-status", () => ({ runtimeStatus: vi.fn(async () => undefined) }));
 import { helperState } from "./helper";
-import { addFigure, chooseFigure, DESKTOP_FACE_FILE, figureFolder, listFigures } from "./figures";
+import { addFigure, chooseFigure, DESKTOP_FACE_FILE, figureFolder, listFigures, noteDesktopFace } from "./figures";
 import { undoOp } from "./undo";
 import { TEST_CTX } from "./test-support";
 
@@ -88,6 +88,12 @@ test("the installed copy's tray is told which figure is the 小帮手, so its wi
   await chooseFigure(TEST_CTX, "v5-character.png");
   await helperState(TEST_CTX);
   expect(readFileSync(face, "utf8")).toBe("v5-character.png");
+  // A figure still on the site (a linked computer) is named only once its picture is here: the tray reads the picture once per change.
+  noteDesktopFace(TEST_CTX, { file: "u2-character.png", at: "2026-11-29T09:44:53Z" });
+  expect(readFileSync(face, "utf8")).toBe("v5-character.png");
+  writeFileSync(path.join(folder, "u2-character.png"), PNG);
+  noteDesktopFace(TEST_CTX, { file: "u2-character.png", at: "2026-11-29T09:44:53Z" });
+  expect(readFileSync(face, "utf8")).toBe("u2-character.png");
   // The face file is not taken for a figure.
   expect(listFigures(TEST_CTX).map((figure) => figure.file)).not.toContain(DESKTOP_FACE_FILE);
 });

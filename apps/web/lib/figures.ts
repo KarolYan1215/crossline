@@ -61,6 +61,9 @@ export function noteDesktopFace(ctx: AccessContext, figure: Figure | null): void
   const folder = figureFolder(ctx.workspaceId);
   const target = path.join(folder, DESKTOP_FACE_FILE);
   const value = figure?.file ?? "";
+  // On a linked computer the figure may still be on the site (`replicaFile`): the tray reads the picture when this file changes and not
+  // again, so the name is written only once the picture is here — the next read after it arrives writes it.
+  if (value && !existsSync(path.join(folder, value))) return;
   try {
     if (existsSync(target) && readFileSync(target, "utf8") === value) return;
     if (!value && !existsSync(folder)) return;

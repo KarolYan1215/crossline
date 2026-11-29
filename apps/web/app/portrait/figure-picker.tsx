@@ -29,12 +29,15 @@ export function FigurePicker({ onCurrent, appearance }: { onCurrent: (url: strin
   // Nothing said yet opens the box; a description on record is one line with a pencil.
   const [editing, setEditing] = useState(!appearance.text);
   const [redrawing, setRedrawing] = useState<number | null>(null);
+  // The installed copy: a picture is picked in File Explorer, not from a list of what is on this disk (owner, 2026-11-29).
+  const [fromComputer, setFromComputer] = useState(false);
   const upload = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
-    const body = await fetch("/api/portrait/figures", { cache: "no-store" }).then((response) => response.json()).catch(() => null) as { figures?: Figure[] } | null;
+    const body = await fetch("/api/portrait/figures", { cache: "no-store" }).then((response) => response.json()).catch(() => null) as { figures?: Figure[]; fromComputer?: boolean } | null;
     const list = body?.figures ?? [];
     setFigures(list);
+    setFromComputer(body?.fromComputer === true);
     onCurrent(list.find((figure) => figure.current)?.url ?? null);
     return list;
   }, [onCurrent]);
@@ -96,12 +99,12 @@ export function FigurePicker({ onCurrent, appearance }: { onCurrent: (url: strin
     <div className="pt-figure-actions">
       {chosen && <button type="button" className="secondary-button" onClick={() => void choose(null)}>{t("改用最新画的一版")}</button>}
       <button type="button" className="secondary-button" disabled={redrawing !== null} onClick={() => void redraw()}><RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />{redrawing !== null ? t("重画中…") : t("重画一版")}</button>
-      <button type="button" className="secondary-button" onClick={() => upload.current?.click()}><Upload size={15} strokeWidth={1.75} aria-hidden="true" />{t("上传一张")}</button>
+      <button type="button" className="secondary-button" onClick={() => upload.current?.click()}><Upload size={15} strokeWidth={1.75} aria-hidden="true" />{fromComputer ? t("从电脑里选一张") : t("上传一张")}</button>
       <input ref={upload} type="file" accept="image/png,image/jpeg,image/webp" hidden
         onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void add(file); }} />
     </div>
     {status && <small role="status">{t(status)}</small>}
-    {figures.length > 0 && <details className="pt-figure-versions">
+    {figures.length > 0 && !fromComputer && <details className="pt-figure-versions">
     <summary>{t("全部 {{count}} 版", { count: figures.length })}</summary>
     <p className="muted">{t("小帮手和画像使用同一个形象。重新生成画像不会更换形象；只有本人改了外貌描述，或在这里要求重画，才会画新的一版。")}</p>
     <ul className="pt-figure-list">

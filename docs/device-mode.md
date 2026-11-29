@@ -128,7 +128,7 @@
 | `sources` | `data/sources/<sha256>.<扩展名>`（所有账号共用一个文件夹） | 该账号的某份文件（`source_documents.uri`）正指着它 | `/api/source-documents/<id>/file` |
 | `materials` | `data/materials/<任务 id>/…`（教程、流程、留下的原文） | 第一段是该账号自己的任务 | `/api/work-orders/<id>/materials`、`/api/work-orders/<id>/manualbook`、`/workbench/<id>/material` |
 
-- **托管站：** `GET /api/device/file?kind=<类>&path=<相对路径>`，只认设备令牌（`deviceAccess`，与 `/api/device/changes` 同一套，计入每小时 600 次），只答令牌账号的文件。路径只能是普通的相对段（`deviceFilePath`：没有 `..`、盘符、反斜杠、控制字符），解析后（`realpath` 也一样）必须还在这一类的文件夹里；`secrets`、`auth`、`codex-home`、`browser-profiles`、`telemetry` 等不在任何一类里，问不到。最大 64 MB。GET，不在 CSRF 发现式测试的范围里。
+- **托管站：** `GET /api/device/file?kind=<类>&path=<相对路径>`，只认设备令牌（`deviceAccess`，与 `/api/device/changes` 同一套，计入每小时 3600 次），只答令牌账号的文件。路径只能是普通的相对段（`deviceFilePath`：没有 `..`、盘符、反斜杠、控制字符），解析后（`realpath` 也一样）必须还在这一类的文件夹里；`secrets`、`auth`、`codex-home`、`browser-profiles`、`telemetry` 等不在任何一类里，问不到。最大 64 MB。GET，不在 CSRF 发现式测试的范围里。
 - **本机 worker：** `POST /v1/device/file`（能力令牌，只有机主的工作区，`apps/worker/src/device/files.ts` `fetchDeviceFile`）带设备令牌去取，写到本机数据目录的同一位置（先写 `.part` 再改名，页面读不到半个文件）；同一文件同时被要两次只取一次。令牌只在 worker 手里；出站只到已连接的托管站，与改动流同一个地址。
 - **工作区 id：** 托管站按令牌找自己的工作区，请求里不带 id；画像文件夹在本机按本机的工作区 id 命名。文件和任务的 id 两边相同（孪生文件本来就在本机）。账本里的 `uri` 是托管站的路径，本机按 `sources/`、`materials/` 之后的部分找（`deviceFileRelative`）。
 - **本机网页：** 已连接时（`replicaLinked`：有 `device/link.json` 且不是托管 beta），这几个读取在本机没有这个文件时请 worker 取一次再读（`apps/web/lib/replica-files.ts` `replicaFile`）；托管站没有的文件 5 分钟内不再问，托管站或 worker 连不上时 30 秒。小帮手选的形象（`portrait.figure`）在已连接的本机上不因为文件还没到就作废（`chosenFigure`），头像请求到达时才取。教程每次重建整个文件夹重写，所以 `materials` 比最近一次 `manualbook_built` 旧的本机副本会再取一次，取不到时用旧的。
@@ -175,7 +175,7 @@
 - `GET /api/device/snapshot`：设备令牌，本账号账本的镜像（见上一节）。GET，不在 CSRF 发现式测试的范围里。
 - `GET /api/device/changes`：设备令牌，改动流的长轮询（见上一节）。GET，不在 CSRF 发现式测试的范围里。
 - `GET /api/device/file`：设备令牌，本机页面要的一个文件（「文件」一节）。GET，不在 CSRF 发现式测试的范围里。
-- `POST /api/device/activity`、`/api/device/sources`、`/api/device/recordings`：设备令牌，只接受上面说的形状，未知字段一律忽略；每小时最多 600 次。
+- `POST /api/device/activity`、`/api/device/sources`、`/api/device/recordings`：设备令牌，只接受上面说的形状，未知字段一律忽略；每小时最多 3600 次（按分钟计数）。
 - `POST /api/device/folder-screen`：设备令牌，只收文件清单（路径、大小、日期），转给托管 worker 的文件夹筛选，答要留的路径；没有模型答复时答 `FOLDER_SCREEN_UNAVAILABLE`，设备改留最近改过的文件。
 
 本机：

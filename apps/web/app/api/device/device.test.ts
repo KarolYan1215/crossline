@@ -55,6 +55,20 @@ test("only the device token sends, and a request without an idempotency key is r
   expect((await hello(new Request("https://app.crossline.lol/api/device/hello", { headers: { authorization: `Bearer ${capture}` } }))).status).toBe(401);
 });
 
+test("sends are counted per minute over the last hour: a full hour is refused, an old-style list of times is dropped", async () => {
+  const device = issueDeviceToken(ctx, "device");
+  const ask = () => hello(new Request("https://app.crossline.lol/api/device/hello", { headers: { authorization: `Bearer ${device}` } }));
+  store.setSetting(ctx.workspaceId, "device.recent", JSON.stringify([Date.now(), Date.now()]));
+  expect((await ask()).status).toBe(200);
+  const minute = Math.floor(Date.now() / 60_000);
+  expect(JSON.parse(store.getSetting(ctx.workspaceId, "device.recent")!)).toEqual({ [minute]: 1 });
+  store.setSetting(ctx.workspaceId, "device.recent", JSON.stringify({ [minute - 61]: 5000, [minute - 30]: 3599 }));
+  expect((await ask()).status).toBe(200);
+  const limited = await ask();
+  expect(limited.status).toBe(429);
+  expect(await limited.json()).toMatchObject({ code: "DEVICE_RATE_LIMITED" });
+});
+
 test("the token check names the token's own account, and only to a valid device token's bearer", async () => {
   const other = store.createPrincipalWithWorkspace("hosted-other", "个人").workspace.id;
   const emails: Record<string, string> = { "hosted-owner": "Owner@Example.com", "hosted-other": "other@example.com" };

@@ -21,7 +21,11 @@ import { tOf } from "./locale";
  * filing and the recording digest read it unchanged. Only the shapes `cleanActivityPayload`/`cleanSourcesPayload`/`cleanRecordingsPayload`
  * keep ever reach these functions.
  */
-const MAX_PER_HOUR = 600;
+/**
+ * A linked computer's long-poll change feed alone sends one request a change (`apps/worker/src/device/mirror.ts`), and file fetches add to it:
+ * 600 an hour stalled a busy day's sync (2026-11-29). One a second on average still stops a runaway loop.
+ */
+const MAX_PER_HOUR = 3600;
 /** The device's own retention for screen activity (apps/worker/src/activity-recorder.ts), kept here for what it sends. */
 const ACTIVITY_TITLE_DAYS = 14;
 const ACTIVITY_ROW_DAYS = 90;
@@ -31,7 +35,7 @@ const read = <T>(raw: string | null | undefined, fallback: T): T => { try { retu
 export type DeviceAccess = { ctx: AccessContext; key: string } | { response: Response };
 
 /**
- * A device request's context: the `device` token as `Authorization: Bearer`, at most 600 sends an hour, and an idempotency key (the
+ * A device request's context: the `device` token as `Authorization: Bearer`, at most `MAX_PER_HOUR` sends an hour, and an idempotency key (the
  * header). A key seen before is answered `duplicate: true` by the caller without applying anything again.
  */
 export function deviceAccess(request: Request, options: { needsKey?: boolean } = {}): DeviceAccess {
@@ -43,9 +47,16 @@ export function deviceAccess(request: Request, options: { needsKey?: boolean } =
   const key = (request.headers.get(DEVICE_IDEMPOTENCY_HEADER) ?? "").trim();
   if (options.needsKey !== false && !/^[A-Za-z0-9:._-]{8,160}$/.test(key)) return { response: Response.json({ ok: false, code: "DEVICE_IDEMPOTENCY_KEY_REQUIRED" }, { status: 400 }) };
   const now = Date.now();
-  const recent = read<number[]>(store.getSetting(workspaceId, RECENT_SETTING), []).filter((at) => now - at < 3_600_000);
-  if (recent.length >= MAX_PER_HOUR) return { response: Response.json({ ok: false, code: "DEVICE_RATE_LIMITED" }, { status: 429, headers: { "retry-after": "300" } }) };
-  store.setSetting(workspaceId, RECENT_SETTING, JSON.stringify([...recent, now]));
+  // Counted per minute (`{minute: count}`, the last hour's): a list of every send's time grew to thousands of numbers rewritten each send.
+  const minute = Math.floor(now / 60_000);
+  const counts = read<unknown>(store.getSetting(workspaceId, RECENT_SETTING), {});
+  const recent = Object.fromEntries(Object.entries(counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {})
+    .filter(([at, count]) => minute - Number(at) < 60 && typeof count === "number"));
+  if (Object.values(recent).reduce((sum, count) => sum + (count as number), 0) >= MAX_PER_HOUR) {
+    return { response: Response.json({ ok: false, code: "DEVICE_RATE_LIMITED" }, { status: 429, headers: { "retry-after": "60" } }) };
+  }
+  recent[minute] = ((recent[minute] as number | undefined) ?? 0) + 1;
+  store.setSetting(workspaceId, RECENT_SETTING, JSON.stringify(recent));
   const label = (request.headers.get("x-crossline-device") ?? "").replace(/[^\p{L}\p{N} ._-]/gu, "").slice(0, 60);
   store.setSetting(workspaceId, DEVICE_LAST_SEEN_SETTING, JSON.stringify({ at: new Date(now).toISOString(), ...(label ? { label } : {}) }));
   return { key, ctx: { principalId: ownerId, workspaceId, role: "owner", identity: { provider: "credential", issuer: "crossline-device", subject: ownerId },
