@@ -101,7 +101,7 @@
   - 镜像里与保留的行在主键或唯一索引上冲突的行让位。托管站那份「来自电脑」的同一文件（同一 sha256）让位给本机的，本机的文件接过它的 `src-N` 编号，镜像里其他地方对它 id 的引用改成本机 id；还没发上去的本机文件排在托管站最大编号之后。
   - 托管站自己转写的录音（手机上传）进本机账本后记为「已发送」，设备不会把它当成本机的再发上去。
   - 发件箱、设备状态文件、令牌本来就在账本之外，不受影响。
-- **不复制文件。** 镜像的是账本；托管站的 `materials`、`sources`、画像文件不下载，账本里指向服务器路径的 `uri` 在本机打不开。设备模式下页面都去托管站，不影响使用。
+- **不复制文件。** 镜像的是账本；托管站的 `materials`、`sources`、画像文件不随镜像下载，账本里指向服务器路径的 `uri` 在本机打不开。页面在本机渲染（实时副本）时，这些文件在页面要时才取（下文「文件」）。
 - **备份：** 每天第一次替换前，用 SQLite 在线备份把整个账本复制成 `crossline.db.mirror-<日期>.bak`，留最近 3 份。
 - **状态：** 记在设备状态文件（`data/device/state.json` 的 `mirror`：上次同步、上次检查、ETag、错误、改动流的 `seq` 和 `twins`），不在账本里，因为账本会被替换。`/device` 页面「本机账本」一行显示「本机账本已与服务器同步：<时间>」，失败时显示错误代码；跟着改动流时一分钟后再试，否则十分钟；失败后下一次不带 ETag，重新取整份。
 - **两边代码版本要接近。** 托管站比本机多出的表或列，导入会拒绝（`RESTORE_UNKNOWN_TABLE` / `RESTORE_UNKNOWN_COLUMN`），页面上显示这个错误；更新本机的 Crossline 即可。本机更新、服务器旧没有问题。
@@ -117,6 +117,22 @@
 - **托管站：** 只在托管 beta 上（`CROSSLINE_PUBLIC_BETA=1`）认 `x-crossline-replica`；设备令牌有效时当作本人的请求，`authMethod: "replica"`，走同一套路由和校验（`replicaAccess`）。账号、登录、设备令牌、MCP 令牌、健康令牌、节点配对、邀请（`REPLICA_REFUSED_ROUTES`）一律 403 `REPLICA_ROUTE_REFUSED`——本人保留给已登录浏览器的三件事。安装版的账本里没有设备令牌哈希（镜像不发），也不认这个头。
 - **读己之写：** 托管站答复写入成功后，worker 问 `GET /api/device/seq`（本账号最后一条会发给设备的改动号，托管站自己的 `device.*` 记账跳过，`lastTravellingSeq`），等本机镜像追到这个号再把答复交给页面，最多 5 秒（答复里 `synced`）。读取和被拒的写入不等。
 - **只有机主的写入转发：** worker 只转发本机镜像的那个工作区（`runtimeOwner`）的请求，别的本机账号答 `REPLICA_OTHER_ACCOUNT`。
+
+### 文件：页面要时才下载（P1 遗留，2026-11-29）
+
+账本走改动流，文件留在托管站的磁盘上，本机页面第一次要时才取（docs/plans/realtime-sync-1128.md §2.1）。只有三类，都是页面显示的东西：
+
+| 类 | 托管站的位置 | 谁的 | 本机读它的地方 |
+| --- | --- | --- | --- |
+| `portrait` | `data/portrait/<工作区>/<形象文件名>`（只认 `FIGURE_FILE` 的名字，如 `u1-character.png`） | 令牌账号自己的画像文件夹 | `/api/portrait/image/character`（小帮手头像、画像页） |
+| `sources` | `data/sources/<sha256>.<扩展名>`（所有账号共用一个文件夹） | 该账号的某份文件（`source_documents.uri`）正指着它 | `/api/source-documents/<id>/file` |
+| `materials` | `data/materials/<任务 id>/…`（教程、流程、留下的原文） | 第一段是该账号自己的任务 | `/api/work-orders/<id>/materials`、`/api/work-orders/<id>/manualbook`、`/workbench/<id>/material` |
+
+- **托管站：** `GET /api/device/file?kind=<类>&path=<相对路径>`，只认设备令牌（`deviceAccess`，与 `/api/device/changes` 同一套，计入每小时 600 次），只答令牌账号的文件。路径只能是普通的相对段（`deviceFilePath`：没有 `..`、盘符、反斜杠、控制字符），解析后（`realpath` 也一样）必须还在这一类的文件夹里；`secrets`、`auth`、`codex-home`、`browser-profiles`、`telemetry` 等不在任何一类里，问不到。最大 64 MB。GET，不在 CSRF 发现式测试的范围里。
+- **本机 worker：** `POST /v1/device/file`（能力令牌，只有机主的工作区，`apps/worker/src/device/files.ts` `fetchDeviceFile`）带设备令牌去取，写到本机数据目录的同一位置（先写 `.part` 再改名，页面读不到半个文件）；同一文件同时被要两次只取一次。令牌只在 worker 手里；出站只到已连接的托管站，与改动流同一个地址。
+- **工作区 id：** 托管站按令牌找自己的工作区，请求里不带 id；画像文件夹在本机按本机的工作区 id 命名。文件和任务的 id 两边相同（孪生文件本来就在本机）。账本里的 `uri` 是托管站的路径，本机按 `sources/`、`materials/` 之后的部分找（`deviceFileRelative`）。
+- **本机网页：** 已连接时（`replicaLinked`：有 `device/link.json` 且不是托管 beta），这几个读取在本机没有这个文件时请 worker 取一次再读（`apps/web/lib/replica-files.ts` `replicaFile`）；托管站没有的文件 5 分钟内不再问，托管站或 worker 连不上时 30 秒。小帮手选的形象（`portrait.figure`）在已连接的本机上不因为文件还没到就作废（`chosenFigure`），头像请求到达时才取。教程每次重建整个文件夹重写，所以 `materials` 比最近一次 `manualbook_built` 旧的本机副本会再取一次，取不到时用旧的。
+- **不取的：** 表单截图（`forms` 的读取本来就转发托管站）、记一下的附件和提交证据的附件（在代码目录的 `.crossline-attachments`、`.crossline-evidence` 下，不在数据目录）、导入和录音的收件箱（只在写入的一侧用）。画像页的形象列表（`listFigures`）只列本机已经有的文件。
 
 ### 执行端：副本模式下本机还能做什么（P3，2026-11-28）
 
@@ -158,6 +174,7 @@
 - `GET /api/device/hello`：设备令牌，确认连接，答令牌所属账号的邮箱（`{ ok, email }`，见「连接」）。
 - `GET /api/device/snapshot`：设备令牌，本账号账本的镜像（见上一节）。GET，不在 CSRF 发现式测试的范围里。
 - `GET /api/device/changes`：设备令牌，改动流的长轮询（见上一节）。GET，不在 CSRF 发现式测试的范围里。
+- `GET /api/device/file`：设备令牌，本机页面要的一个文件（「文件」一节）。GET，不在 CSRF 发现式测试的范围里。
 - `POST /api/device/activity`、`/api/device/sources`、`/api/device/recordings`：设备令牌，只接受上面说的形状，未知字段一律忽略；每小时最多 600 次。
 - `POST /api/device/folder-screen`：设备令牌，只收文件清单（路径、大小、日期），转给托管 worker 的文件夹筛选，答要留的路径；没有模型答复时答 `FOLDER_SCREEN_UNAVAILABLE`，设备改留最近改过的文件。
 
@@ -166,6 +183,7 @@
 - `GET/POST/DELETE /api/device/link`：会话登录，转给 worker 的 `/v1/device/link`（完整模式和设备模式都有）。
 - 设备模式下除 `/device`、登录页和静态资源外，本机每个页面都重定向到托管站（`apps/web/proxy.ts`）——本机成为实时副本之后不再重定向（上一节）。
 - `POST /v1/device/forward`（worker，能力令牌）：把本机页面的一条写入发给托管站（上一节）。
+- `POST /v1/device/file`（worker，能力令牌）：从托管站取本机页面要的一个文件，放进本机数据目录（「文件」一节）。
 
 托管站另有 `GET /api/device/seq`：设备令牌，读己之写用的改动号。GET，不在 CSRF 发现式测试的范围里。
 

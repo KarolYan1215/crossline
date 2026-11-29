@@ -25,6 +25,8 @@ export type DeviceServerOptions = {
   forward?: (workspaceId: string, body: Record<string, unknown> | undefined) => Promise<{ status: number; body: unknown }>;
   /** This computer's Codex sign-in: read, a ChatGPT sign-in and its cancel, and (for the pre-session bootstrap only) sign-out. */
   codex?: DeviceCodexAccount;
+  /** A file this computer's page shows and its disk lacks, fetched from the hosted site (`device/files.ts`). */
+  file?: (workspaceId: string, body: Record<string, unknown> | undefined) => Promise<{ status: number; body: unknown }>;
   /** The workspace's language, for the few answers this server words itself (docs/i18n.md). */
   locale?: (workspaceId: string) => Locale | undefined;
 };
@@ -85,6 +87,12 @@ export function startDeviceServer(options: DeviceServerOptions): Promise<{ serve
         return;
       }
       if (options.codex && await handleCodexAccount(request, response, pathname, workspaceId, options.codex)) return;
+      if (request.method === "POST" && pathname === "/v1/device/file" && options.file) {
+        if (request.headers.origin) { sendJson(response, 403, { blocker: { code: "SYNC_REQUEST_FORBIDDEN", message: "Use the local Web API" } }); return; }
+        const answer = await options.file(workspaceId, await readJsonBody(request).catch(() => undefined));
+        sendJson(response, answer.status, answer.body);
+        return;
+      }
       if (request.method === "GET" && pathname === "/v1/transcription/status") { sendJson(response, 200, await options.transcription.status()); return; }
       if (request.method === "POST" && pathname === "/v1/transcription/download") {
         if (request.headers.origin) { sendJson(response, 403, { blocker: { code: "SYNC_REQUEST_FORBIDDEN", message: "Use the local Web API" } }); return; }

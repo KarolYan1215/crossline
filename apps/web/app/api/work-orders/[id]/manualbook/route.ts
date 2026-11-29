@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { readTicks } from "@crossline/db";
 import { dataDirectory, getStore } from "../../../../../lib/crossline";
 import { resolveAccessContext } from "../../../../../lib/access-guard";
+import { materialsBuiltAt, replicaFile, replicaLinked } from "../../../../../lib/replica-files";
 
 /**
  * A task's manualbook, read back from the folder the worker built it in: the flow, the overview, and per step the
@@ -38,10 +39,18 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     && Date.now() - Date.parse(tick?.at ?? last.createdAt) < 2 * 3_600_000);
   const progress = building && tick ? tick.payload : null;
   const blocker = last && ["blocked", "tutorial_blocked"].includes(change) ? (last.payload as { message?: string }).message ?? tOf(access.ctx)("教程未能生成") : null;
+  // On a linked computer the book is on the site until it is read here: its files are fetched once (again after a rebuild), the steps'
+  // after the flow names them.
+  const linked = replicaLinked();
+  const since = linked ? materialsBuiltAt(access.ctx, id) : undefined;
+  const fetchHere = (files: string[]) => linked ? Promise.all(files.map((file) => replicaFile(access.ctx, "materials", `${id}/${file}`, since))) : undefined;
+  await fetchHere(["flow.json", "manual.md", "materials.json"]);
   if (!existsSync(path.join(root, "flow.json"))) return NextResponse.json({ built: false, building, closed, progress, blocker, materials: [] });
   const inside = (relative: string) => { const target = path.resolve(root, relative); return target.startsWith(root + path.sep) ? target : undefined; };
   let flow: { nodes: Array<{ id: string; title: string; kind: string; goal: string; stage: number }>; edges: Array<{ from: string; to: string }> };
   try { flow = JSON.parse(read(path.join(root, "flow.json"))); } catch { return NextResponse.json({ built: false }, { status: 500 }); }
+  await fetchHere(flow.nodes.filter((node) => /^[a-z][a-z0-9-]{0,39}$/.test(node.id))
+    .flatMap((node) => ["sources.json", "task.md", "analysis.md", "tutorial.md"].map((file) => `nodes/${node.id}/${file}`)));
   const materials = store.listMaterials(access.ctx.workspaceId, id);
   const nodes: Record<string, { task: string; analysis: string; tutorial: string; sources: unknown[] }> = {};
   for (const node of flow.nodes) {

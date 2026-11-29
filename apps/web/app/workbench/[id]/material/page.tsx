@@ -5,7 +5,9 @@ import { pathToFileURL } from "node:url";
 import { SubpageShell } from "../../../subpage-shell";
 import { requireSessionContext } from "../../../../lib/access-guard";
 import { gateUntilReady } from "../../../../lib/start-gate";
+import { deviceFileRelative } from "@crossline/core";
 import { dataDirectory, getStore } from "../../../../lib/crossline";
+import { materialsBuiltAt, replicaFile } from "../../../../lib/replica-files";
 import { MaterialViewer } from "../../../materials/material-viewer";
 import { fileDigest } from "../../../materials/material-digest";
 import { stepAnchor } from "../../../materials/tutorial-model";
@@ -34,13 +36,17 @@ export default async function MaterialPage({ params, searchParams }: { params: P
   const order = store.getWorkOrder(ctx.workspaceId, id);
   if (!order) notFound();
   let listed: Listed[] = [];
-  try { listed = JSON.parse(readFileSync(path.resolve(dataDirectory(), "materials", id, "materials.json"), "utf8")) as Listed[]; } catch { /* no tutorial yet */ }
+  // On a linked computer the tutorial's list is on the site until it is read here (`replicaFile`).
+  const listFile = await replicaFile(ctx, "materials", `${id}/materials.json`, materialsBuiltAt(ctx, id)) ?? path.resolve(dataDirectory(), "materials", id, "materials.json");
+  try { listed = JSON.parse(readFileSync(listFile, "utf8")) as Listed[]; } catch { /* no tutorial yet */ }
   const document = doc ? store.listSourceDocuments(ctx.workspaceId).find((item) => item.id === doc) : undefined;
   const entry = document ? listed.find((item) => item.docId === document.id) : m !== undefined && /^\d{1,3}$/.test(m) ? listed[Number(m)] : undefined;
   if (!document && !entry) notFound();
   const title = document?.fileName ?? entry!.title;
   // A copy the tutorial kept is opened through the materials route, by the address the ledger recorded for it.
-  const kept = entry?.file ? store.listMaterials(ctx.workspaceId, id).find((item) => item.uri === pathToFileURL(path.resolve(dataDirectory(), "materials", id, entry.file!)).href) : undefined;
+  // By the path under the task's folder, not the whole address: a linked computer's rows carry the site's.
+  const kept = entry?.file ? store.listMaterials(ctx.workspaceId, id).find((item) => item.uri === pathToFileURL(path.resolve(dataDirectory(), "materials", id, entry.file!)).href
+    || deviceFileRelative(item.uri, "materials") === `${id}/${entry.file}`) : undefined;
   const src = document ? `/api/source-documents/${encodeURIComponent(document.id)}/file` : kept ? `/api/work-orders/${encodeURIComponent(id)}/materials?uri=${encodeURIComponent(kept.uri)}` : undefined;
   const plan = store.getStepPlan(ctx.workspaceId, id);
   const digest = fileDigest({ fileName: document?.fileName ?? entry?.file ?? title, extractedText: document?.extractedText ?? "", notes: entry?.notes ?? [],

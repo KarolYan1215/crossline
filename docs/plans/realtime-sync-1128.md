@@ -35,7 +35,7 @@
 - 本机在一个事务里按主键 upsert/delete，然后记下 `seq`。`row_changes` 保留 7 天；本机落后超过最早的 `seq`（久未开机）时回到现有的整份镜像，取一次再接上改动流。
 - 长轮询不进 `queue-server.mjs` 的渲染排队（它限 2 个并发），否则一个设备就占掉一半。
 - **一次性统一工作区 id**：连上时本机把自己的工作区 id 和本人 id 换成托管站的（现在镜像每次都做字符串替换）。之后两边主键完全相同，改动流不需要任何改写。自增 id 的两张表不同步（`activity_segments` 只在本机，`model_usage` 只在托管站）。
-- 文件（教程、材料、上传的原件、画像图）按需下载：本机打开时向 `GET /api/device/file/<id>` 要，缓存在本机 `data/`；现在镜像里的服务器路径在本机打不开，这一项一起解决。
+- 文件（教程、材料、上传的原件、画像图）按需下载：本机打开时向 `GET /api/device/file?kind=&path=` 要，缓存在本机 `data/`；现在镜像里的服务器路径在本机打不开，这一项一起解决。
 
 ### 2.2 本机的写入转给托管站
 
@@ -130,7 +130,8 @@
 
 - **P1 改动流**：`row_changes` 触发器、`/api/device/changes`、本机增量应用、文件按需下载、工作区 id 统一。只读方向，风险最小，先做，替换 10 分钟整份镜像。
   - 2026-11-28 已做（未提交、未上线）：迁移 29 `row_changes`；`installChangeFeed` / `changesSince` / `applyRows`（`packages/db/src/store.ts`）；`mirrorChanges` / `applyMirrorChanges`（`packages/db/src/mirror.ts`）；`GET /api/device/changes`；整份镜像带 `seq`；设备 worker 跟着改动流走（`mirrorPass`、`nextMirrorDelay`）。测试：`packages/db/src/change-feed.test.ts`、`apps/worker/src/device/mirror.test.ts`。
-  - 还没做：文件按需下载（`/api/device/file/<id>`）、工作区 id 统一（现在每批仍按字符串改写 id）；端到端「任一边写入，另一边 2 秒内看到」还没在真实托管实例上跑。
+  - 2026-11-29 已做（未上线）文件按需下载，细节在 docs/device-mode.md「文件」：没有按文件 id，而是 `GET /api/device/file?kind=portrait|sources|materials&path=<相对路径>`（画像不是账本行，没有 id；教程文件也不是），设备令牌、只答本账号的文件、路径越界一律拒；本机 worker `POST /v1/device/file` 取到本机数据目录同一位置；本机网页的画像图、文件原件、任务材料与教程在本机缺文件时请 worker 取一次，小帮手选的形象不因文件未到而作废。测试：`apps/web/app/api/device/file/route.test.ts`、`apps/worker/src/device/files.test.ts`、`apps/web/lib/replica-files.test.ts`。
+  - 还没做：工作区 id 统一（现在每批仍按字符串改写 id）；端到端「任一边写入，另一边 2 秒内看到」和文件下载都还没在真实托管实例上跑。
 - **P2 写入转发**：`replica` 令牌、`proxy.ts` 转发与本机白名单、读己之写、本机页面不再重定向。
   - 2026-11-28 已做（未提交、未上线），细节在 docs/device-mode.md「实时副本」：没有另发一种令牌，按决定 2 的原话由**设备令牌**本身做 `replica`（`x-crossline-replica: 1` 加设备令牌，托管 beta 上才认，`authMethod: "replica"`），本人不用再贴一次令牌；转发不在 `proxy.ts` 里做，而在 `resolveAccessContext` 里（每条路由读请求体之前都调它，本机的跨站检查和会话照旧先过），经设备 worker 发出（令牌只在 worker 手里）；读己之写由 worker 问 `/api/device/seq` 再等本机镜像；页面只在本机已跟着改动流时才在本机渲染（`replicaLive`）。测试：`apps/web/lib/replica.test.ts`、`apps/worker/src/device/forward.test.ts`、`apps/web/lib/device-mode.test.ts`、`packages/db/src/change-feed.test.ts`。
   - 还没做：没核对过本机渲染的页面里是否有服务端组件直接问本机 supervisor（设备模式下它答「模型工作在网页版进行」），归 P3；推送订阅用的是本机的 VAPID 钥匙，留在本机，归 P3；没有在真实托管实例上端到端跑过。
