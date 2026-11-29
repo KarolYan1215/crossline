@@ -10,7 +10,9 @@ import { intlLocale, type Locale, type Translate } from "../../lib/i18n";
 type DeviceView = { pending?: number; dead?: number; blocked?: { code: string; at: string }; lastSentAt?: string; lastError?: string; modelNeeded?: number; lastPassAt?: string | null;
   mirror?: { at?: string; checkedAt?: string; error?: string; code?: string } | null };
 type NodeAgentView = { enabled: boolean; shell?: boolean; level?: "off" | "remote" | "unattended"; status?: { state: string; message?: string; since?: string; account?: { type?: string; email?: string } | null } };
-type LinkView = { ok?: boolean; linked?: boolean; url?: string; label?: string; linkedAt?: string; tokenReadable?: boolean; device?: DeviceView; node?: NodeAgentView; code?: string; message?: string };
+type LinkView = { ok?: boolean; linked?: boolean; url?: string; label?: string; linkedAt?: string; email?: string; tokenReadable?: boolean; device?: DeviceView; node?: NodeAgentView; code?: string; message?: string };
+/** A link's answer: `backup` is the copy of this ledger made before a link to another account. */
+type LinkAnswer = LinkView & { backup?: string };
 
 /** What the node agent's state means here (docs/compute-node.md). */
 const nodeWords = (node: NodeAgentView | undefined, t: Translate) => {
@@ -59,14 +61,19 @@ export function DeviceLinkCard() {
     setRestarting(false);
     setNote(t("后台服务一分半钟内没有回来：请重新启动电脑上的 Crossline。"));
   };
-  const link = async () => {
+  /** Set when the token is another account's (or either side cannot name one): the worker's words, and linking waits for 「备份本机账本并连接」. */
+  const [other, setOther] = useState<string | undefined>();
+  const link = async (confirm = false) => {
     setBusy(true); setNote("");
-    const response = await fetch("/api/device/link", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url, token }) }).catch(() => undefined);
-    const body = await response?.json().catch(() => undefined) as LinkView | undefined;
+    const response = await fetch("/api/device/link", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url, token, ...(confirm ? { confirm: true } : {}) }) }).catch(() => undefined);
+    const body = await response?.json().catch(() => undefined) as LinkAnswer | undefined;
     setBusy(false);
+    if (response?.ok && body?.code === "DEVICE_LINK_OTHER_ACCOUNT") { setOther(body.message ?? ""); return; }
+    setOther(undefined);
     if (!response?.ok || !body?.ok) { setNote(body?.message ?? t("没有连上，请重试。")); return; }
     setToken("");
-    setNote(t("已连接。"));
+    setNote(body.backup ? t("已连接。本机原来的账本备份在 {{path}}", { path: body.backup }) : t("已连接。"));
     void untilRestarted((next) => next.linked === true);
   };
   const unlink = async () => {
@@ -104,6 +111,8 @@ export function DeviceLinkCard() {
     <header><h3>{t("设备连接")}</h3><small>{t("连接后，这台电脑只读本机的屏幕活动、文件夹和录音，结果立即发到网页版；计划、任务和所有模型工作只在网页版进行")}</small></header>
     {view?.linked ? <>
       <div className="st-row"><span className="st-row-label">{t("网页版")}<small>{view.label ? t("本机名称 {{label}}，{{when}} 连接", { label: view.label, when: time(view.linkedAt, locale) }) : t("{{when}} 连接", { when: time(view.linkedAt, locale) })}</small></span><a href={view.url}><b>{view.url}</b></a></div>
+      <div className="st-row"><span className="st-row-label">{t("网页版账号")}<small>{t("本机账本是这个账号的")}</small></span>
+        <b>{view.email ?? t("连接时网页版没有说")}</b></div>
       {view.tokenReadable === false && <p className="st-note" role="alert">{t("读不到保存的令牌：在网页版重新生成一个，先断开再连接。")}</p>}
       {device?.blocked && <p className="st-note" role="alert">{t("网页版拒绝了发送（{{code}}）：令牌可能已撤销。在网页版「这台电脑」重新生成令牌，先断开再连接。", { code: device.blocked.code })}</p>}
       <div className="st-row"><span className="st-row-label">{t("发送")}<small>{device?.dead ? t("待发送 {{count}} 件，{{dead}} 件被拒收（不再重试）", { count: device?.pending ?? 0, dead: device.dead }) : t("待发送 {{count}} 件", { count: device?.pending ?? 0 })}</small></span>
@@ -132,11 +141,17 @@ export function DeviceLinkCard() {
         <button type="button" className="secondary-button" disabled={busy} onClick={() => void unlink()}>{t("断开")}</button></div>
     </> : <>
       <label className="st-row"><span className="st-row-label">{t("网页版地址")}</span>
-        <input type="url" value={url} onChange={(event) => setUrl(event.target.value)} autoComplete="off" spellCheck={false} /></label>
+        <input type="url" value={url} onChange={(event) => { setUrl(event.target.value); setOther(undefined); }} autoComplete="off" spellCheck={false} /></label>
       <label className="st-row"><span className="st-row-label">{t("设备令牌")}<small>{t("网页版 设置 → 通用 →「这台电脑」生成")}</small></span>
-        <input type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="off" spellCheck={false} /></label>
-      <div className="st-row"><span className="st-row-label" />
+        <input type="password" value={token} onChange={(event) => { setToken(event.target.value); setOther(undefined); }} autoComplete="off" spellCheck={false} /></label>
+      {other === undefined ? <div className="st-row"><span className="st-row-label" />
         <button type="button" className="primary-button" disabled={busy || !token.trim() || !url.trim()} onClick={() => void link()}>{busy ? t("正在连接…") : t("连接")}</button></div>
+      : <>
+        <p className="st-note" role="alert">{other}</p>
+        <div className="st-row"><span className="st-row-label" />
+          <span><button type="button" className="secondary-button" disabled={busy} onClick={() => setOther(undefined)}>{t("取消")}</button>{" "}
+            <button type="button" className="primary-button" disabled={busy} onClick={() => void link(true)}>{busy ? t("正在备份并连接…") : t("备份本机账本并连接")}</button></span></div>
+      </>}
       {view && view.ok === false && !restarting && <p className="st-note">{view.message ?? t("后台服务没有响应。")}</p>}
       <SetupGuide guide={DEVICE_LINK_GUIDE} />
     </>}

@@ -7,6 +7,7 @@ import { createMemorySecretStore } from "@crossline/connectors";
 import { CrosslineStore } from "@crossline/db";
 import { ACTIVITY_DETAIL_CONSENT, LOCAL_ACTIVITY_CONSENT } from "../activity-recorder";
 import { createDeviceLinkService, DEVICE_SECRET_NAME, DEVICE_SECRET_SLOT, linkFile, nodeEnabled, readDeviceLink, standardDeviceService } from "./link";
+import { backupBeforeLink } from "./mirror";
 import { DEVICE_PASSES, MODEL_PASSES, PRIMARY_ONLY_PASSES, passesFor, workerMode } from "./mode";
 import { activityItem, appToken, buildActivityPayload, readDeviceState, recordingItems, reviveDocuments, sourceItems, tooLargeForSite } from "./payloads";
 
@@ -79,7 +80,7 @@ test("the node switch is kept beside the link, needs a link first, restarts the 
   const service = createDeviceLinkService({ dataDir: dir, secrets, onChanged: () => { restarts += 1; }, nodeStatus: () => ({ state: "ready" }),
     fetch: (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch });
   expect(await service.handle("POST", "/v1/device/node", ws, { enabled: true })).toMatchObject({ status: 400, body: { code: "DEVICE_NOT_LINKED" } });
-  await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol", token: "t".repeat(32) });
+  await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol", token: "t".repeat(32), confirm: true });
   restarts = 0;
   expect(await service.handle("POST", "/v1/device/node", ws, { enabled: true })).toMatchObject({ status: 200, body: { enabled: true } });
   expect(nodeEnabled(dir)).toBe(true);
@@ -186,17 +187,63 @@ test("linking checks the token against the site before keeping it, keeps the tok
   let restarts = 0;
   const answers = [401, 200];
   const service = createDeviceLinkService({ dataDir: dir, secrets, onChanged: () => { restarts += 1; },
-    fetch: (async () => new Response("{}", { status: answers.shift() ?? 200 })) as typeof fetch });
+    fetch: (async () => new Response(JSON.stringify({ ok: true, email: "Owner@Example.com" }), { status: answers.shift() ?? 200 })) as typeof fetch });
   const token = "t".repeat(32);
   expect(await service.handle("POST", "/v1/device/link", ws, { url: "http://example.com", token })).toMatchObject({ status: 400, body: { code: "DEVICE_URL_INVALID" } });
   expect(await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol", token })).toMatchObject({ status: 400, body: { code: "DEVICE_TOKEN_INVALID" } });
   expect(existsSync(linkFile(dir))).toBe(false);
-  expect(await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol/settings?x=1", token })).toMatchObject({ status: 200, body: { url: "https://app.crossline.lol" } });
+  // The token's account is this computer's own: linked at once, and the link names it.
+  expect(await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol/settings?x=1", token, localEmail: "owner@example.com" }))
+    .toMatchObject({ status: 200, body: { ok: true, url: "https://app.crossline.lol", email: "owner@example.com" } });
   expect(restarts).toBe(1);
+  expect((await service.handle("GET", "/v1/device/link", ws, undefined))!.body).toMatchObject({ linked: true, email: "owner@example.com" });
   expect(readFileSync(linkFile(dir), "utf8")).not.toContain(token);
   expect(await secrets.read(DEVICE_SECRET_SLOT, DEVICE_SECRET_NAME)).toBe(token);
   expect(await readDeviceLink(dir, secrets)).toMatchObject({ url: "https://app.crossline.lol", token });
   expect(await service.handle("DELETE", "/v1/device/link", ws, undefined)).toMatchObject({ status: 200, body: { linked: false } });
   expect(await readDeviceLink(dir, secrets)).toBeUndefined();
   expect(restarts).toBe(2);
+});
+
+test("a token of another account links only on the person's confirmation, after this computer's ledger was copied", async () => {
+  const secrets = createMemorySecretStore();
+  let restarts = 0;
+  let siteSays: Record<string, unknown> = { ok: true, email: "other@example.com" };
+  const ledger = path.join(dir, "crossline.db");
+  const local = new CrosslineStore(ledger);
+  const backups: string[] = [];
+  const service = createDeviceLinkService({ dataDir: dir, secrets, onChanged: () => { restarts += 1; },
+    fetch: (async () => Response.json(siteSays)) as unknown as typeof fetch,
+    backup: { folder: dir, run: async () => { const file = await backupBeforeLink(local, ledger, new Date("2026-11-29T08:00:00.000Z")); backups.push(file); return file; } } });
+  const token = "t".repeat(32);
+  try {
+    // Another account than this computer's: refused (with both names and where the copy goes), nothing kept, nothing copied.
+    const asked = await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol", token, localEmail: "me@example.com" });
+    expect(asked).toMatchObject({ status: 200, body: { ok: false, code: "DEVICE_LINK_OTHER_ACCOUNT", email: "other@example.com", localEmail: "me@example.com", backupFolder: dir } });
+    expect((asked!.body as { message: string }).message).toContain("other@example.com");
+    expect(existsSync(linkFile(dir))).toBe(false);
+    expect(backups).toEqual([]);
+    expect(restarts).toBe(0);
+    // A site that does not name the account, or a computer without an account of its own, asks the same.
+    siteSays = { ok: true };
+    expect(await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol", token, localEmail: "me@example.com" })).toMatchObject({ body: { code: "DEVICE_LINK_OTHER_ACCOUNT", email: null } });
+    siteSays = { ok: true, email: "other@example.com" };
+    expect(await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol", token })).toMatchObject({ body: { code: "DEVICE_LINK_OTHER_ACCOUNT", localEmail: null } });
+    // Confirmed: the copy is made first, its path answered, then the link kept and the worker restarted.
+    const linked = await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol", token, localEmail: "me@example.com", confirm: true });
+    expect(backups).toEqual([`${ledger}.link-2026-11-29T08-00-00-000Z.bak`]);
+    expect(existsSync(backups[0]!)).toBe(true);
+    expect(linked).toMatchObject({ status: 200, body: { ok: true, email: "other@example.com", backup: backups[0] } });
+    expect(restarts).toBe(1);
+  } finally { local.close(); }
+});
+
+test("a link to another account is not made when the copy of this ledger fails", async () => {
+  const secrets = createMemorySecretStore();
+  const service = createDeviceLinkService({ dataDir: dir, secrets, onChanged: () => {},
+    fetch: (async () => Response.json({ ok: true, email: "other@example.com" })) as unknown as typeof fetch,
+    backup: { folder: dir, run: async () => { throw new Error("disk full"); } } });
+  expect(await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol", token: "t".repeat(32), localEmail: "me@example.com", confirm: true }))
+    .toMatchObject({ body: { ok: false, code: "DEVICE_LINK_BACKUP_FAILED" } });
+  expect(existsSync(linkFile(dir))).toBe(false);
 });

@@ -18,6 +18,7 @@ import { createActivityTracker } from "./activity-recorder";
 import { agentHistoryPass } from "./agent-history";
 import { createDeviceLinkService, readDeviceLink, standardDeviceService } from "./device/link";
 import { workerMode } from "./device/mode";
+import { backupBeforeLink } from "./device/mirror";
 import { runDeviceWorker } from "./device/worker";
 import { createWindowsActivitySource } from "./activity-source";
 import { createNightlyFlywheel } from "./nightly";
@@ -933,7 +934,9 @@ if (!capabilitySecret) {
       ...(remoteBrowsers ? [{ prefix: "/v1/remote-browser", handle: remoteBrowsers.handle }] : []),
       // Linking this computer as a device of the hosted account (docs/device-mode.md); the worker restarts into device mode.
       // Only the machine owner, and never on the hosted beta (`standardDeviceService`).
-      ...standardDeviceService(createDeviceLinkService({ dataDir, secrets, onChanged: restartForMode, localeFor: (workspaceId) => localeOf(analysisStore, workspaceId) }).handle,
+      // A link to another account copies this ledger first (`backupBeforeLink`): the first mirror replaces it with that account's.
+      ...standardDeviceService(createDeviceLinkService({ dataDir, secrets, onChanged: restartForMode, localeFor: (workspaceId) => localeOf(analysisStore, workspaceId),
+        backup: { folder: dataDir, run: () => backupBeforeLink(analysisStore, path.join(dataDir, "crossline.db")) } }).handle,
         { hostedBeta, machineOwner })],
     monthSpend: (workspaceId) => monthSpend(analysisStore, workspaceId),
     // Each account's runs spread over this server's runtime and every compute node connected for that account (runtime-pool.ts).

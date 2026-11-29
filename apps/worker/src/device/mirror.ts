@@ -65,6 +65,17 @@ async function backupOnce(store: CrosslineStore, ledger: string, now: Date): Pro
 }
 
 /**
+ * A copy of the ledger file made when the person confirms linking to another account (link.ts), before the first mirror replaces it.
+ * Its own name, so it is never the day's copy `backupOnce` skips for already existing, and never pruned with those: on the day of the
+ * incident (2026-11-29) the day's copy was the only one of the person's own ledger, and a second link must not replace it.
+ */
+export async function backupBeforeLink(store: CrosslineStore, ledger: string, now = new Date()): Promise<string> {
+  const file = `${ledger}.link-${now.toISOString().replace(/[:.]/g, "-")}.bak`;
+  await store.backupTo(file);
+  return file;
+}
+
+/**
  * Fetches the mirror (with the last ETag, so an unchanged ledger is a 304) and replaces this computer's workspace with it. Records the
  * outcome in `state.mirror`, outside the ledger (the ledger is what gets replaced); a failure is said there and tried again next pass.
  */

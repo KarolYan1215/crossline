@@ -16,9 +16,13 @@
 
 1. 托管站 设置 → 通用 →「这台电脑」：点「生成设备令牌」。令牌只显示一次，托管账本只存它的 sha256（`device.token.sha256`，与健康、收集、记账、录音令牌同一种做法，`issueDeviceToken(ctx, "device")`）。再生成一次，旧令牌立即失效；「撤销」删除它，设备的下一次发送就被拒绝。
 2. 本机打开 `http://127.0.0.1:3210/device`（设备模式下唯一留在本机的页面），填托管站地址和令牌，点「连接」。本机先用令牌请求一次 `GET /api/device/hello`，通过才保存：
-   - 地址存在 `data/device/link.json`（不是机密，网页据此判断设备模式）；
+   - 地址存在 `data/device/link.json`（不是机密，网页据此判断设备模式），连同令牌所属账号的邮箱（`email`，已连接的卡片上显示「网页版账号」）；
    - 令牌用 DPAPI 加密存在 `data/secrets/machine/device-token.bin`（`createDpapiSecretStore`，只有这个 Windows 用户能解开，不进账本、不进备份）。
    选择文件而不是环境变量：本人在页面上就能连上和断开，不用改启动脚本；令牌也不会出现在进程环境里。
+   - **令牌属于哪个账号（2026-11-29）。** 那天本人在托管站登着自己的另一个账号生成了令牌，贴到本机后第一次镜像把本机整个账本换成了那个账号的，只留下当天的 `.mirror-<日期>.bak`，没有人问过。从此 `hello` 的答复带上令牌所属账号的邮箱（`principals.better_auth_user_id` → Better Auth 用户，`authUserEmail`；只给持有效设备令牌的一方，只是那个账号自己的）。本机的 `/api/device/link` 从本机会话取这台电脑自己账号的邮箱（不取页面提交的），交给 worker 比较（`createDeviceLinkService`）：
+     - 两个邮箱相同：直接连接。
+     - 不同，或任一方说不出邮箱（旧版托管站、本机没有会话）：不连接，答 `DEVICE_LINK_OTHER_ACCOUNT`（HTTP 200、`ok: false`，带两个邮箱和备份目录），卡片显示「这个令牌属于 xxx，这台电脑现在是 yyy 的。连接后本机内容会换成 xxx 的账本（本机账本先备份到 …）」和「备份本机账本并连接」按钮。检查在 worker 里，不只在页面上：没有 `confirm: true` 的请求一律这样答。
+     - 本人确认后，worker 先用 SQLite 在线备份把本机账本复制成 `data/crossline.db.link-<时间>.bak`（`backupBeforeLink`，`apps/worker/src/device/mirror.ts`），成功才保存连接并重启，答复和卡片都给出这份备份的路径；备份失败答 `DEVICE_LINK_BACKUP_FAILED`，不连接。它有自己的名字：不会被当天已有的 `.mirror-<日期>.bak` 挡掉，也不随那三份一起轮换删除（事故当天，当天那份是本人原账本唯一的副本，再连一次不能把它换掉）。镜像自己每天第一次替换前的备份照旧。
 3. 保存后 worker 自行退出，常驻的守护循环（`keep-running.ps1`）几秒后以设备模式重新启动它。断开（同一页面「断开」）同样重启回完整模式。
 
 ## 设备模式下本机做什么
@@ -151,7 +155,7 @@
 托管站（全部先过 `isCrossSiteWrite`，CSRF 发现式测试覆盖）：
 
 - `GET/POST/DELETE /api/device/token`：会话登录，查看、生成、撤销设备令牌。
-- `GET /api/device/hello`：设备令牌，确认连接。
+- `GET /api/device/hello`：设备令牌，确认连接，答令牌所属账号的邮箱（`{ ok, email }`，见「连接」）。
 - `GET /api/device/snapshot`：设备令牌，本账号账本的镜像（见上一节）。GET，不在 CSRF 发现式测试的范围里。
 - `GET /api/device/changes`：设备令牌，改动流的长轮询（见上一节）。GET，不在 CSRF 发现式测试的范围里。
 - `POST /api/device/activity`、`/api/device/sources`、`/api/device/recordings`：设备令牌，只接受上面说的形状，未知字段一律忽略；每小时最多 600 次。

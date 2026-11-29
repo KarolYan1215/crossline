@@ -35,5 +35,15 @@
   "设备令牌在网页版「设置 → 通用 → 这台电脑」生成": "Make the device token on the web version under Settings → General → This computer",
   "打开设备页": "Open the device page",
   "连接网页版": "Link to the web version",
-  "只对这台电脑生效；没有这个标记的设置属于账号，网页版和本机一样": "Applies only to this computer; settings without this tag belong to the account and are the same on the web version and here"
+  "只对这台电脑生效；没有这个标记的设置属于账号，网页版和本机一样": "Applies only to this computer; settings without this tag belong to the account and are the same on the web version and here",
+  "这个令牌属于 {{email}}，这台电脑现在是 {{local}} 的。连接后本机内容会换成 {{email}} 的账本（本机账本先备份到 {{folder}}）。": "This token belongs to {{email}}, and this computer is now {{local}}'s. Once linked, what is on this computer is replaced with {{email}}'s ledger (this computer's ledger is first backed up to {{folder}}).",
+  "这个令牌属于 {{email}}。连接后本机内容会换成 {{email}} 的账本（本机账本先备份到 {{folder}}）。": "This token belongs to {{email}}. Once linked, what is on this computer is replaced with {{email}}'s ledger (this computer's ledger is first backed up to {{folder}}).",
+  "网页版没有说这个令牌属于哪个账号。连接后本机内容会换成那个账号的账本（本机账本先备份到 {{folder}}）。": "The website did not say which account this token belongs to. Once linked, what is on this computer is replaced with that account's ledger (this computer's ledger is first backed up to {{folder}}).",
+  "本机账本没有备份成功，所以没有连接。": "This computer's ledger could not be backed up, so it was not linked.",
+  "已连接。本机原来的账本备份在 {{path}}": "Linked. This computer's previous ledger is backed up at {{path}}",
+  "正在备份并连接…": "Backing up and linking…",
+  "备份本机账本并连接": "Back up this computer's ledger and link",
+  "网页版账号": "Website account",
+  "本机账本是这个账号的": "This computer's ledger is this account's",
+  "连接时网页版没有说": "The website did not say when linking"
 }

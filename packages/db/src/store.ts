@@ -3329,6 +3329,13 @@ export class CrosslineStore {
       WHERE ref_no IS NULL ${scope}`).run(...(workspaceId ? [workspaceId] : []));
   }
 
+  /** A principal by its own id: a device token names the workspace owner's, and the hosted site reads that login's email from it. */
+  getPrincipal(principalId: string): StoredPrincipal | undefined {
+    const row = this.#prepare("SELECT * FROM principals WHERE id = ?").get(principalId) as Record<string, string> | undefined;
+    if (!row) return undefined;
+    return { id: row.id!, betterAuthUserId: row.better_auth_user_id!, createdAt: row.created_at! };
+  }
+
   getPrincipalByBetterAuthId(betterAuthUserId: string): StoredPrincipal | undefined {
     const row = this.#prepare("SELECT * FROM principals WHERE better_auth_user_id = ?")
       .get(betterAuthUserId) as Record<string, string> | undefined;
