@@ -58,7 +58,7 @@ import { createTranscriber, createWhisperEngine, modelsDirectory } from "./trans
 import { recordingsOn } from "./recordings";
 import { createBackgroundFactsExtractor } from "./background-facts-runner";
 import { createGraphSync, type SyncOutcome } from "./graph-sync";
-import { addSubscription, hasSubscriptions, removeSubscription, subscriptionSources } from "./calendar-subscriptions";
+import { addSubscription, deviceCalendarSources, hasDeviceCalendar, hasSubscriptions, removeSubscription, subscriptionSources } from "./calendar-subscriptions";
 import { addFolder, configureFolderReading, personNames, previewFolder, removeFolder, setFolderLines, setFolderRules, type FolderDeps } from "./source-folders";
 import { createFolderScreener } from "./folder-classifier";
 import { homedir, tmpdir } from "node:os";
@@ -670,12 +670,15 @@ export const calendarZone = (workspaceId: string): string | undefined => {
 // Calendars read from a subscription link (calendar-subscriptions.ts): no Graph, no sign-in, any workspace.
 const subscriptionDeps = { secrets, fetch: defaultSafeGetDeps() };
 const subscriptionsOf = (workspaceId: string) => subscriptionSources(analysisStore, workspaceId, subscriptionDeps, () => calendarZone(workspaceId));
-// A workspace that reads only subscriptions (no Graph login of its own) has its own syncer over them alone.
+// A workspace that reads only subscriptions (no Graph login of its own) has its own syncer over them alone — and over the Outlook
+// calendars its linked computer read and sent (docs/device-mode.md 「Outlook 日历」): the hosted site has no Microsoft sign-in of its own.
+const readsWithoutGraph = (workspaceId: string) => hasSubscriptions(analysisStore, workspaceId) || hasDeviceCalendar(analysisStore, workspaceId);
 const subscriptionSyncers = new Map<string, ReturnType<typeof createGraphSync>>();
 const subscriptionSync = (workspaceId: string) => {
   let syncer = subscriptionSyncers.get(workspaceId);
   if (!syncer) {
-    syncer = createGraphSync(analysisStore, workspaceId, { sources: () => subscriptionsOf(workspaceId), timeZone: () => calendarZone(workspaceId) });
+    syncer = createGraphSync(analysisStore, workspaceId, { sources: () => [...subscriptionsOf(workspaceId), ...deviceCalendarSources(analysisStore, workspaceId)],
+      timeZone: () => calendarZone(workspaceId) });
     subscriptionSyncers.set(workspaceId, syncer);
   }
   return syncer;
@@ -765,7 +768,7 @@ const calendar = await (async () => {
       sync: async (workspaceId: string) => {
         // Not this machine's Graph login, but calendars of its own by link: those are read, and the owner's blocks leave with the
         // selection withdrawn (a source not in the list loses its blocks).
-        if (!mayUseGraphLogin(analysisStore, workspaceId) && hasSubscriptions(analysisStore, workspaceId)) {
+        if (!mayUseGraphLogin(analysisStore, workspaceId) && readsWithoutGraph(workspaceId)) {
           withdrawForeignCalendar(analysisStore, workspaceId);
           return subscriptionSync(workspaceId)();
         }
@@ -810,7 +813,7 @@ const calendar = await (async () => {
  */
 export const syncCalendarFor = async (workspaceId: string): Promise<SyncOutcome | null> => {
   if (calendar) return calendar.sync(workspaceId);
-  return hasSubscriptions(analysisStore, workspaceId) ? subscriptionSync(workspaceId)() : null;
+  return readsWithoutGraph(workspaceId) ? subscriptionSync(workspaceId)() : null;
 };
 
 /**

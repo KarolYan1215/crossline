@@ -35,6 +35,7 @@
 | 授权文件夹 | 授权时已有的文件只列清单，先把清单（相对路径、大小、日期，不含内容）发 `POST /api/device/folder-screen` 由托管站的模型筛（最多留 200 个），只读入留下的；之后新写的文件照常读入。规则（排除、私密文件、凭据）不变，在本机代码里执行（D3，2026-11-22） | `POST /api/device/sources`：每个文件的文字、文件名、原文件 sha256、所属文件夹；排除后发删除 |
 | 本机录音 | 本机 Whisper 转写 | `POST /api/device/recordings`：转写文字和录音的 sha256、时长 |
 | Codex/Claude Code 使用记录 | 原有的时间汇总 | 随活动一起发（只有汇总） |
+| Outlook 日历（只读，2026-11-29） | 本机自己的微软登录读连接前在本机勾选的日历（见下文「Outlook 日历」） | `POST /api/device/calendar`：每个日历的键、名称和日程（id、标题、开始、结束、地点） |
 | 授权的 git 仓库的提交（2026-11-24） | 本页「提交记录」列出的仓库（`git.repos`），`git log` 不经 shell，只取提交号、作者时间、提交说明首行、改动的文件名（每条最多 30 个）和是否在默认分支；不读 diff；文件名与说明先过 `maskPrivate` | `POST /api/device/commits`：每条提交一个 `git.commit_seen` 事件（键 `git.commit_seen:<仓库名>:<提交号>`） |
 
 暂存账本就是本机原来的 `data/crossline.db`、原来那个工作区：同意开关、文件夹授权和排除规则都留在本机（文件夹路径只在这台电脑上有意义），在 `/device` 页面设置；发出去的只是结果。
@@ -58,9 +59,32 @@
 - 文件夹里被排除的、疑似私密的、含凭据的文件本机根本不读，也就不会发。
 - 某项同意关掉时，托管站删掉这一项已收到的数据（与本机「关掉即删除」一致）。
 
+### Outlook 日历：本机读，托管站排（2026-11-29）
+
+此前设备模式下谁都不读 UW Outlook：本机 worker 在设备模式下不跑日历同步（`calendar_sync` 属于托管站），托管站又没有微软登录，于是电脑一连上网页版，Outlook 的日程就不再进计划。
+
+本人的方向（2026-11-29）：网络读取（订阅日历、IMAP、Google）在托管站跑；密钥只放在跑读取的那一边；电脑只做硬件和文件的事。UW Outlook 选「自由度更高的一边」——电脑睡眠或关机时照常、能在手机上设置——那本该是托管站。核对后托管站现在做不到，所以由本机读：
+
+- **托管站没有微软应用。** `deploy/server/make-env.sh`、`ensure-env.sh`、`set-secrets.sh` 都不写 `CROSSLINE_MS_CLIENT_ID`，`graphConfigured()` 为假，托管站的 Graph 卡片本来就不显示（docs/beta-launch.md）。应用 id 只随安装版打进 `release.json`（`scripts/package-installer.ts`、`apps/launcher/src/supervise.ts`；docs/plans/desktop-local-1122.md C2）。
+- **托管站的微软登录是整台服务器一份。** MSAL 缓存只有一个槽（`_machine/msal-graph-cache`，`graphCachePlugin`），归第一个来问的工作区（`graphLoginOwner`）；多账号的托管站上要按账号分开，还要新做一个网页上的读取登录（读取登录现在只有 `scripts/graph-add-account.ts` 的设备码命令，网页上只有写入登录）。
+- 学校租户还可能要求管理员同意（docs/calendar-write-setup.md 第 6 步）；这台电脑上的登录本人已经同意过，令牌就在这台电脑的 DPAPI 缓存里。
+
+要换到托管站，需要：托管站配 `CROSSLINE_MS_CLIENT_ID`/`CROSSLINE_MS_TENANT_ID`、MSAL 缓存按工作区分、网页上的读取登录、确认 UW 租户接受这个应用在服务器上用令牌。那时本机这一项停掉即可。
+
+怎么做：
+
+- **本机：** 设备 worker 每一轮（与文件夹同一个间隔，默认 15 分钟）用本机的读取登录（`createGraphAuthSession` `access: "read"`，同一份 DPAPI 缓存，`apps/worker/src/device/outlook.ts`）读 `calendar.sources` 里勾选的日历（这几个设置是本机的，镜像不覆盖；`Crossline · …` 自己的日历不读），每个日历从头读一遍窗口（过去 7 天到未来 63 天，`calendarView/delta` 读到最后一页），去掉删除和取消的。只读：`GraphReadSource` 没有写的方法，`outlook.test.ts` 检查这个文件不碰 Graph 写入器。本机这个工作区不是这台电脑微软登录的主人（`mayUseGraphLogin`）时不读。
+- **发什么：** 每个日历的键（`<账号>:<日历>`，与连接前本机读时同一个，所以以前的日程块接得上）、名称，和每个日程的 id、iCalUid、标题、开始、结束、地点；不发正文、参会人、组织者。经发件箱 `POST /api/device/calendar`，`cleanCalendarPayload` 只留这些字段（每次最多 10 个日历、每个 1000 个日程）。内容变了才发，没变每 6 小时发一次（托管站据此显示「最近读取」）；新的一份替换还没发出去的旧的。
+- **读失败不发。** 任何一个日历这一轮读不到（登录过期、断网、限流），这一轮整个不发：少一个日历在托管站看来就是那个日历空了。托管站保留上一次收到的。
+- **托管站：** 收到的一份存在 `device.calendar`（`device.` 开头，镜像不发回本机），替换上一份；托管 worker 的日历同步把其中每个日历当作一个来源（`deviceCalendarSources`，和订阅日历一样每次整份、对自己的块有权威），所以电脑关机时，最近一次读到的日程留在计划里。本机不再发的日历（在本机取消勾选、全部取消时发空列表），它的块立即从计划里移除。
+- **设置页：** 托管站 设置 → 日历与连接 多一张「Outlook 日历」卡片：由这台电脑读取、哪几个日历、多少日程、最近读取时间。
+- 新增：设置键 `device.calendar`（读者：托管 worker 的日历同步 `deviceCalendarSources`、设置页 `deviceCalendarStatus`；归属：细节，只在设置页显示）；设备路由 `POST /api/device/calendar`；设备 worker 的一步 `outlook_read`。无新事件类型、ask 种类、环境变量（`CROSSLINE_MS_CLIENT_ID` 原有）。
+
+**限制：** 连着网页版时改不了读哪些日历（本机页面的日历来源转给托管站，托管站没有微软登录）；要改，先在 `/device` 断开，完整模式下在设置页改，再连上。本机睡眠或关机时日程不更新，只保留最近一次的。
+
 ## 不做的事
 
-设备模式下本机 worker 不启动 Codex，不跑：收集分析、倒推、步骤规划、教程、验收关卡、访谈、邮箱、日历同步与写入、助手、自动化、夜间飞轮、通知推送。网页的后台循环（自动发布日历、待决快照、主动提醒）在设备模式下也停。
+设备模式下本机 worker 不启动 Codex，不跑：收集分析、倒推、步骤规划、教程、验收关卡、访谈、邮箱、日历同步与写入（Outlook 的只读读取除外，见上一节）、助手、自动化、夜间飞轮、通知推送。网页的后台循环（自动发布日历、待决快照、主动提醒）在设备模式下也停。
 
 ## 已知的损失
 
@@ -176,6 +200,7 @@
 - `GET /api/device/changes`：设备令牌，改动流的长轮询（见上一节）。GET，不在 CSRF 发现式测试的范围里。
 - `GET /api/device/file`：设备令牌，本机页面要的一个文件（「文件」一节）。GET，不在 CSRF 发现式测试的范围里。
 - `POST /api/device/activity`、`/api/device/sources`、`/api/device/recordings`：设备令牌，只接受上面说的形状，未知字段一律忽略；每小时最多 3600 次（按分钟计数）。
+- `POST /api/device/calendar`：设备令牌，本机读到的 Outlook 日历（「Outlook 日历」一节），替换上一份。
 - `POST /api/device/folder-screen`：设备令牌，只收文件清单（路径、大小、日期），转给托管 worker 的文件夹筛选，答要留的路径；没有模型答复时答 `FOLDER_SCREEN_UNAVAILABLE`，设备改留最近改过的文件。
 
 本机：
@@ -200,4 +225,5 @@
 3. 等几秒，页面显示「已连接，设备模式」。worker 已自行重启；不需要手动重启网页。若没有守护循环（手动 `pnpm worker` 启动的），重新运行 `scripts/start-crossline.ps1`。
 4. 在 `/device` 页面确认屏幕活动、作息、键鼠节律、录音转写、文件夹的开关与以前一致（它们本来就存在本机，连接不会改）。
 5. 托管站「这台电脑」卡片会显示最后一次收到设备数据的时间。
+6. Outlook 日历不用重新登录：本机原来的微软登录和勾选的日历照用，十几分钟内托管站 设置 → 日历与连接 出现「Outlook 日历 · 由这台电脑读取」。
 - 2026-10-22 设备模式上线（cb29ab7c04）。

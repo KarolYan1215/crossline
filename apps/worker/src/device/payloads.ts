@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   ACTIVITY_HOURLY, ACTIVITY_LAST_ACTIVE, ACTIVITY_LONG_GAPS, AGENT_HISTORY_CONSENT, AGENT_HISTORY_SUMMARY, DEVICE_LIMITS, INPUT_RHYTHM_BUCKETS, INPUT_RHYTHM_CONSENT, SLEEP_TRACKING_CONSENT, SOURCE_FOLDERS_SETTING, DEVICE_TITLE_DAYS, maskPrivate, readSourceFolders,
-  type ActivityHour, type AgentHistorySummary, type DeviceActivityPayload, type DeviceCommit, type DeviceDocument, type DeviceFolder, type DeviceSilent, type DeviceTranscript,
+  type ActivityHour, type AgentHistorySummary, type DeviceActivityPayload, type DeviceCalendarPayload, type DeviceCommit, type DeviceDocument, type DeviceFolder, type DeviceSilent, type DeviceTranscript,
   type InputRhythmBucket
 } from "@crossline/core";
 import type { CrosslineStore } from "@crossline/db";
@@ -28,6 +28,9 @@ export type DeviceState = {
   recordings: string[];
   activityHash?: string;
   foldersHash?: string;
+  /** The Outlook calendars last queued (`outlook.ts`): their hash, and when, so an unchanged read is sent again only every few hours. */
+  calendarHash?: string;
+  calendarSentAt?: string;
   /** Whether the first activity send (with the last weeks' history) was queued. */
   backfilled?: boolean;
   /** Whether the last `DEVICE_TITLE_DAYS` of segments were sent with their titles once (2026-11-24); after that, the last day. */
@@ -112,6 +115,21 @@ export function activityItem(store: CrosslineStore, workspaceId: string, state: 
   state.backfilled = true;
   if (payload.consents.detail) state.titlesBackfilled = true;
   return { id: `activity:${hash}`, route: "/api/device/activity", body: payload, supersedes: "activity" };
+}
+
+/** How often an unchanged calendar read is sent anyway, so the site's 「last read」 says the computer is still reading. */
+const CALENDAR_RESEND_MS = 6 * 3_600_000;
+
+/**
+ * The Outlook calendars read here (`outlook.ts`), queued when they changed or the last send is a few hours old; a newer read supersedes
+ * one not sent yet. Marks what it queued in `state`.
+ */
+export function calendarItem(payload: DeviceCalendarPayload, state: DeviceState, now = new Date()): QueuedItem | undefined {
+  const hash = hashOf(payload.sources);
+  if (hash === state.calendarHash && state.calendarSentAt && now.getTime() - Date.parse(state.calendarSentAt) < CALENDAR_RESEND_MS) return undefined;
+  state.calendarHash = hash;
+  state.calendarSentAt = now.toISOString();
+  return { id: `calendar:${hash}:${now.getTime()}`, route: "/api/device/calendar", body: payload, supersedes: "calendar" };
 }
 
 /** Local documents that are a recording's transcript (they go as recordings, not as folder files). */

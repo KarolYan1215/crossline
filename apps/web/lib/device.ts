@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   ACTIVITY_HOURLY, ACTIVITY_HOURLY_DAYS, ACTIVITY_LAST_ACTIVE, ACTIVITY_LONG_GAPS, AGENT_HISTORY_CONSENT, AGENT_HISTORY_SUMMARY, DEVICE_DOCUMENTS_SETTING,
   DEVICE_FOLDERS_SETTING, DEVICE_IDEMPOTENCY_HEADER, DEVICE_LIMITS, DEVICE_LAST_SEEN_SETTING, DEVICE_SEEN_KEEP, DEVICE_SEEN_SETTING, INPUT_RHYTHM_BUCKETS, INPUT_RHYTHM_CONSENT,
-  NODE_COMPUTE_SETTING, NODE_STATUS_SETTING, SLEEP_TRACKING_CONSENT, gitCommitEvent, type DeviceCommitsPayload,
+  NODE_COMPUTE_SETTING, NODE_STATUS_SETTING, SLEEP_TRACKING_CONSENT, DEVICE_CALENDAR_SETTING, gitCommitEvent, readDeviceCalendar, type DeviceCalendarPayload, type DeviceCommitsPayload,
   type AccessContext, type ActivityHour, type DeviceActivityPayload, type DeviceFolder, type DeviceRecordingsPayload, type DeviceSourcesPayload, type InputRhythmBucket
 } from "@crossline/core";
 import { ACTIVITY_DETAIL_CONSENT, dataDirectory, getStore, LOCAL_ACTIVITY_CONSENT } from "./crossline";
@@ -281,4 +281,34 @@ export function applyDeviceCommits(ctx: AccessContext, payload: DeviceCommitsPay
     else counted.existing += 1;
   }
   return counted;
+}
+
+/**
+ * The Outlook calendars the computer read with its own Microsoft sign-in (docs/device-mode.md 「Outlook 日历」): the last send replaces the
+ * one before, and the hosted worker's calendar sync reads it on its next pass. A calendar the computer no longer sends (unticked there,
+ * or its account signed out and the list sent empty) takes its blocks out of the plan now: with no other calendar left there would be no
+ * sync to do it. A send that failed on the computer never arrives, so what was sent last stays while the computer is off.
+ */
+export function applyDeviceCalendar(ctx: AccessContext, payload: DeviceCalendarPayload): { calendars: number; events: number; withdrawn: number } {
+  const store = getStore();
+  const before = readDeviceCalendar(store.getSetting(ctx.workspaceId, DEVICE_CALENDAR_SETTING))?.sources ?? [];
+  const kept = new Set(payload.sources.map((source) => source.key));
+  const gone = new Set(before.map((source) => source.key).filter((key) => !kept.has(key)));
+  if (payload.sources.length) set(ctx.workspaceId, DEVICE_CALENDAR_SETTING, payload); else drop(ctx.workspaceId, DEVICE_CALENDAR_SETTING);
+  const plan = store.listPlanVersions(ctx.workspaceId)[0];
+  const blocks = (plan?.payload as { blocks?: Array<{ sourceKey?: unknown }> } | undefined)?.blocks;
+  let withdrawn = 0;
+  if (plan && gone.size && Array.isArray(blocks)) {
+    const left = blocks.filter((block) => !(typeof block.sourceKey === "string" && gone.has(block.sourceKey)));
+    withdrawn = blocks.length - left.length;
+    if (withdrawn) store.savePlanVersion({ ...plan, payload: { ...(plan.payload as object), blocks: left } });
+  }
+  return { calendars: payload.sources.length, events: payload.sources.reduce((total, source) => total + source.events.length, 0), withdrawn };
+}
+
+/** What the Settings calendar card says of it: when the computer last read, and how many calendars and events it sent. */
+export function deviceCalendarStatus(workspaceId: string): { readAt: string; calendars: string[]; events: number } | undefined {
+  const sent = readDeviceCalendar(getStore().getSetting(workspaceId, DEVICE_CALENDAR_SETTING));
+  return sent?.sources.length ? { readAt: sent.readAt, calendars: sent.sources.map((source) => source.label),
+    events: sent.sources.reduce((total, source) => total + source.events.length, 0) } : undefined;
 }
