@@ -256,6 +256,25 @@ function ProvideBox({ workOrderId, step, onStatus }: { workOrderId: string; step
     </span></div>;
 }
 
+/** The words the replan is asked with when the due day or estimate moved after the steps were planned (`StepsOutdated`). */
+export const OUTDATED_REPLAN_FEEDBACK = "截止日或估时在步骤规划之后改过，按新的截止日和估时重新安排步骤。"; // i18n-ignore: words to the step planner model
+/** 更新步骤: the steps editor's own replan (`POST /api/work-orders/:id/steps`, `action: "replan"`); exported for its test. */
+export const requestStepUpdate = (id: string) => post(stepsApi(id), { action: "replan", feedback: OUTDATED_REPLAN_FEEDBACK });
+
+/**
+ * The due day or the estimate moved after the steps were planned (2026-11-29): replanning runs a model, so it is offered here, with
+ * what it costs, rather than started on its own. The same replan as 「调整步骤」's one line (`action: "replan"`).
+ */
+export function StepsOutdated({ id }: { id: string }) {
+  const t = useT();
+  const [status, setStatus] = useState("");
+  return <p className="tk-steps-outdated" role="status">
+    <span>{status || t("截止日或估时在步骤规划之后改过，步骤可能已过时。更新会用模型额度，约一两分钟。")}</span>
+    {!status && <button type="button" className="text-button" onClick={() => void requestStepUpdate(id)
+      .then((ok) => setStatus(t(ok ? "已提交，正在重新规划" : "未提交，请重试")))}>{t("更新步骤")}</button>}
+  </p>;
+}
+
 /** The step list as a form: drag or arrow to reorder, rename in place, add, remove, save; or ask for a replan in one line. */
 function StepsEditor({ detail, onDone }: { detail: TaskDetail; onDone: () => void }) {
   const plan = detail.stepPlan!;
@@ -496,7 +515,7 @@ export function TaskPanels({ detail, slot, today, anchors = false }: {
       {section("steps", "步骤", detail.stepPlan && !editing && <span className="tk-section-tools">
         <small>{detail.stepPlan.archetypeLabel} · {detail.stepPlan.quantity.amount > 0 ? `${detail.stepPlan.quantity.amount} ${detail.stepPlan.quantity.unit}` : detail.stepPlan.quantity.basis}</small>
         <button type="button" className="text-button" onClick={() => setEditing(true)}><SlidersHorizontal {...SMALL} />{t("调整步骤")}</button></span>,
-        <StepsPanel detail={detail} editing={editing} onEditing={setEditing} />)}
+        <>{detail.stepPlan?.outdated && !editing && <StepsOutdated id={detail.id} />}<StepsPanel detail={detail} editing={editing} onEditing={setEditing} /></>)}
       <div className="tk-side">
         {section("materials", "材料与教程", <a className="tk-section-link" href={`/materials/${encodeURIComponent(detail.id)}`}><BookOpen {...SMALL} />{t("阅读页")}</a>,
           <><PreparingActions detail={detail} /><TaskMaterials detail={detail} live={live} anchors={anchors} /></>)}

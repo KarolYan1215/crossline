@@ -36,17 +36,20 @@ const parse = (value: unknown): Change | undefined => {
   return undefined;
 };
 
-/** `{change, apply}`: without `apply`, what the change would do across the lines; with it, the change made. */
+/** `{change, apply, report}`: without `apply`, what the change would do across the lines; with it, the change made (and with `report`, what it did). */
 export async function POST(request: Request) {
   if (isCrossSiteWrite(request)) return Response.json({ ok: false, code: "REQUEST_FORBIDDEN" }, { status: 403 });
   const access = await resolveAccessContext(request);
   if ("response" in access) return access.response;
-  const body = (await request.json().catch(() => ({}))) as { change?: unknown; apply?: unknown; charts?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { change?: unknown; apply?: unknown; report?: unknown; charts?: unknown };
   const change = parse(body.change);
   if (!change) return Response.json({ ok: false, code: "CHANGE_INVALID" }, { status: 400 });
   if (body.apply === true) {
+    // `report`: saved at once, and what it did returned with it (the week painted on the plan page, 2026-11-29) — the comparison is
+    // made against the plan as it stood just before, the same one a preview makes.
+    const impact = body.report === true ? await previewChange(access.ctx, change).catch(() => undefined) : undefined;
     const result = await withUndo(access.ctx, tOf(access.ctx)(CHANGE_LABEL[change.kind] ?? "修改计划"), () => applyChange(access.ctx, change));
-    return Response.json(result, { status: result.ok ? 200 : 400 });
+    return Response.json(result.ok && impact ? { ...result, impact } : result, { status: result.ok ? 200 : 400 });
   }
   try {
     // `charts`: the plan page's horizon in days, so its charts can show the change before it is applied (whole weeks, at most six months).

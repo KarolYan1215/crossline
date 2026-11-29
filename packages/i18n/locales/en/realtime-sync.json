@@ -56,5 +56,18 @@
   "。网页版用这个账号自己的微软登录只读；电脑关机时照常更新，手机上也能改读哪些日历。": ". The website reads with this account's own Microsoft sign-in and never writes; it keeps updating while your computer is off, and you can change which calendars are read from your phone too.",
   "登录读取账号": "Sign in an account to read",
   "再登录一个读取账号": "Sign in another account to read",
-  "用要读取日历的微软账号登录，只授权读取本人信息、日历和待办；网页版自己读，电脑关机时照常更新。": "Sign in with the Microsoft account whose calendars should be read. It grants reading your profile, calendars and to-dos only; the website reads them itself and keeps updating while your computer is off."
+  "用要读取日历的微软账号登录，只授权读取本人信息、日历和待办；网页版自己读，电脑关机时照常更新。": "Sign in with the Microsoft account whose calendars should be read. It grants reading your profile, calendars and to-dos only; the website reads them itself and keeps updating while your computer is off.",
+  "按住拖动刷涂；松手后自动保存并重排，可撤销": "Drag to paint; it saves and re-plans when you let go, and can be undone",
+  "整周为空，不会保存": "The week is empty, so it is not saved",
+  "稍后自动保存": "Saves in a moment",
+  "已保存，排程已按新时段重排": "Saved; the schedule was re-planned around the new hours",
+  "说明写成后计划又有改动，可能已过时。更新会用模型额度，约一分钟。": "The plan changed after this was written, so it may be out of date. Updating uses model quota and takes about a minute.",
+  "已保存 · 排程已重排": "Saved · schedule re-planned",
+  "这次改动的影响": "What this change did",
+  "尚未保存，点「应用」才生效": "Not saved yet; nothing changes until you press “Apply”",
+  "截止日或估时在步骤规划之后改过，步骤可能已过时。更新会用模型额度，约一两分钟。": "The due date or estimate changed after the steps were planned, so they may be out of date. Updating uses model quota and takes a minute or two.",
+  "更新步骤": "Update steps",
+  "报告写成后又记下了 {{count}} 条事实，内容可能已过时。更新会用模型额度，通常需要几分钟。_one": "{{count}} fact was recorded after this report was written, so it may be out of date. Updating uses model quota and usually takes a few minutes.",
+  "报告写成后又记下了 {{count}} 条事实，内容可能已过时。更新会用模型额度，通常需要几分钟。_other": "{{count}} facts were recorded after this report was written, so it may be out of date. Updating uses model quota and usually takes a few minutes.",
+  "更新画像": "Update portrait"
 }

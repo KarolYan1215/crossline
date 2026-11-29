@@ -35,6 +35,11 @@ export type PortraitState = {
   appearance: { text: string; skipped: boolean };
   /** The narrative written before the report (2026-11-22), by section, with the person's ratings; null before one exists. */
   narrative: NarrativeView | null;
+  /**
+   * Facts recorded or changed since the report was written (2026-11-29): the report is not rewritten on its own (it runs a model), so the
+   * page says it may be out of date and offers 更新 beside it. 0 before a report exists.
+   */
+  factsSince: number;
 };
 export type PortraitConfirmation = { written: boolean; confirmed: boolean; at: string | null };
 
@@ -87,7 +92,8 @@ export function loadPortrait(ctx: AccessContext): PortraitState {
     },
     confirmation: portraitConfirmation(ctx),
     appearance: appearanceOf(ctx),
-    narrative: loadNarrative(ctx)
+    narrative: loadNarrative(ctx),
+    factsSince: saved.at ? store.listProfileFacts(ctx.workspaceId).filter((fact) => fact.updatedAt > saved.at!).length : 0
   };
 }
 

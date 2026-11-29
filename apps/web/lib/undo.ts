@@ -3,6 +3,7 @@ import { type EventFilter, currentInstructionsOf, decideWatch, instructionVersio
 import { WATCH_TUNING_SETTING, AUTOMATIONS_SETTING, GROWN_LIBRARY_SETTING, MODEL_EFFORT_SETTING, PORTRAIT_FIGURE_SETTING, SELF_SLEEP_SETTING, VOICE_SETTING, taskTitleOf, type AccessContext, type StoredDomainRecord, type WorkOrderState } from "@crossline/core";
 import { archiveWorkOrder, getStore, restoreCapture, restoreWorkOrder, saveMilestoneEdit } from "./crossline";
 import { tOf } from "./locale";
+import { planInputsChanged } from "./plan-inputs";
 import { restoreWealthRows, wealthRows, type WealthRowEntry } from "./wealth";
 
 /**
@@ -131,6 +132,7 @@ export function undoOp(ctx: AccessContext, opId: string): { ok: true; label: str
     type: "op.undone", entityId: op.id, payload: { label: op.label } });
   const applied = getStore().listEvents(ctx.workspaceId, { type: "op.applied", entityId: op.id }).at(-1);
   learnFromUndo(ctx, op.id, applied?.payload as { label?: string; bySystem?: boolean } | undefined);
+  planInputsChanged(ctx.workspaceId);
   return { ok: true, label: op.label };
 }
 
@@ -458,6 +460,7 @@ export async function withUndo<T extends { ok: boolean }>(ctx: AccessContext, la
   const before = snapshot(ctx);
   const result = await run();
   if (!result.ok) return result;
+  planInputsChanged(ctx.workspaceId);
   const items = [...inverseOf(before, snapshot(ctx)), ...(extra?.() ?? [])];
   if (!items.length) return result;
   const op = recordOp(ctx, label, items.length === 1 ? items[0]! : { kind: "batch", items });

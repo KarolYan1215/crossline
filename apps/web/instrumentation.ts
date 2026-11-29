@@ -28,9 +28,12 @@ export async function register(): Promise<void> {
     // The Crossline calendar follows the approved plan on its own (the person chose this). Off in tests and
     // e2e, and with CROSSLINE_AUTO_PUBLISH=off; a failing pass is logged by nobody and retried next interval.
     if (process.env.CROSSLINE_AUTO_PUBLISH !== "off" && !process.env.VITEST && !process.env.CROSSLINE_E2E_DATA_DIR) {
-      const { autoPublishPass, AUTO_PUBLISH_INTERVAL_MS } = await import("./lib/auto-publish");
+      const { autoPublishPass, AUTO_PUBLISH_INTERVAL_MS, publishSoon } = await import("./lib/auto-publish");
       const timer = setInterval(unlessDevice(autoPublishPass), AUTO_PUBLISH_INTERVAL_MS);
       timer.unref?.();
+      // A change to what the plan is made from (availability, an answer, an undo…) is written to the calendars within seconds.
+      const { onPlanInputsChanged } = await import("./lib/plan-inputs");
+      onPlanInputsChanged((workspaceId) => { if (!devicePrimaryUrl()) publishSoon(workspaceId); });
     }
     // What is waiting for the person, written where the worker's notifications read it (one definition of "needs you").
     if (!process.env.VITEST && !process.env.CROSSLINE_E2E_DATA_DIR) {

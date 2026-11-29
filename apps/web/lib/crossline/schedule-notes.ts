@@ -74,15 +74,19 @@ export function readFinerSplits(ctx: AccessContext, now = appNow()): FinerSplitN
 }
 
 /** The most recent `plan.explained` event for today, if the explainer has ever run for it. Read from
- * the ledger like `lastNight` — there is no separate "current explanation" row, just the event trail. */
+ * the ledger like `lastNight` — there is no separate "current explanation" row, just the event trail. `stale`: the person changed
+ * something (an `op.applied`) or the calendar moved (`reality_changed`) since it was written, so the page offers 更新 (it runs a model). */
 export function loadPlanExplanation(ctx: AccessContext, today: string): {
-  summary: string; nextActionReason: string; alternatives: Array<{ id: string; reason: string }>;
+  summary: string; nextActionReason: string; alternatives: Array<{ id: string; reason: string }>; stale: boolean;
 } | null {
-  const event = [...getStore().listEvents(ctx.workspaceId, { type: "plan.changed", change: "explained", entityId: today })].at(-1);
+  const store = getStore();
+  const event = [...store.listEvents(ctx.workspaceId, { type: "plan.changed", change: "explained", entityId: today })].at(-1);
   if (!event) return null;
   const payload = event.payload as { summary?: string; nextActionReason?: string; alternatives?: Array<{ id: string; reason: string }> };
   if (!payload.summary || !payload.nextActionReason) return null;
-  return { summary: payload.summary, nextActionReason: payload.nextActionReason, alternatives: payload.alternatives ?? [] };
+  const later = (filter: Parameters<typeof store.listEvents>[1]) => store.listEvents(ctx.workspaceId, filter).some((item) => item.createdAt > event.createdAt);
+  const stale = later({ type: "op.applied" }) || later({ type: "plan.changed", change: "reality_changed" });
+  return { summary: payload.summary, nextActionReason: payload.nextActionReason, alternatives: payload.alternatives ?? [], stale };
 }
 
 export type CalendarConnectorState = {

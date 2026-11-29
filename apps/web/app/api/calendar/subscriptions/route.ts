@@ -6,6 +6,7 @@ import { getStore } from "../../../../lib/crossline";
 import { resolveAccessContext } from "../../../../lib/access-guard";
 import { CodexSupervisorRequestError, requestCodexSupervisor } from "../../../../lib/codex-runtime";
 import { isCrossSiteWrite } from "../../../../lib/same-origin";
+import { planInputsChanged } from "../../../../lib/plan-inputs";
 
 /**
  * Calendars read from a subscription link (docs/onboarding-v3.md 「日历接入」). The list is read here from the ledger, where only the
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
     // Read into the plan at once, so the week and the interview see it now rather than at the next tick.
     if (added.state === "added") await requestCodexSupervisor(access.ctx, "/v1/calendar/sync", {
       method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(60_000) }).catch(() => undefined);
+    if (added.state === "added") planInputsChanged(access.ctx.workspaceId);
     return NextResponse.json(added);
   } catch (error) { return unavailable(error, tOf(access.ctx)); }
 }
@@ -48,6 +50,9 @@ export async function DELETE(request: Request) {
   const id = new URL(request.url).searchParams.get("id") ?? "";
   if (!/^[A-Za-z0-9-]{1,40}$/.test(id)) return NextResponse.json({ state: "blocked", code: "ICAL_ID_INVALID" }, { status: 400 });
   try {
-    return NextResponse.json(await requestCodexSupervisor(access.ctx, `/v1/calendar/subscriptions/${id}`, { method: "DELETE", signal: AbortSignal.timeout(30_000) }));
+    const removed = await requestCodexSupervisor(access.ctx, `/v1/calendar/subscriptions/${id}`, { method: "DELETE", signal: AbortSignal.timeout(30_000) });
+    // Its events leave the plan at once (calendar-subscriptions.ts); the calendars written from the plan follow.
+    planInputsChanged(access.ctx.workspaceId);
+    return NextResponse.json(removed);
   } catch (error) { return unavailable(error, tOf(access.ctx)); }
 }

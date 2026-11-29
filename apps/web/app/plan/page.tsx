@@ -91,7 +91,7 @@ export default async function PlanPage(props: { searchParams?: Promise<{ horizon
               {explanation.alternatives.length > 0 && <ul>{explanation.alternatives.map((item) =>
                 <li key={item.id}><b>{titles.get(item.id) ?? t("已移除的任务")}</b> <span className="gen">{item.reason}</span></li>)}</ul>}
             </>}
-            <PlanExplainButton hasExplanation={Boolean(explanation)} />
+            <PlanExplainButton hasExplanation={Boolean(explanation)} stale={explanation?.stale ?? false} />
           </div>}>
             <RankingTable ranking={board.ranking} today={board.today} locale={locale} />
           </AdvancedCard>

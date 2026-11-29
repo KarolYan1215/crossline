@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { pollWhileVisible } from "./ui/visible-poll";
+import { LEDGER_CHANGED } from "./plan-refresh";
 import type { NoticesBody, NoticeView } from "./notice-kinds";
 import { useLocale, useT } from "./locale-context";
 import { intlLocale, tFor, type Locale } from "../lib/i18n";
@@ -76,18 +77,25 @@ export function NoticeBell() {
   const [toast, setToast] = useState<NoticeView | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => pollWhileVisible(async () => {
-    const response = await fetch("/api/notices", { cache: "no-store" }).catch(() => undefined);
-    const next = await response?.json().catch(() => undefined) as (NoticesBody & { ok?: boolean }) | undefined;
-    if (!next?.ok) return;
-    setBody(next);
-    const fresh = toastCandidate(next, readKey());
-    if (!fresh) return;
-    writeKey(fresh.id);
-    setToast(fresh);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setToast(null), TOAST_MS);
-  }, 60_000), []);
+  useEffect(() => {
+    const read = async () => {
+      const response = await fetch("/api/notices", { cache: "no-store" }).catch(() => undefined);
+      const next = await response?.json().catch(() => undefined) as (NoticesBody & { ok?: boolean }) | undefined;
+      if (!next?.ok) return;
+      setBody(next);
+      const fresh = toastCandidate(next, readKey());
+      if (!fresh) return;
+      writeKey(fresh.id);
+      setToast(fresh);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setToast(null), TOAST_MS);
+    };
+    const stop = pollWhileVisible(read, 60_000);
+    // The account's data moved (`PlanRefresh`): what the system just did is in the list now, not at the next minute.
+    const onChanged = () => void read();
+    window.addEventListener(LEDGER_CHANGED, onChanged);
+    return () => { stop(); window.removeEventListener(LEDGER_CHANGED, onChanged); };
+  }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
     if (!open) return;

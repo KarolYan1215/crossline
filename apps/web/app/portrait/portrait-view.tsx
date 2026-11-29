@@ -16,6 +16,9 @@ import { useLocale, useT } from "../locale-context";
 import { VoiceField } from "../ui/voice/voice-input";
 
 type Line = { id: string; label: string; rank: number | null; hard: boolean };
+/** 重新生成 and 更新画像: the portrait writer's run (`POST /api/portrait`); exported for its test. */
+export const rewritePortrait = () => fetch("/api/portrait", { method: "POST" }).catch(() => null);
+
 type State = {
   report: PortraitReport | null; version: number; at: string | null; writing: boolean; blocker: string | null; lines: Line[];
   images: Record<string, string>; sayDo: SayDoReading; rhythm: EnergyRhythm;
@@ -23,6 +26,8 @@ type State = {
   confirmation: { written: boolean; confirmed: boolean; at: string | null };
   appearance: { text: string; skipped: boolean };
   narrative?: NarrativeView | null;
+  /** Facts recorded since the report was written (`loadPortrait`): the report may be out of date. */
+  factsSince?: number;
 };
 const ICON = { size: 17, strokeWidth: 1.75, "aria-hidden": true } as const;
 
@@ -246,6 +251,8 @@ export function PortraitView({ initial, publicUrl, name }: { initial: State; pub
   const t = useT();
   const locale = useLocale();
   const [state, setState] = useState(initial);
+  // The page's data drawn again (`PlanRefresh`, after a change anywhere): the new reading replaces the old one.
+  useEffect(() => { setState(initial); }, [initial]);
   const [qr, setQr] = useState("");
   const [status, setStatus] = useState("");
   const sharedHalf = useRef<HTMLDivElement>(null);
@@ -272,7 +279,7 @@ export function PortraitView({ initial, publicUrl, name }: { initial: State; pub
   }), []);
   const write = async () => {
     setStatus("");
-    const response = await fetch("/api/portrait", { method: "POST" }).catch(() => null);
+    const response = await rewritePortrait();
     if (response?.ok) setState((current) => ({ ...current, writing: true, blocker: null })); else setStatus(t("未能开始生成，请稍后重试"));
   };
   const share = async () => {
@@ -336,6 +343,9 @@ export function PortraitView({ initial, publicUrl, name }: { initial: State; pub
   </footer>;
   return <div className="pt-wrap">
     {head(true)}
+    {!state.writing && (state.factsSince ?? 0) > 0 && <p className="pt-stale" role="status" data-no-export="">
+      {t("报告写成后又记下了 {{count}} 条事实，内容可能已过时。更新会用模型额度，通常需要几分钟。", { count: state.factsSince ?? 0 })}
+      <button type="button" className="secondary-button" onClick={() => void write()}><RefreshCw {...ICON} /><span>{t("更新画像")}</span></button></p>}
     <p className="muted pt-agent-hint" data-no-export="">{t("「导出给 Agent」得到一份 Markdown，可贴进 ChatGPT、Claude 或 Codex，作为 AGENTS.md 或自定义指令，让它们按本人的方式协作。")}</p>
     <div className="pt-layout">
       <aside className="pt-side" data-no-export="">

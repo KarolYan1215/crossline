@@ -451,6 +451,7 @@ p.tk-collect{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding
 .tk-section-head .task-section-title{font-size:18px}
 .tk-section-tools{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
 .tk-section-tools small{font-size:12px;color:var(--graphite)}
+.tk-steps-outdated{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 8px;font-size:12px;color:var(--graphite)}
 .tk-section-tools .text-button,.tk-section-link{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:3px 10px;border:1px solid var(--ds-line);
   border-radius:var(--ds-radius-control);background:var(--ds-card);font-size:13px;color:var(--ink);text-decoration:none}
 .tk-detail .task-section{padding-top:16px;gap:0}
