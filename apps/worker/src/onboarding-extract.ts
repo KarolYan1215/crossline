@@ -27,6 +27,7 @@ function hoursOnRecord(store: CrosslineStore, workspaceId: string): NonNullable<
 import { persistExtraction, personTimeZone, readProfileModel, readSectionRecords } from "./onboarding-persist";
 import { readResearch, researchFindings } from "./onboarding-research";
 import { sourceIds } from "./source-ids";
+import { withSkillBody } from "./skill-body";
 import { DOMAIN_PACKS, domainGuides } from "@crossline/identity-packs";
 
 /**
@@ -112,7 +113,7 @@ export function readLaneState(store: CrosslineStore, workspaceId: string, sessio
 }
 /** The fact index shown to a run: enough to update rather than repeat, short enough not to crowd out the new sentences. */
 const FACTS_SHOWN = 200;
-const SEARCH_RESULTS = 12;
+const FACTS_STEP = 100;const SEARCH_RESULTS = 12;
 const READ_MAX = 40;
 
 // The scenario in brief, and nothing more: every rule and example is in the Skill (a copy of them here drifted, and said 「in Chinese」
@@ -376,7 +377,7 @@ export function createOnboardingExtractor(store: CrosslineStore, workspaceId: st
     // Read from the answer as the model gave it, before any check prunes it: a list at its cap may have stopped short (W-228).
     let full: Array<{ path: string; max: number }> = [];
     const result = await runCodexSkill<OnboardingExtraction>(client, context, {
-      skillName: ONBOARDING_EXTRACT_SKILL, cwd, developerInstructions: withProfileFramework(INSTRUCTIONS),
+      skillName: ONBOARDING_EXTRACT_SKILL, cwd, developerInstructions: withProfileFramework(INSTRUCTIONS), ...withSkillBody("crossline-onboarding-extract"),
       // The points ledger is written only under the points rules: an interview from before keeps its paragraphs.
       outputSchema: onboardingExtractSchema(ids, (lane === "all" ? EXTRACT_KEYS : EXTRACT_LANE_KEYS[lane]).filter((key) => rules || key !== "pointChanges")),
       prepareInput: () => context, tools,
@@ -523,9 +524,16 @@ export async function injectBack(store: CrosslineStore, workspaceId: string, cli
   }
 }
 
-/** The ledger's facts as short lines, newest last, at most `FACTS_SHOWN`. */
-function factIndex(store: CrosslineStore, workspaceId: string): string[] {
-  return store.listProfileFacts(workspaceId).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).slice(-FACTS_SHOWN)
+/**
+ * The ledger's facts as short lines in the order each was first recorded, the latest `FACTS_SHOWN` to `FACTS_SHOWN + FACTS_STEP - 1` of
+ * them. Until 2026-11-28 it was the latest 200 by last change: past 200 facts every new or changed one moved the window's first line, and
+ * the prompt of two runs a minute apart parted 2,000 characters in (the owner's interview had 503). Now a fact keeps its place, a new one
+ * goes at the end, and the window's start moves once every `FACTS_STEP` facts.
+ */
+export function factIndex(store: CrosslineStore, workspaceId: string): string[] {
+  const facts = store.listProfileFacts(workspaceId, { order: "recorded" });
+  const start = facts.length > FACTS_SHOWN ? Math.floor((facts.length - FACTS_SHOWN) / FACTS_STEP) * FACTS_STEP : 0;
+  return facts.slice(start)
     .map((fact) => `${fact.identityId}${fact.projectId ? `/${fact.projectId}` : ""} · ${fact.slot} = ${fact.value.slice(0, 120)}（${fact.status === "confirmed" ? "确认" : "推断"}）`);
 }
 

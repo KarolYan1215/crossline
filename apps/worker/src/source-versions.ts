@@ -9,6 +9,7 @@ import {
 import { runCodexSkill, type CodexRpcBoundary } from "@crossline/codex";
 import type { CrosslineStore, StoredSourceDocument } from "@crossline/db";
 import { ownerOf } from "./owner";
+import { withSkillBody } from "./skill-body";
 import { localeOf, tOfWorkspace } from "./locale";
 
 export const SOURCE_DIGEST = "crossline:crossline-capture-digest:source";
@@ -51,6 +52,9 @@ export function createVersionJudge(store: CrosslineStore, workspaceId: string, c
     const result = await runCodexSkill<SourceVersionAnswer>(client, context, { skillName: SOURCE_DIGEST, cwd,
       developerInstructions: "For each pair, decide whether the two files are versions of one document and, if so, which is the latest; summarize the older one "
         + "and say what the latest changed. Return raw JSON only.", outputSchema: SOURCE_VERSIONS_SCHEMA,
+      // The prompt cache (2026-11-28: 63 runs in a day, each a thread of its own, 22% cached): the Skill's text ahead of the pairs, and
+      // each run after the first on a fork of the first, so the provider sends them to the machine holding that opening.
+      ...withSkillBody("crossline-capture-digest"), cacheGroup: `${SOURCE_DIGEST}:${workspaceId}`,
       prepareInput: () => context, validateOutput: (output) => validateSourceVersions(output, asked), onAudit: () => {}, timeoutMs: 20 * 60_000 });
     if (!result.ok) return { blocked: result.blocker.code };
 

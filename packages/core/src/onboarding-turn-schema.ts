@@ -333,6 +333,11 @@ export type OnboardingTurnContext = {
   /** The connected calendars' events in the next seven days (`calendarWeek`), when any calendar is connected: what the week already holds. */
   calendar?: Array<{ title: string; weekday: number; start: string; end: string; source: string }>;
   /**
+   * No calendar is connected (the owner's request of 2026-11-28: the interview opens with the calendar, skippable, and mentions it again
+   * where it would save questions): what to say once when the timetable or fixed commitments come up. Read by the dialogue alone.
+   */
+  noCalendar?: string;
+  /**
    * The public quick test's result the person chose to bring in (`ASSESS_RESULT_SETTING`): their own 32-statement answer, corroboration only.
    * The portrait's four axes are still scored from the interview's own evidence and never copied from it.
    */

@@ -2,12 +2,10 @@
   "已跳过日历，以后可在 设置 → 日历与连接 接入。": "Calendar skipped; you can connect one later under Settings → Calendar & connections.",
   "现在接入": "Connect now",
   "日历（可跳过）": "Calendar (optional)",
-  "接入后，访谈从这一周已有的安排问起。": "Once connected, the interview starts from what this week already holds.",
   "连接 Google 日历后，可以在 设置 → 日历与连接 打开「Google 日历（ChatGPT 连接）」写入路径，把排好的时段写进 Google 日历：只写 Crossline 自己建的日程，不动别的。": "Once Google Calendar is connected, you can turn on the \"Google Calendar (ChatGPT connection)\" write path under Settings → Calendar & connections to put scheduled blocks into Google Calendar: only events Crossline made itself are written, nothing else is touched.",
   "先选所用的日历服务，照下面的步骤拷贝订阅链接，回来点「粘贴并接入」。只读，不用登录。": "Pick your calendar service first, copy the subscription link following the steps below, then come back and press \"Paste and connect\". Read-only, no sign-in.",
   "打开{{app}}的设置页": "Open {{app}} settings",
   "选一个日历服务，这里列出它的步骤。": "Pick a calendar service to see its steps here.",
-  "链接相当于这本日历的钥匙：加密保存，只用来读取，不进备份。泄露了就在日历里重置，再在这里换上新链接。": "The link is a key to this calendar: it is stored encrypted, used only for reading, and kept out of backups. If it leaks, reset it in the calendar and put the new link in here.",
   "不思考": "No reasoning",
   "最少": "Minimal",
   "极高": "Extra high",
@@ -50,5 +48,9 @@
   "公开日历的链接任何拿到的人都能看。泄露了就关掉「公开日历」再打开，会生成新链接，旧的失效。": "Anyone with a public calendar's link can see it. If it leaks, turn \"Public Calendar\" off and on again: a new link is made and the old one stops working.",
   "ChatGPT 额度已用尽，{{time}}（UTC）恢复；选定的模型 {{model}} 等额度恢复后继续，不会换成别的模型。要先接着做，可在 设置 → 模型 恢复默认。": "The ChatGPT quota is used up and resets at {{time}} (UTC); the chosen model {{model}} will continue once it resets, and no other model is swapped in. To carry on now, set it back to default under Settings → Model.",
   "ChatGPT 额度已用尽；选定的模型 {{model}} 等额度恢复后继续，不会换成别的模型。要先接着做，可在 设置 → 模型 恢复默认。": "The ChatGPT quota is used up; the chosen model {{model}} will continue once it resets, and no other model is swapped in. To carry on now, set it back to default under Settings → Model.",
-  "选定的模型 {{model}} 这个账号用不了；在访谈输入框旁或 设置 → 模型 改选一个，或恢复默认。": "The chosen model {{model}} is not available to this account; choose another beside the interview's input box or under Settings → Model, or set it back to default."
+  "选定的模型 {{model}} 这个账号用不了；在访谈输入框旁或 设置 → 模型 改选一个，或恢复默认。": "The chosen model {{model}} is not available to this account; choose another beside the interview's input box or under Settings → Model, or set it back to default.",
+  "链接相当于这本日历的钥匙：加密保存，只用来读取；本机备份里带的也是加密的。泄露了就在日历里重置，再在这里换上新链接。": "The link is a key to this calendar: it is stored encrypted and used only for reading; the copy in this computer's backup is encrypted too. If it leaks, reset it in the calendar and put the new link in here.",
+  "最近的几个：": "Coming up:",
+  "先接上日历：课表和固定安排直接从日历里读，访谈就不用一项项问。": "Connect a calendar first: your timetable and fixed commitments are read from it, so the interview does not have to ask about them one by one.",
+  "课表和固定安排从日历里读，访谈少问几轮。可以跳过，之后在设置里连接。": "Your timetable and fixed commitments are read from it, so the interview asks fewer rounds. You can skip it and connect one later in Settings."
 }

@@ -39,8 +39,9 @@ export { RESET_KEEPS };
 /**
  * 「清空数据重新开始」 (2026-10-18, the owner's request to rebuild their own account, which as the machine owner's cannot be deleted): the
  * person types the account's email and everything the account has built goes — the interview, portrait, lines, milestones, tasks, files,
- * conversation and calendar subscriptions — while the login, the model connection, the machine-owner mark and the calendar writers' setup
- * and records stay (`RESET_KEEPS`: the next publish withdraws what they wrote that is still to come), and so do the built-in workflows and
+ * conversation — while the login, the model connection, the machine-owner mark, the calendars it reads (subscriptions and chosen Microsoft
+ * calendars, since 2026-11-28) and the calendar writers' setup and records stay (`RESET_KEEPS`: the next publish withdraws what they wrote
+ * that is still to come), and so do the built-in workflows and
  * those the person marked 「重置时保留」 (`resetWorkspaceKeepingWorkflows`, 2026-11-21). The next page is the
  * interview's opening card. Offered to every hosted account and, since 2026-11-28 (the owner: clear the installed copy's account and
  * redo the interview without reinstalling), to an installed copy too — the same rows and files go, inside its own data directory.

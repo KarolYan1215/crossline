@@ -142,6 +142,14 @@ export type SkillRunOptions<T> = {
    */
   cacheGroup?: string;
   /**
+   * The Skill's own SKILL.md body, sent at the end of the developer instructions instead of being injected by the runtime after the input
+   * (the owner's decision of 2026-11-28, B in docs/plans/root-fixes-1128.md): the runtime records a `<skill>` block after the message
+   * (vendor/codex core/src/session/turn.rs), so on 2026-11-28 the extraction's 56 KB SKILL.md was never cached once the input changed,
+   * about 15k tokens a run. The first prompt then names no `$skill`, so the runtime injects nothing; the body is the repository's own
+   * file, the one the worker installs into the runtime at startup.
+   */
+  skillBody?: string;
+  /**
    * What only this run is told beside the Skill's own instructions (feedback to apply, the library skills it names, a mode): sent as the
    * last part of the first prompt, after the input, so the developer instructions are the same for every run of the Skill and the
    * shared writing style after them is not pushed behind text that changes (`firstPromptTexts`).
@@ -980,6 +988,15 @@ export type ContinueTurnOptions<T> = {
   cwd: string;
   /** Local image files the person attached to this message (a screenshot), shown with it. */
   images?: string[];
+  /**
+   * State the app hands the thread with this turn (the interview's ledger snapshot or its delta), put in as a developer message with
+   * `thread/inject_items` just before the turn, inside the thread's line and so after any compaction queued behind the last turn. A
+   * compaction keeps the latest user messages word for word and drops developer ones (vendor/codex `compact.rs`): sent inside the
+   * message, nine stale snapshots survived each compaction of the owner's interview on 2026-11-28 and the compacted thread started at
+   * ~100k of its 120k line. When the runtime refuses the call (a compute node's allowlist, an older runtime) the note goes in front of
+   * the message as before (`skill.note_inline`).
+   */
+  developerNote?: string;
   /** As `SkillRunOptions.outputSchema`: `undefined` is a free-text turn. */
   outputSchema: unknown;
   /** The thread's language, as `SkillRunOptions.locale`: the output schema's length limits and the blocker the person reads follow it. */
@@ -1259,7 +1276,7 @@ async function startIsolatedThread<T>(scope: Scope, options: SkillRunOptions<T>,
     environments: [], runtimeWorkspaceRoots: [], sandbox: "read-only", approvalPolicy: "untrusted", approvalsReviewer: "user",
     dynamicTools: (options.tools?.specs ?? []).map((spec) => ({ type: "function", name: spec.name, description: spec.description, inputSchema: spec.inputSchema })),
     ephemeral: false, experimentalRawEvents: false,
-    developerInstructions: `${options.developerInstructions}\n\n${styleInstructions(runLocale(options.locale, currentUsageWorkspace()), options.secondPerson)}`,
+    developerInstructions: `${options.developerInstructions}${options.skillBody ? `\n\n${options.skillBody}` : ""}\n\n${styleInstructions(runLocale(options.locale, currentUsageWorkspace()), options.secondPerson)}`,
     // Left unset for a Skill with no route, so an unlisted job still runs on the runtime's default.
     ...(context.route ? { model: context.route.model } : {}),
     ...(context.provider ? { modelProvider: context.provider.id } : {})
@@ -1716,7 +1733,7 @@ function continueOnThread<T>(client: CodexRpcBoundary, threadId: string, message
     const allowWeb = Boolean(defaults.allowWebSearch);
     // The person's line is what this turn was given: an address in it is theirs.
     const egress = newEgress();
-    egress.given.push(...urlsIn(message));
+    egress.given.push(...urlsIn(message), ...(options.developerNote ? urlsIn(options.developerNote) : []));
     const web = allowWeb && context.provider ? gatedWebTools(context.webTools ?? { specs: [], call: () => "" }, egress) : undefined;
     const researched = defaults.webResearch ? mergedTools(defaults.tools, webResearchTool(client, egress, { cwd: options.cwd, locale: options.locale, signal: options.signal })) : defaults.tools;
     const tools = web && context.webTools ? mergedTools(researched, web) : researched;
@@ -1726,12 +1743,21 @@ function continueOnThread<T>(client: CodexRpcBoundary, threadId: string, message
       if (threadRouteMoved(client, threadId, context)) fail("SKILL_THREAD_LOST");
       await requireLogin(scope, context);
       await resubscribe(client, scope, threadId);
+      let prompt = message;
+      if (options.developerNote) {
+        try {
+          await scope.rpc("thread/inject_items", { threadId, items: [{ type: "message", role: "developer", content: [{ type: "input_text", text: options.developerNote }] }] });
+        } catch (error) {
+          prompt = `${options.developerNote}\n\n${message}`;
+          console.info(JSON.stringify({ type: "skill.note_inline", skill: options.skillName, reason: (error instanceof Error ? error.message : "").slice(0, 120) }));
+        }
+      }
       const output = await runTurnsUntilValid(client, scope, context, audit, {
         skillName: options.skillName, threadId, outputSchema: schemaForLocale(options.outputSchema, runLocale(options.locale, currentUsageWorkspace())),
         allowedItemTypes: ["agentMessage", "reasoning", "userMessage", ...(tools ? ["dynamicToolCall"] : []),
           ...(allowWeb && !context.provider ? ["webSearch", "webSearchCall"] : [])],
         ...(webGuard ? { webGuard } : {}),
-        firstPrompt: message, ...(options.images?.length ? { images: options.images } : {}),
+        firstPrompt: prompt, ...(options.images?.length ? { images: options.images } : {}),
         validate: options.validateOutput, onAudit: options.onAudit, ...(options.idleMs ? { idleMs: options.idleMs } : {}),
         ...(options.onProgress ? { onProgress: options.onProgress } : {}),
         ...(options.softAccept ? { soften: options.softAccept } : {}),
@@ -1896,7 +1922,7 @@ export const RUN_NOTE_LEAD = "Instructions for this run only (they extend the de
  * skills/src/selection.rs `collect_explicit_skill_mentions`) and the run note.
  */
 export function firstPromptTexts(skillName: string, extraSkills: readonly string[], prepared: unknown,
-  options: { stableKeys?: readonly string[] | undefined; runNote?: string | undefined } = {}): string[] {
+  options: { stableKeys?: readonly string[] | undefined; runNote?: string | undefined; skillBody?: string | undefined } = {}): string[] {
   const note = options.runNote?.trim();
   // A merged Skill's mode (`crossline:crossline-portrait:report`, docs/plans/condense-1127.md §B): the runtime knows the Skill by its own
   // name, and the mode goes first in the input, the same for every run of that mode.
@@ -1906,7 +1932,8 @@ export function firstPromptTexts(skillName: string, extraSkills: readonly string
   const input = typeof ordered === "string" ? (mode ? `${field}: ${mode}\n\n${ordered}` : ordered)
     : JSON.stringify(mode && ordered && typeof ordered === "object" && !Array.isArray(ordered) ? { [field]: mode, ...ordered } : ordered);
   // A string is a message as it is (a resumed conversation's next line); anything else the run's JSON input.
-  return [`$${skillBase(skillName)}\n\n${input}`,
+  // With its body in the developer instructions (`skillBody`) the Skill is not named, or the runtime would inject it a second time.
+  return [options.skillBody ? input : `$${skillBase(skillName)}\n\n${input}`,
     ...(extraSkills.length ? [extraSkills.map((name) => `$${name}`).join(" ")] : []),
     ...(note ? [`${RUN_NOTE_LEAD}\n${note}`] : [])];
 }

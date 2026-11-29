@@ -89,13 +89,26 @@ try {
   if (Test-Path -LiteralPath $codexHome) { $env:CROSSLINE_CODEX_HOME = $codexHome }
   Invoke-Native 'Codex 记忆复制' { pnpm --dir $repo exec tsx scripts/copy-codex-memory.ts (Join-Path $staging 'codex-memory') } | Out-Null
 
-  # The person's files the ledger points at. Not secrets\, launcher-secrets.json or push-vapid.json: a backup is a
-  # file that travels, and keys do not belong in one.
+  # The person's files the ledger points at. Not secrets\ (save the calendar links below), launcher-secrets.json or
+  # push-vapid.json: a backup is a file that travels, and keys do not belong in one.
   foreach ($folder in @('materials', 'sources', 'portrait')) {
     $from = Join-Path $data $folder
     if (-not (Test-Path -LiteralPath $from)) { continue }
     & robocopy.exe $from (Join-Path $staging $folder) /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "复制 $folder 失败（robocopy $LASTEXITCODE）" }
+  }
+  # The one exception (the owner's decision of 2026-11-28, docs/plans/root-fixes-1128.md §三): the calendar subscription links,
+  # secrets\<workspace>\ical-*.bin. Each is already DPAPI-encrypted for this Windows user, inside a backup that is too, so a
+  # restore on this account brings the calendars back instead of asking for every link again. No other secret is copied.
+  $secrets = Join-Path $data 'secrets'
+  if (Test-Path -LiteralPath $secrets) {
+    Get-ChildItem -LiteralPath $secrets -Directory | ForEach-Object {
+      $links = @(Get-ChildItem -LiteralPath $_.FullName -Filter 'ical-*.bin' -File)
+      if ($links.Count -eq 0) { return }
+      $to = Join-Path (Join-Path $staging 'secrets') $_.Name
+      New-Item -ItemType Directory -Force -Path $to | Out-Null
+      foreach ($link in $links) { Copy-Item -LiteralPath $link.FullName -Destination $to }
+    }
   }
   @{ dataDirectory = $data; takenAt = (Get-Date).ToString('o'); computer = $env:COMPUTERNAME; workspaces = $snapshot.workspaces; auth = $snapshot.auth } |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $staging 'backup-info.json') -Encoding UTF8

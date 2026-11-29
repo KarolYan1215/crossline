@@ -28,6 +28,8 @@ const save = (store: CrosslineStore, workspaceId: string, items: CalendarSubscri
 export const hasSubscriptions = (store: CrosslineStore, workspaceId: string) => list(store, workspaceId).length > 0;
 
 /** Reads one link: the calendar's events inside the window, or a reason in the person's words. */
+const SAMPLE = 3;
+
 async function readLink(link: string, sourceId: string, deps: SubscriptionDeps, timeZone: string, locale?: Locale) {
   const t = tFor(locale);
   const fetched = await safeGet(link, deps.fetch, { maxBytes: MAX_BYTES, types: TYPES, ...(locale ? { locale } : {}) });
@@ -67,7 +69,8 @@ export function subscriptionSources(store: CrosslineStore, workspaceId: string, 
 }
 
 export type SubscriptionAdded =
-  | { state: "added"; subscription: CalendarSubscription; events: number }
+  /** `sample`: the next few events read, so the page that added the link can say what it read (the interview's calendar step, 2026-11-28). */
+  | { state: "added"; subscription: CalendarSubscription; events: number; sample: Array<{ title: string; start: string }> }
   | { state: "blocked"; code: string; message: string };
 
 /**
@@ -89,7 +92,10 @@ export async function addSubscription(store: CrosslineStore, workspaceId: string
   const subscription: CalendarSubscription = { id, label, host: url.hostname, addedAt: new Date().toISOString(),
     lastReadAt: new Date().toISOString(), lastEvents: outcome.read.items.length };
   save(store, workspaceId, [...list(store, workspaceId), subscription]);
-  return { state: "added", subscription, events: outcome.read.items.length };
+  const now = (deps.now?.() ?? new Date()).toISOString();
+  const sample = outcome.read.items.filter((item) => item.start && item.start >= now).sort((a, b) => a.start!.localeCompare(b.start!)).slice(0, SAMPLE)
+    .map((item) => ({ title: item.title.slice(0, 40), start: item.start! }));
+  return { state: "added", subscription, events: outcome.read.items.length, sample };
 }
 
 /**

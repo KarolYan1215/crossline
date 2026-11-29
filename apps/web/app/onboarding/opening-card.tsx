@@ -63,7 +63,7 @@ export function openingReply(answer: OpeningAnswer, withMaterials: boolean, loca
     t(withMaterials ? MATERIALS_FIRST_REPLY : NO_MATERIALS_REPLY)].join("\n");
 }
 
-export function OpeningCard({ linesKnown, knownLines, busy, hasMaterials, needsConnection = false, onStart, onAddFiles, calendarSlot }: {
+export function OpeningCard({ linesKnown, knownLines, busy, hasMaterials, needsConnection = false, onStart, onAddFiles, calendarSlot, calendarGuide }: {
   /** The lines are already set (an account from before this card): nothing is asked, the card only starts the interview. */
   linesKnown: boolean; knownLines: string[]; busy: boolean; hasMaterials: boolean;
   /** No model connection yet: the card can be filled in, but the first round cannot run until the step above it is done. */
@@ -73,6 +73,8 @@ export function OpeningCard({ linesKnown, knownLines, busy, hasMaterials, needsC
   onAddFiles?: (files: FileList) => void;
   /** The calendar step's own component (connecting a calendar, skippable); until there is one, the step only says it can wait. */
   calendarSlot?: ReactNode;
+  /** The subscription guide to open first, guessed from the sign-in address (`guessSubscriptionGuide`). */
+  calendarGuide?: string | undefined;
 }) {
   const locale = useLocale();
   const t = tFor(locale);
@@ -122,14 +124,20 @@ export function OpeningCard({ linesKnown, knownLines, busy, hasMaterials, needsC
         <p>{t("做完之后，开始任务之前，你会得到一份独属于你的报告，欢迎诸君，在AI时代夺回属于人类的部分。")}</p>
         <p className="ob-opening-sign">——Y.K.</p>
       </details>
-      {/* The preparation, in the order the owner set (2026-11-22): the lines, the material, the calendar. */}
+      {/* The preparation, in the order the owner set: the calendar first (2026-11-28: what it holds is no longer asked about), then the
+          lines and the material (2026-11-22). */}
       <ol className="ob-opening-plan">
+        <li><b>{t("连接日历")}</b><span>{t("课表和固定安排从日历里读，访谈少问几轮。可以跳过，之后在设置里连接。")}</span></li>
         <li><b>{t("列出主线")}</b><span>{t("你正在投入的几条主线。访谈中随时可以改。")}</span></li>
         <li><b>{t("放入材料")}</b><span>{t("先放简历，再放计划、作品、日程这类文件。访谈先读材料，只问材料里没有的。")}</span></li>
-        <li><b>{t("连接日历")}</b><span>{t("可以跳过，之后在设置里连接。")}</span></li>
       </ol>
       <p className="ob-opening-time">{t("访谈从你的材料和回答出发：经历和处境、在意什么、精力怎么起落，再到每条主线五年后的样子、里程碑和第一批任务。不限时长，最多 1000 轮；开始使用所需的几项问清之后，随时可以按「结束并出报告」。")}</p>
     </div>
+
+    <fieldset className="ob-question">
+      <legend>{t("日历")}<small>{t("可跳过")}</small></legend>
+      {calendarSlot ?? <CalendarSetupStep suggested={calendarGuide} />}
+    </fieldset>
 
     {!linesKnown && <>
       <fieldset className="ob-question">
@@ -200,10 +208,6 @@ export function OpeningCard({ linesKnown, knownLines, busy, hasMaterials, needsC
         <input type="file" multiple hidden onChange={(event) => { if (event.target.files?.length) onAddFiles(event.target.files); event.target.value = ""; }} />
         {t("添加文件")}
       </label>}
-    </fieldset>
-    <fieldset className="ob-question">
-      <legend>{t("日历")}<small>{t("可跳过")}</small></legend>
-      {calendarSlot ?? <CalendarSetupStep />}
     </fieldset>
 
     <div className="ob-opening-go">

@@ -3,8 +3,11 @@
  * Calendar, Google Calendar and Outlook all export. Read-only, no sign-in, no dependence on the person's ChatGPT account.
  *
  * The link itself is a credential (anyone holding it can read the calendar), so it is kept in the worker's DPAPI secret store
- * (`ical-<id>`), never in the ledger, an export or a backup; the ledger keeps what can be shown — a label, the host and how the last
- * read went. A restored machine asks for the link again.
+ * (`ical-<id>`), never in the ledger or an export; the ledger keeps what can be shown — a label, the host and how the last read went.
+ * A reset keeps both (`RESET_KEEPS`, 2026-11-28). Since the owner's decision of 2026-11-28 the link files go into a backup too, still
+ * encrypted: the installed copy's backup (itself DPAPI-protected) carries `secrets\<workspace>\ical-*.bin`, which open only for the
+ * same Windows user; the hosted backup already carried `secrets/` under a key kept apart from it. A machine that cannot open one asks
+ * for the link again.
  */
 export const CALENDAR_SUBSCRIPTIONS_SETTING = "calendar.subscriptions";
 
@@ -55,6 +58,22 @@ export const SUBSCRIPTION_GUIDES: Array<{ app: string; url: string; steps: strin
     steps: ["点「打开设置页」，在 iCloud 日历里点要接入的日历旁的共享图标（在 iPhone 上是日历列表里的 ⓘ）", "打开「公开日历」，拷贝出现的链接（以 webcal:// 开头）", "回到这里点「粘贴并接入」"],
     note: "公开日历的链接任何拿到的人都能看。泄露了就关掉「公开日历」再打开，会生成新链接，旧的失效。" }
 ];
+
+/**
+ * Which guide to open first, from the sign-in address's domain (the interview's calendar step, 2026-11-28: the person should not have
+ * to pick among four providers to see the steps): Gmail is Google, Microsoft's personal domains are Outlook, Apple's are iCloud, and a
+ * school's (`.edu`, `.ac.`) is Outlook for work or school, which most universities run. Anything else opens none. Only a default: every
+ * guide stays one press away.
+ */
+export function guessSubscriptionGuide(email: string | undefined): string | undefined {
+  const domain = email?.trim().toLowerCase().split("@")[1];
+  if (!domain) return undefined;
+  if (/^(gmail|googlemail)\.com$/.test(domain)) return "Google 日历";
+  if (/^(outlook|hotmail|live|msn)\.[a-z.]+$/.test(domain)) return "Outlook（个人）";
+  if (/^(icloud|me|mac)\.com$/.test(domain)) return "苹果 iCloud";
+  if (/(^|\.)edu(\.[a-z]{2})?$|(^|\.)ac\.[a-z]{2}$/.test(domain)) return "Outlook（工作或学校）";
+  return undefined;
+}
 
 /** An event from a connected calendar (Graph or a subscription link) in the coming seven days, one per title, weekday and time. */
 export type WeekCalendarEvent = { title: string; weekday: number; start: string; end: string; source: string };

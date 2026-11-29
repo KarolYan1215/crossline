@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ONBOARDING_INSIGHTS } from "@crossline/core";
 import { CrosslineStore, extractBacklog, readExtractState, writeExtractState } from "@crossline/db";
 import { createOnboardingSessionRunner as createRunner, ONBOARDING_SKILL } from "./onboarding-session";
-import { createOnboardingExtractor, evidenceTools, extractionSettled, ONBOARDING_EXTRACT_SKILL, readLaneState, requestExtraction, searchTerms } from "./onboarding-extract";
+import { createOnboardingExtractor, evidenceTools, extractionSettled, factIndex, ONBOARDING_EXTRACT_SKILL, readLaneState, requestExtraction, searchTerms } from "./onboarding-extract";
 import { fakeRuntime, recordedAnswer } from "./testing/fake-runtime";
 
 const EXTRACT = "crossline.onboarding.extract.v1";
@@ -550,4 +550,28 @@ test("each reply goes to the extraction with what the dialogue said just before 
     .replies.find((item) => item.sentences.includes("确认"))!;
   expect(reply.said).toBe(inference);
   expect(reply.asked).toContain("可以确认、推翻或补充吗？");
+});
+
+// 2026-11-28: the extraction's fact index was the latest 200 facts by update time, so every run's index started on another fact and
+// the cached prefix ended ~2000 characters into the input. It is now in the order the facts were recorded, its start moving in steps
+// of 100 only once there are more than 200, and a fact updated in place keeps its line.
+test("the extraction's fact index keeps its lines where they were as facts are added and updated", () => {
+  const fact = (n: number, value = `值${n}`) => store.upsertProfileFact({ workspaceId, identityId: "research", projectId: "", slot: `slot-${String(n).padStart(3, "0")}`, value,
+    status: "inferred", sourceRef: "reply-1", sourceQuote: "", updatedAt: new Date(Date.UTC(2026, 10, 1) + (n % 7) * 3_600_000).toISOString() });
+  for (let n = 0; n < 250; n += 1) fact(n);
+  const before = factIndex(store, workspaceId);
+  expect(before).toHaveLength(250);
+  expect(before[0]).toContain("slot-000");
+  fact(3, "改过的值");
+  fact(250);
+  const after = factIndex(store, workspaceId);
+  // One new line at the end, the updated one in its place: everything before it is the same text as before.
+  expect(after.slice(0, 3)).toEqual(before.slice(0, 3));
+  expect(after[3]).toContain("改过的值");
+  expect(after.slice(4, 250)).toEqual(before.slice(4));
+  expect(after.at(-1)).toContain("slot-250");
+  for (let n = 251; n < 310; n += 1) fact(n);
+  const moved = factIndex(store, workspaceId);
+  expect(moved[0]).toContain("slot-100");
+  expect(moved).toHaveLength(210);
 });

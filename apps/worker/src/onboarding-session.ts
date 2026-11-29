@@ -8,6 +8,7 @@ import {
   type ProfileGap, type ProfileModel, type OnboardingStage, ASSESS_RESULT_SETTING, TYPE_TABLE,
   mentionsSelfHarm, safetyRound, sensitiveReplies, withoutDisclosures, lessonAnswer, LESSON_QUESTION, type LessonConsent, readTurnProgress, safetyReplyOnly,
   type KnownSources, type OnboardingDialogue, type OnboardingTurnContext, ONBOARDING_PROGRESS_SETTING, ONBOARDING_LAST_FAILURE, readPartialTurn, type OnboardingProgress, calendarWeek,
+  CALENDAR_SUBSCRIPTIONS_SETTING, readSubscriptions,
   tFor, flowOf, INTERVIEW_FLOW_STAGES, INTERVIEW_ROUND_LIMIT, ONBOARDING_STAGES, readCardAnswers, mergeInstrumentAnswers, readInstrumentAnswers,
   PROFILE_INSTRUMENTS_SETTING, type InterviewFlow, type ProfileCard, checkChecklistVerdicts, judgedItems, renderInterviewSnapshot, renderSnapshotDelta, datesWritten,
   type StoredVerdict
@@ -371,6 +372,12 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     const week = calendarWeek(((store.listPlanVersions(workspaceId)[0]?.payload as { blocks?: [] } | undefined)?.blocks ?? []), today);
     const weekSent = JSON.stringify(week);
     const calendarChanged = week.length > 0 && (input.reread || weekSent !== coverage.calendarSent);
+    // Nothing connected: no subscription, no chosen Microsoft calendar, nothing in the week. The person may have skipped the opening's
+    // calendar step; the dialogue offers it once where it saves questions, in its own words.
+    const noCalendar = week.length === 0 && !readSubscriptions(store.getSetting(workspaceId, CALENDAR_SUBSCRIPTIONS_SETTING)).length
+      && !/"calendarId"/.test(store.getSetting(workspaceId, "calendar.sources") ?? "")
+      // i18n-ignore
+      ? { noCalendar: "本人还没接日历。问到课表、上课、固定安排时，先提一句：左栏「日历」可以接上，接上后这些从日历里读，不用一项项说；本人不接就照常问。整段访谈只提这一次。" } : {};
 
     // The extraction starts now, beside the dialogue: this reply, and the files this turn shows — as many as the dialogue reads, a re-read
     // included, so files go to the extraction at the dialogue's pace. A file already extracted at its current text is not queued again (a
@@ -691,7 +698,7 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
         focusLine, profile: readProfile(), stage: ((session!.coverage as { stage?: OnboardingStage }).stage ?? (focusLine ? "details" : INTERVIEW_FLOW_STAGES[flow][0]!)),
         checklist: openChecklist(8, undefined, sessionId), ...startStandard(), ...openItems(),
         snapshot, ...pace(), ...roundNotes(),
-        ...(workHistory().length ? { workHistory: workHistory() } : {}), ...(week.length ? { calendar: week } : {}),
+        ...(workHistory().length ? { workHistory: workHistory() } : {}), ...(week.length ? { calendar: week } : {}), ...noCalendar,
         ...(publicAssessment ? { publicAssessment } : {}), research: researchNow(),
         lines: identityLines(store, workspaceId).map((line) => ({ id: line.id, label: line.label, rank: line.rank ?? null, hard: Boolean(line.hard), goals: line.goals ?? [],
           ...(line.goalParts?.length ? { goalParts: line.goalParts } : {}), ...(line.domain ? { domain: DOMAIN_PACKS[line.domain].label } : {}) })),
@@ -717,7 +724,7 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     /** Everything a later round's input carried as JSON, now read through `read_interview_state` (and sent whole on a fallback route). */
     const roundState = () => ({ ...standing(), ...disclosureNote(), ...scaleReadings(), checklist: openChecklist(8, undefined, sessionId), ...startStandard(), ...openItems(),
       snapshot: snapshotNow(), ...pace(), ...roundNotes(),
-      ...(week.length ? { calendar: week } : {}), ...(workHistory().length ? { workHistory: workHistory() } : {}),
+      ...(week.length ? { calendar: week } : {}), ...noCalendar, ...(workHistory().length ? { workHistory: workHistory() } : {}),
       ...(publicAssessment ? { publicAssessment } : {}), ...(waiting > 0 ? { sourcesWaiting: waiting } : {}), research: researchNow(),
       lines: identityLines(store, workspaceId).map((line) => ({ id: line.id, label: line.label, goals: line.goals ?? [] })) });
     /**
@@ -747,7 +754,9 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
         ...(waiting > 0 ? [`还有 ${waiting} 份文件排在后面`] : []),
         ...(calendarChanged ? ["日历本周有变化"] : []),
         "进度、开始标准、调研和其余状态用 read_interview_state 读"];
-      return `${head}\n\n${withoutTaps(replyText)}\n\n〔${parts.join("｜")}〕`; // i18n-ignore-end
+      // The ledger goes to the thread as a developer message of its own (`developerNote`): a compaction keeps the latest user messages word
+      // for word, so inside the message it outlived every compaction (2026-11-28). The person's words and the round's line are the message.
+      return { note: head, text: `${withoutTaps(replyText)}\n\n〔${parts.join("｜")}〕` }; // i18n-ignore-end
     };
 
     // The wait, made visible (docs/onboarding-v3.md 「等待」): what the model is reading and has written so far, polled by the page and
@@ -800,17 +809,18 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
         const withTools = cardMode === "tools";
         // With tools: the person's words and one line (`roundLine`); the state is read on demand. On a fallback route the round's state
         // still goes as JSON, since that model cannot read it.
-        const message = withTools ? roundLine(fresh.map(([id, doc]) => ({ id, fileName: doc.fileName })), session.codexThreadId)
+        const line = withTools ? roundLine(fresh.map(([id, doc]) => ({ id, fileName: doc.fileName })), session.codexThreadId) : undefined;
+        const message = line ? line.text
           : JSON.stringify({ ...guideFor(false), ...roundState(), reply: { id: replyId, text: withoutTaps(replyText) },
             ...(fresh.length ? { newSources: clipDocuments(fresh) } : {}), ...(calendarChanged ? { calendar: week } : {}) });
         result = await continueSkillTurn<OnboardingDialogue>(client, session.codexThreadId, message, {
           skillName: ONBOARDING_SKILL, cwd, locale, outputSchema: withTools ? undefined : outputSchema, validateOutput, softAccept, keepEarly,
-          ...(withTools ? { tools } : {}),
+          ...(withTools ? { tools } : {}), ...(line ? { developerNote: line.note } : {}),
           onAudit, onProgress, onQueued, timeoutMs: 60 * 60_000
         });
         // A thread the runtime unloaded (idle, or a restart) is resumed from its rollout on disk (`thread/resume`, 2026-11-22), keeping all
         // it reasoned; only one whose rollout is gone is rebuilt from the ledger, which tells a new thread what was said.
-        if (!result.ok && result.blocker.code === "SKILL_THREAD_LOST" && withTools) result = await runCodexSkill<OnboardingDialogue>(client, message, {
+        if (!result.ok && result.blocker.code === "SKILL_THREAD_LOST" && withTools) result = await runCodexSkill<OnboardingDialogue>(client, line ? `${line.note}\n\n${line.text}` : message, {
           skillName: ONBOARDING_SKILL, cwd, developerInstructions: withProfileFramework(INSTRUCTIONS), outputSchema: undefined, keepThread: true, locale,
           secondPerson: SECOND_PERSON, webResearch: true, prepareInput: (value) => value, validateOutput, softAccept, keepEarly, tools,
           resumeThreadId: session.codexThreadId, resumeOnly: true, compactPrompt: COMPACT_PROMPT, onAudit, onProgress, onQueued, timeoutMs: 60 * 60_000 });

@@ -38,12 +38,24 @@ test("a reset keeps the calendar writers' setup and records, and forgets the pub
   const ws = "w";
   const kept = [["calendar.write.paths", "{\"google\":true,\"imip\":true,\"ics\":true}"], ["calendar.write.account", "a"], ["calendar.published", "{}"],
     ["calendar.published.google", "{\"events\":{}}"], ["calendar.imip.recipient", "r"], ["calendar.imip.sent", "{}"], ["calendar.feed.token", "t"]] as const;
-  const dropped = ["calendar.autopublish.hash", "calendar.google.hash", "calendar.fixed.hash", "calendar.subscriptions", "schedule.frozen"];
+  const dropped = ["calendar.autopublish.hash", "calendar.google.hash", "calendar.fixed.hash", "schedule.frozen"];
   for (const [key, value] of kept) store.setSetting(ws, key, value);
   for (const key of dropped) store.setSetting(ws, key, "x");
   store.resetWorkspace(ws, RESET_KEEPS);
   expect(kept.map(([key]) => store.getSetting(ws, key))).toEqual(kept.map(([, value]) => value));
   expect(dropped.map((key) => store.getSetting(ws, key))).toEqual(dropped.map(() => undefined));
+  store.close();
+});
+
+// 2026-11-28, the owner: a reset no longer sends the person back to paste every calendar link again.
+test("a reset keeps the calendars it reads: the subscriptions and the chosen Microsoft calendars", () => {
+  const store = new CrosslineStore(":memory:");
+  const ws = "w";
+  const kept = [["calendar.subscriptions", "[{\"id\":\"s1\",\"label\":\"课表\",\"host\":\"calendar.google.com\",\"addedAt\":\"2026-11-01T00:00:00Z\"}]"],
+    ["calendar.sources", "[]"], ["calendar.sources.seeded", "[]"]] as const;
+  for (const [key, value] of kept) store.setSetting(ws, key, value);
+  store.resetWorkspace(ws, RESET_KEEPS);
+  expect(kept.map(([key]) => store.getSetting(ws, key))).toEqual(kept.map(([, value]) => value));
   store.close();
 });
 

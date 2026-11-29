@@ -404,7 +404,12 @@ test("a line resting only on its own guesses reaches the dialogue as the app's o
 
 // Replay 2026-11-26: 「十一月中旬，已经过了」 typed under a deadline card was not read by the code, and the same card went out the next round.
 test("an app question answered in words the code did not read is not offered again before the extraction has read that answer", async () => {
-  const { rpc, prompts } = fakeRuntime([guessOnly, turn({ questions: [], openItems: ["gap-line-startup"] }), turn(), turn()]);
+  // The extraction answers after the dialogue has read its state: the case is a round whose extraction has not read the answer yet.
+  const slowExtraction: AgentScript = async (tools) => {
+    if (made.turnParams().some((params) => params.threadId === tools.threadId && JSON.stringify(params.input ?? "").includes(EXTRACT))) await new Promise((done) => setTimeout(done, 40));
+  };
+  const made = fakeRuntime([guessOnly, turn({ questions: [], openItems: ["gap-line-startup"] }), turn(), turn()], { script: slowExtraction });
+  const { rpc, prompts } = made;
   const run = createOnboardingSessionRunner(store, workspaceId, "C:\\repo", () => rpc);
   await run({ sessionId: "s", text: "随便聊聊" });
   await run({ sessionId: "s", text: "还有吗" });
@@ -1311,4 +1316,15 @@ test("a question the round says the reply asked but the reply left out is put at
   await run({ sessionId: "s", text: "周末一般在家。" });
   const content = store.listOnboardingMessages(workspaceId, "s").at(-1)!.content as { reply: string };
   expect(content.reply).toBe("已收到。你备考先做什么？\n\n周末的时间给了哪条线？");
+});
+
+// 2026-11-28, the owner: the interview opens with the calendar (skippable) and brings it up again where it saves questions.
+test("with no calendar connected the dialogue is told to offer it once; with a subscription it is not", async () => {
+  const { rpc, prompts } = fakeRuntime([turn(), turn()]);
+  const run = createOnboardingSessionRunner(store, workspaceId, "C:\\repo", () => rpc);
+  await run({ sessionId: "s", text: "我在读研" });
+  expect(dialogue(prompts)[0]).toContain("本人还没接日历");
+  store.setSetting(workspaceId, "calendar.subscriptions", JSON.stringify([{ id: "s1", label: "课表", host: "calendar.google.com", addedAt: "2026-11-01T00:00:00Z" }]));
+  await run({ sessionId: "s", text: "周二周四有课" });
+  expect(dialogue(prompts).at(-1)).not.toContain("本人还没接日历");
 });

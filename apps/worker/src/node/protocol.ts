@@ -92,7 +92,9 @@ export const TOKEN_GONE = new Set(["NODE_TOKEN_INVALID", "NODE_TOKEN_REVOKED"]);
 
 /** What the server's runners send to a runtime (skill-runner.ts, model-catalog.ts, cost.ts, the plugin install); nothing else reaches the node's. */
 export const ALLOWED_METHODS = new Set([
-  "thread/start", "thread/resume", "thread/loaded/list", "thread/unsubscribe", "thread/compact/start", "turn/start", "turn/interrupt",
+  // `thread/inject_items` only adds a developer message to a thread the server already runs here (the interview's ledger, 2026-11-28);
+  // it cannot change the thread's settings.
+  "thread/start", "thread/resume", "thread/loaded/list", "thread/unsubscribe", "thread/compact/start", "thread/inject_items", "turn/start", "turn/interrupt",
   "config/read", "skills/list", "skills/config/write", "plugin/install", "plugin/installed", "plugin/list",
   "model/list", "account/read", "account/rateLimits/read", "app/installed", "app/read", "mcpServer/tool/call"
 ]);

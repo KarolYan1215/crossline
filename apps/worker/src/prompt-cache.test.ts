@@ -15,6 +15,7 @@ import { MAIL_TRIAGE_SKILL, triageMail } from "./mailbox";
 import { createInsightCompiler, INSIGHT_COMPILER } from "./insight-compiler";
 import { createMilestoneRiskReviewer, MILESTONE_RISK_REVIEWER } from "./milestone-risk-review";
 import { fakeRuntime, scriptedRuntime } from "./testing/fake-runtime";
+import { withSkillBody } from "./skill-body";
 
 /**
  * The prompt cache (docs/token-economy.md §2.5): the provider matches a request from its first token. For each Skill reordered on
@@ -22,7 +23,11 @@ import { fakeRuntime, scriptedRuntime } from "./testing/fake-runtime";
  * instructions and the first turn's text parts), and must agree byte for byte on the developer instructions and on the input's stable
  * keys, which come first; what differs comes after. `PROMPT_CACHE_REPORT=1` prints how much of each request the two share.
  */
-type Captured = { skill: string; developer: string; parts: string[] };
+/** `mentioned`: the first part names the Skill (`$crossline:…`); a run given its Skill's text in its instructions does not (2026-11-28). */
+type Captured = { skill: string; developer: string; parts: string[]; mentioned: boolean };
+/** Skills whose text goes in the developer instructions, told apart by that text. */
+const BODIED = ["crossline-onboarding-extract", "crossline-capture-digest"];
+const bodiedSkill = (developer: string) => BODIED.find((name) => { const body = withSkillBody(name).skillBody; return body !== undefined && developer.includes(body); });
 
 /** Wraps a runtime client to record each thread's developer instructions and its first turn's text parts. */
 function capturing(rpc: JsonLineRpcClient): { client: CodexRpcBoundary; runs: Captured[] } {
@@ -35,7 +40,10 @@ function capturing(rpc: JsonLineRpcClient): { client: CodexRpcBoundary; runs: Ca
       if (method === "turn/start" && !seen.has(String(record.threadId))) {
         seen.add(String(record.threadId));
         const parts = (record.input as Array<{ type: string; text?: string }>).filter((item) => item.type === "text").map((item) => item.text ?? "");
-        runs.push({ skill: /^\$(\S+)/.exec(parts[0] ?? "")?.[1] ?? "", developer: developer.get(String(record.threadId)) ?? "", parts });
+        const instructions = developer.get(String(record.threadId)) ?? "";
+        const mention = /^\$(\S+)/.exec(parts[0] ?? "")?.[1];
+        const bodied = mention ? undefined : bodiedSkill(instructions);
+        runs.push({ skill: mention ?? (bodied ? `crossline:${bodied}` : ""), developer: instructions, parts, mentioned: mention !== undefined });
       }
       const result = await rpc.request(method, params);
       if (method === "thread/start" || method === "thread/fork") developer.set(String(((result as { thread?: { id?: string } }).thread ?? {}).id), String(record.developerInstructions ?? ""));
@@ -50,7 +58,7 @@ function capturing(rpc: JsonLineRpcClient): { client: CodexRpcBoundary; runs: Ca
 const request = (run: Captured) => `${run.developer}\u0000${run.parts.join("\u0000")}`;
 const commonPrefix = (a: string, b: string) => { let at = 0; while (at < a.length && at < b.length && a[at] === b[at]) at += 1; return at; };
 /** The input object as sent, after the Skill's name. */
-const sentInput = (run: Captured) => JSON.parse(run.parts[0]!.slice(run.parts[0]!.indexOf("\n\n") + 2)) as Record<string, unknown>;
+const sentInput = (run: Captured) => JSON.parse(run.mentioned ? run.parts[0]!.slice(run.parts[0]!.indexOf("\n\n") + 2) : run.parts[0]!) as Record<string, unknown>;
 
 const report: string[] = [];
 afterAll(() => { if (process.env.PROMPT_CACHE_REPORT) console.info(`skill\tshared chars\tshare of the request\n${report.join("\n")}`); });
@@ -75,7 +83,7 @@ function expectShared(skill: string, runs: Captured[], stable: string[], same = 
     expect(keys.slice(0, first.length)).toEqual(first);
     // The stable keys' serialization is the start of the input's own.
     const head = (list: string[]) => JSON.stringify(Object.fromEntries(list.map((key) => [key, input[key]]))).slice(0, -1);
-    expect(run.parts[0]!.startsWith(`$${skillBase(skill)}\n\n${head(first)}`)).toBe(true);
+    expect(run.parts[0]!.startsWith(`${run.mentioned ? `$${skillBase(skill)}\n\n` : ""}${head(first)}`)).toBe(true);
     return head(stable.slice(0, same).filter((key) => key in input));
   };
   expect(segment(b!)).toBe(segment(a!));
