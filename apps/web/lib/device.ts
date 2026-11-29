@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   ACTIVITY_HOURLY, ACTIVITY_HOURLY_DAYS, ACTIVITY_LAST_ACTIVE, ACTIVITY_LONG_GAPS, AGENT_HISTORY_CONSENT, AGENT_HISTORY_SUMMARY, DEVICE_DOCUMENTS_SETTING,
   DEVICE_FOLDERS_SETTING, DEVICE_IDEMPOTENCY_HEADER, DEVICE_LIMITS, DEVICE_LAST_SEEN_SETTING, DEVICE_SEEN_KEEP, DEVICE_SEEN_SETTING, INPUT_RHYTHM_BUCKETS, INPUT_RHYTHM_CONSENT,
-  NODE_COMPUTE_SETTING, NODE_STATUS_SETTING, SLEEP_TRACKING_CONSENT, DEVICE_CALENDAR_SETTING, gitCommitEvent, readDeviceCalendar, type DeviceCalendarPayload, type DeviceCommitsPayload,
+  NODE_COMPUTE_SETTING, NODE_STATUS_SETTING, SLEEP_TRACKING_CONSENT, DEVICE_CALENDAR_SETTING, GRAPH_READ_ACCOUNTS_SETTING, gitCommitEvent, readByHostedGraph, readDeviceCalendar, readGraphReadAccounts, type DeviceCalendarPayload, type DeviceCommitsPayload,
   type AccessContext, type ActivityHour, type DeviceActivityPayload, type DeviceFolder, type DeviceRecordingsPayload, type DeviceSourcesPayload, type InputRhythmBucket
 } from "@crossline/core";
 import { ACTIVITY_DETAIL_CONSENT, dataDirectory, getStore, LOCAL_ACTIVITY_CONSENT } from "./crossline";
@@ -287,13 +287,15 @@ export function applyDeviceCommits(ctx: AccessContext, payload: DeviceCommitsPay
  * The Outlook calendars the computer read with its own Microsoft sign-in (docs/device-mode.md 「Outlook 日历」): the last send replaces the
  * one before, and the hosted worker's calendar sync reads it on its next pass. A calendar the computer no longer sends (unticked there,
  * or its account signed out and the list sent empty) takes its blocks out of the plan now: with no other calendar left there would be no
- * sync to do it. A send that failed on the computer never arrives, so what was sent last stays while the computer is off.
+ * sync to do it. A send that failed on the computer never arrives, so what was sent last stays while the computer is off. A calendar of an
+ * account this site now reads itself (`calendar.graph.read`) is not withdrawn: its blocks, under the same key, are the site's own read.
  */
 export function applyDeviceCalendar(ctx: AccessContext, payload: DeviceCalendarPayload): { calendars: number; events: number; withdrawn: number } {
   const store = getStore();
   const before = readDeviceCalendar(store.getSetting(ctx.workspaceId, DEVICE_CALENDAR_SETTING))?.sources ?? [];
   const kept = new Set(payload.sources.map((source) => source.key));
-  const gone = new Set(before.map((source) => source.key).filter((key) => !kept.has(key)));
+  const hosted = readGraphReadAccounts(store.getSetting(ctx.workspaceId, GRAPH_READ_ACCOUNTS_SETTING));
+  const gone = new Set(before.map((source) => source.key).filter((key) => !kept.has(key) && !readByHostedGraph(key, hosted)));
   if (payload.sources.length) set(ctx.workspaceId, DEVICE_CALENDAR_SETTING, payload); else drop(ctx.workspaceId, DEVICE_CALENDAR_SETTING);
   const plan = store.listPlanVersions(ctx.workspaceId)[0];
   const blocks = (plan?.payload as { blocks?: Array<{ sourceKey?: unknown }> } | undefined)?.blocks;
@@ -306,9 +308,16 @@ export function applyDeviceCalendar(ctx: AccessContext, payload: DeviceCalendarP
   return { calendars: payload.sources.length, events: payload.sources.reduce((total, source) => total + source.events.length, 0), withdrawn };
 }
 
-/** What the Settings calendar card says of it: when the computer last read, and how many calendars and events it sent. */
-export function deviceCalendarStatus(workspaceId: string): { readAt: string; calendars: string[]; events: number } | undefined {
-  const sent = readDeviceCalendar(getStore().getSetting(workspaceId, DEVICE_CALENDAR_SETTING));
-  return sent?.sources.length ? { readAt: sent.readAt, calendars: sent.sources.map((source) => source.label),
-    events: sent.sources.reduce((total, source) => total + source.events.length, 0) } : undefined;
+/**
+ * What the Settings calendar card says of who reads Outlook: the accounts this site reads with its own sign-in (`hosted`), and when the
+ * computer last read the calendars it still reads for the rest, and how many calendars and events it sent (`computer`).
+ */
+export function outlookReadStatus(workspaceId: string): { hosted: string[]; computer?: { readAt: string; calendars: string[]; events: number } } {
+  const store = getStore();
+  const hosted = readGraphReadAccounts(store.getSetting(workspaceId, GRAPH_READ_ACCOUNTS_SETTING));
+  const sent = readDeviceCalendar(store.getSetting(workspaceId, DEVICE_CALENDAR_SETTING));
+  const sources = (sent?.sources ?? []).filter((source) => !readByHostedGraph(source.key, hosted));
+  return { hosted: hosted.map((account) => account.username || account.id),
+    ...(sent && sources.length ? { computer: { readAt: sent.readAt, calendars: sources.map((source) => source.label),
+      events: sources.reduce((total, source) => total + source.events.length, 0) } } : {}) };
 }

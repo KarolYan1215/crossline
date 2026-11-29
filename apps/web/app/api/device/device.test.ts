@@ -14,7 +14,7 @@ import { issueDeviceToken } from "../../../lib/energy";
 import { TEST_CTX } from "../../../lib/test-support";
 import { POST as activity } from "./activity/route";
 import { POST as calendar } from "./calendar/route";
-import { deviceCalendarStatus } from "../../../lib/device";
+import { outlookReadStatus } from "../../../lib/device";
 import { POST as commits } from "./commits/route";
 import { GET as computeStatus, POST as compute } from "./compute/route";
 import { GET as linkStatus, POST as link } from "./link/route";
@@ -163,7 +163,7 @@ test("Outlook from the computer: only the fixed fields are kept, a send replaces
   expect(await sent.json()).toEqual({ ok: true, calendars: 2, events: 1, withdrawn: 0 });
   const kept = store.getSetting(ctx.workspaceId, "device.calendar") ?? "";
   expect(kept).not.toMatch(/private notes|someone@wisc|organizer|no time/);
-  expect(deviceCalendarStatus(ctx.workspaceId)).toEqual({ readAt: "2026-11-29T12:00:00.000Z", calendars: ["日历 · kyan47", "第二个"], events: 1 });
+  expect(outlookReadStatus(ctx.workspaceId)).toEqual({ hosted: [], computer: { readAt: "2026-11-29T12:00:00.000Z", calendars: ["日历 · kyan47", "第二个"], events: 1 } });
   store.savePlanVersion({ id: "plan-1", ownerId: ctx.principalId, workspaceId: ctx.workspaceId, version: 1, status: "current", payload: { blocks: [
     { id: "graph_calendar:AAMk1", sourceKey: "acct:cal-uw" }, { id: "graph_calendar:B", sourceKey: "acct:cal-2" }, { id: "mine" }] } });
   // The second calendar was unticked on the computer: its blocks go now, the others stay.
@@ -173,7 +173,23 @@ test("Outlook from the computer: only the fixed fields are kept, a send replaces
   // Nothing ticked any more: the record goes, and the card says nothing.
   await send(calendar, "/api/device/calendar", device, "calendar:cccccccc", { readAt: "2026-11-29T14:00:00.000Z", sources: [] });
   expect(store.getSetting(ctx.workspaceId, "device.calendar")).toBeUndefined();
-  expect(deviceCalendarStatus(ctx.workspaceId)).toBeUndefined();
+  expect(outlookReadStatus(ctx.workspaceId)).toEqual({ hosted: [] });
+});
+
+test("once the site reads an account itself, what the computer sent for it is ignored and never withdraws the site's blocks", async () => {
+  const device = issueDeviceToken(ctx, "device");
+  const event = { id: "AAMk1", title: "ECE 552", start: "2026-11-30T15:00:00.0000000", end: "2026-11-30T16:00:00.0000000" };
+  await send(calendar, "/api/device/calendar", device, "calendar:dddddddd", { readAt: "2026-11-29T12:00:00.000Z", sources: [
+    { key: "acct:cal-uw", label: "日历 · kyan47", events: [event] }, { key: "other:cal-x", label: "日历 · other", events: [] }] });
+  // The hosted worker signed `acct` in and noted it (`calendar.graph.read`).
+  store.setSetting(ctx.workspaceId, "calendar.graph.read", JSON.stringify([{ id: "acct", username: "kyan47@wisc.edu" }]));
+  expect(outlookReadStatus(ctx.workspaceId)).toEqual({ hosted: ["kyan47@wisc.edu"], computer: { readAt: "2026-11-29T12:00:00.000Z", calendars: ["日历 · other"], events: 0 } });
+  store.savePlanVersion({ id: "plan-2", ownerId: ctx.principalId, workspaceId: ctx.workspaceId, version: 1, status: "current", payload: { blocks: [
+    { id: "graph_calendar:AAMk1", sourceKey: "acct:cal-uw" }] } });
+  // The computer now sends only what the site does not read: `acct`'s blocks are the site's own read and stay.
+  expect(await (await send(calendar, "/api/device/calendar", device, "calendar:eeeeeeee", { readAt: "2026-11-29T13:00:00.000Z",
+    sources: [{ key: "other:cal-x", label: "日历 · other", events: [] }] })).json()).toEqual({ ok: true, calendars: 1, events: 0, withdrawn: 0 });
+  expect((store.listPlanVersions(ctx.workspaceId)[0]!.payload as { blocks: Array<{ id: string }> }).blocks.map((block) => block.id)).toEqual(["graph_calendar:AAMk1"]);
 });
 
 test("a repeated key is applied once, a file is kept once by its sha256, and only a device's own file is removed", async () => {

@@ -43,6 +43,12 @@ test("a newly signed-in account arrives with its default calendar ticked and not
   expect(selection.map((entry) => entry.label).sort()).toEqual(["日历 · karolyan1215", "日历 · kyan47"]);
 });
 
+test("on the hosted site an account the computer was reading arrives with the computer's calendars ticked, not the default", async () => {
+  const catalogue = await listCatalogue(session(), store, WORKSPACE, catalogueReader(BOTH));
+  const selection = seedNewAccounts(store, WORKSPACE, catalogue, (accountId) => accountId === "uw-home" ? ["uw-holidays", "gone"] : []);
+  expect(selection.map((entry) => entry.calendarId).sort()).toEqual(["p-default", "uw-holidays"]);
+});
+
 test("seeding never re-ticks a calendar the person unticked", async () => {
   const catalogue = await listCatalogue(session(), store, WORKSPACE, catalogueReader(BOTH));
   seedNewAccounts(store, WORKSPACE, catalogue);

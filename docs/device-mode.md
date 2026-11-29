@@ -35,7 +35,7 @@
 | 授权文件夹 | 授权时已有的文件只列清单，先把清单（相对路径、大小、日期，不含内容）发 `POST /api/device/folder-screen` 由托管站的模型筛（最多留 200 个），只读入留下的；之后新写的文件照常读入。规则（排除、私密文件、凭据）不变，在本机代码里执行（D3，2026-11-22） | `POST /api/device/sources`：每个文件的文字、文件名、原文件 sha256、所属文件夹；排除后发删除 |
 | 本机录音 | 本机 Whisper 转写 | `POST /api/device/recordings`：转写文字和录音的 sha256、时长 |
 | Codex/Claude Code 使用记录 | 原有的时间汇总 | 随活动一起发（只有汇总） |
-| Outlook 日历（只读，2026-11-29） | 本机自己的微软登录读连接前在本机勾选的日历（见下文「Outlook 日历」） | `POST /api/device/calendar`：每个日历的键、名称和日程（id、标题、开始、结束、地点） |
+| Outlook 日历（只读，2026-11-29；托管站还没有这个微软账号的读取登录时才读） | 本机自己的微软登录读连接前在本机勾选的日历（见下文「Outlook 日历」） | `POST /api/device/calendar`：每个日历的键、名称和日程（id、标题、开始、结束、地点） |
 | 授权的 git 仓库的提交（2026-11-24） | 本页「提交记录」列出的仓库（`git.repos`），`git log` 不经 shell，只取提交号、作者时间、提交说明首行、改动的文件名（每条最多 30 个）和是否在默认分支；不读 diff；文件名与说明先过 `maskPrivate` | `POST /api/device/commits`：每条提交一个 `git.commit_seen` 事件（键 `git.commit_seen:<仓库名>:<提交号>`） |
 
 暂存账本就是本机原来的 `data/crossline.db`、原来那个工作区：同意开关、文件夹授权和排除规则都留在本机（文件夹路径只在这台电脑上有意义），在 `/device` 页面设置；发出去的只是结果。
@@ -59,37 +59,41 @@
 - 文件夹里被排除的、疑似私密的、含凭据的文件本机根本不读，也就不会发。
 - 某项同意关掉时，托管站删掉这一项已收到的数据（与本机「关掉即删除」一致）。
 
-### Outlook 日历：本机读，托管站排（2026-11-29）
+### Outlook 日历：托管站读，电脑兜底（2026-11-29）
 
-此前设备模式下谁都不读 UW Outlook：本机 worker 在设备模式下不跑日历同步（`calendar_sync` 属于托管站），托管站又没有微软登录，于是电脑一连上网页版，Outlook 的日程就不再进计划。
+此前设备模式下谁都不读 UW Outlook：本机 worker 在设备模式下不跑日历同步（`calendar_sync` 属于托管站），托管站又没有微软登录，于是电脑一连上网页版，Outlook 的日程就不再进计划。当天先做了一版由电脑读（下文「电脑兜底」），它有两个限制：连着网页版时改不了读哪些日历，电脑关机时不更新。
 
-本人的方向（2026-11-29）：网络读取（订阅日历、IMAP、Google）在托管站跑；密钥只放在跑读取的那一边；电脑只做硬件和文件的事。UW Outlook 选「自由度更高的一边」——电脑睡眠或关机时照常、能在手机上设置——那本该是托管站。核对后托管站现在做不到，所以由本机读：
+本人的方向（2026-11-29）：网络读取在托管站跑；密钥只放在跑读取的那一边；选自由度更高的一边——电脑关机时照常、手机上能设置。所以 Microsoft Graph 改在托管站上按账号跑，读和写都是：
 
-- **托管站没有微软应用。** `deploy/server/make-env.sh`、`ensure-env.sh`、`set-secrets.sh` 都不写 `CROSSLINE_MS_CLIENT_ID`，`graphConfigured()` 为假，托管站的 Graph 卡片本来就不显示（docs/beta-launch.md）。应用 id 只随安装版打进 `release.json`（`scripts/package-installer.ts`、`apps/launcher/src/supervise.ts`；docs/plans/desktop-local-1122.md C2）。
-- **托管站的微软登录是整台服务器一份。** MSAL 缓存只有一个槽（`_machine/msal-graph-cache`，`graphCachePlugin`），归第一个来问的工作区（`graphLoginOwner`）；多账号的托管站上要按账号分开，还要新做一个网页上的读取登录（读取登录现在只有 `scripts/graph-add-account.ts` 的设备码命令，网页上只有写入登录）。
-- 学校租户还可能要求管理员同意（docs/calendar-write-setup.md 第 6 步）；这台电脑上的登录本人已经同意过，令牌就在这台电脑的 DPAPI 缓存里。
+- **托管站有了微软应用。** 与安装版同一个公共客户端（`9acb99fe-…`，租户 `2ca68321-…`，设备码登录，没有客户端密钥），由 `deploy/server/ensure-env.sh`（新服务器由 `make-env.sh`）写进 `/srv/crossline/app.env` 的 `CROSSLINE_MS_CLIENT_ID`、`CROSSLINE_MS_TENANT_ID`；web 和 worker 都读这个文件，`graphConfigured()` 为真，日历卡片出现。
+- **令牌缓存按账号分开。** 安装版照旧一台机器一份（DPAPI 文件，归一个工作区，`graphLoginOwner`）。托管站上每个工作区一份：worker 密钥库里的 `<工作区>/msal-graph-cache`（`graphCachePlugin` 的 `own`，`CROSSLINE_SECRET_KEY` 加密），读取和写入两个会话共用这一份（与安装版一样）；别的账号的会话读不到它（`graph-cache.test.ts`）。删除账号时整个工作区的密钥目录一起删。
+- **网页上的读取登录。** 设置 → 日历与连接 →「读取的日历」卡片里「登录读取账号」：设备码，和写入账号的登录同一个流程（`createWriteLogin` 的 `subject: "calendar.read"`，`/api/calendar/read-login` → `/v1/calendar/read-login`，只在托管站有），授权 User.Read、Calendars.Read、Tasks.Read。登录后立即同步一次，卡片列出这个账号的日历，在网页上（手机上也行）勾选读哪几个（`calendar.sources`，托管站这个工作区自己的）。
+- **托管 worker 读。** 每轮日历同步用这个工作区自己的会话读勾选的日历（`GraphReadSource`，只读），连同订阅日历和电脑还在读的日历（下一条）一起排进计划。第一次接手一个电脑在读的账号时，勾的是电脑在读的那几个日历（`seedNewAccounts` 的 `preferred`），不是默认日历，计划里的日程不会少；键与电脑读时相同（`<账号>:<日历>`），块接得上。
+- **哪一边在读：`calendar.graph.read`。** 托管 worker 每轮记下这个工作区里能拿到读取令牌的微软账号（`[{id, username}]`，变了才写；只为写入登录、没有读取授权的账号不算）。账号设置（`ACCOUNT_SETTINGS`），所以经镜像到达电脑。读者：电脑的 `outlook_read`（不再读这些账号，全部由托管站读时不再发送）；托管站（`deviceCalendarSources` 忽略电脑发来的这些账号的日历，`applyDeviceCalendar` 不因电脑不再发它们而撤块，所以同一个日程不会出现两次，也不会被撤掉）；设置页（「Outlook 由网页版读取：<账号>」）。归属：细节。
+- **写入。** 托管站的 Graph 写入器用这个工作区自己的写入会话，写这个账号的 Crossline 日历（`calendar.write.account`），规则一条不变：只写名为 `Crossline` 的日历，只改本应用建的、本人没改过的事件，只删未来的，预览和预排块从不写。写入账号仍在「日历」卡片上用「获取登录代码」登录。注意：托管站的 `app.env` 若有 `CROSSLINE_AUTO_PUBLISH=off`（`make-env.sh` 最初写的），托管站不会自己定时写任何日历，只在点「发布」或刚登录写入账号时写。
+- **连着网页版的电脑。** `calendar/write-login`、`calendar/read-login` 不再留在本机（`REPLICA_LOCAL_ROUTES`），读和写都转给托管站（`REPLICA_FORWARDED_READS` 管状态的 GET），所以这台电脑的页面和手机上的卡片做的是同一件事。`calendar.write.account`、`calendar.publish.failure`、`calendar.sync.failure` 一并改为账号设置：电脑页面上的「日历」卡片和待确认显示的是托管站的状态，不再是连接前本机留下的「写入未完成」。
 
-要换到托管站，需要：托管站配 `CROSSLINE_MS_CLIENT_ID`/`CROSSLINE_MS_TENANT_ID`、MSAL 缓存按工作区分、网页上的读取登录、确认 UW 租户接受这个应用在服务器上用令牌。那时本机这一项停掉即可。
+#### 电脑兜底：只在托管站还没有这个账号的读取登录时
 
-怎么做：
-
-- **本机：** 设备 worker 每一轮（与文件夹同一个间隔，默认 15 分钟）用本机的读取登录（`createGraphAuthSession` `access: "read"`，同一份 DPAPI 缓存，`apps/worker/src/device/outlook.ts`）读 `calendar.sources` 里勾选的日历（这几个设置是本机的，镜像不覆盖；`Crossline · …` 自己的日历不读），每个日历从头读一遍窗口（过去 7 天到未来 63 天，`calendarView/delta` 读到最后一页），去掉删除和取消的。只读：`GraphReadSource` 没有写的方法，`outlook.test.ts` 检查这个文件不碰 Graph 写入器。本机这个工作区不是这台电脑微软登录的主人（`mayUseGraphLogin`）时不读。
+- **本机：** 设备 worker 每一轮（与文件夹同一个间隔，默认 15 分钟）用本机的读取登录（`createGraphAuthSession` `access: "read"`，同一份 DPAPI 缓存，`apps/worker/src/device/outlook.ts`）读 `calendar.sources` 里勾选的日历（这几个设置是本机的，镜像不覆盖；`Crossline · …` 自己的日历不读），跳过 `calendar.graph.read` 里托管站自己读的账号；一个都不剩时这一轮不读也不发。每个日历从头读一遍窗口（过去 7 天到未来 63 天，`calendarView/delta` 读到最后一页），去掉删除和取消的。只读：`GraphReadSource` 没有写的方法，`outlook.test.ts` 检查这个文件不碰 Graph 写入器。本机这个工作区不是这台电脑微软登录的主人（`mayUseGraphLogin`）时不读。
 - **发什么：** 每个日历的键（`<账号>:<日历>`，与连接前本机读时同一个，所以以前的日程块接得上）、名称，和每个日程的 id、iCalUid、标题、开始、结束、地点；不发正文、参会人、组织者。经发件箱 `POST /api/device/calendar`，`cleanCalendarPayload` 只留这些字段（每次最多 10 个日历、每个 1000 个日程）。内容变了才发，没变每 6 小时发一次（托管站据此显示「最近读取」）；新的一份替换还没发出去的旧的。
 - **读失败不发。** 任何一个日历这一轮读不到（登录过期、断网、限流），这一轮整个不发：少一个日历在托管站看来就是那个日历空了。托管站保留上一次收到的。
-- **托管站：** 收到的一份存在 `device.calendar`（`device.` 开头，镜像不发回本机），替换上一份；托管 worker 的日历同步把其中每个日历当作一个来源（`deviceCalendarSources`，和订阅日历一样每次整份、对自己的块有权威），所以电脑关机时，最近一次读到的日程留在计划里。本机不再发的日历（在本机取消勾选、全部取消时发空列表），它的块立即从计划里移除。
-- **设置页：** 托管站 设置 → 日历与连接 多一张「Outlook 日历」卡片：由这台电脑读取、哪几个日历、多少日程、最近读取时间。
-- 新增：设置键 `device.calendar`（读者：托管 worker 的日历同步 `deviceCalendarSources`、设置页 `deviceCalendarStatus`；归属：细节，只在设置页显示）；设备路由 `POST /api/device/calendar`；设备 worker 的一步 `outlook_read`。无新事件类型、ask 种类、环境变量（`CROSSLINE_MS_CLIENT_ID` 原有）。
+- **托管站：** 收到的一份存在 `device.calendar`（`device.` 开头，镜像不发回本机），替换上一份；托管 worker 的日历同步把其中每个日历当作一个来源（`deviceCalendarSources`，和订阅日历一样每次整份、对自己的块有权威），托管站自己读的账号除外。电脑关机时，最近一次读到的日程留在计划里。本机不再发的日历（在本机取消勾选、全部取消时发空列表），它的块立即从计划里移除，托管站自己读的账号的除外。
+- **设置页：** 托管站 设置 → 日历与连接 的「Outlook 日历」卡片：由这台电脑读取、哪几个日历、多少日程、最近读取时间；只列托管站不读的账号的日历，没有就不显示。
+- 设置键 `device.calendar`（读者：托管 worker 的日历同步 `deviceCalendarSources`、设置页 `outlookReadStatus`；归属：细节）；设备路由 `POST /api/device/calendar`；设备 worker 的一步 `outlook_read`。
 
-**限制：** 连着网页版时改不了读哪些日历（本机页面的日历来源转给托管站，托管站没有微软登录）；要改，先在 `/device` 断开，完整模式下在设置页改，再连上。本机睡眠或关机时日程不更新，只保留最近一次的。
+**这次新增**（2026-11-29，接手到托管站）：设置键 `calendar.graph.read`（读者与归属见上）；路由 `/api/calendar/read-login`、supervisor `/v1/calendar/read-login`（读者：「读取的日历」卡片）；`person.decided` 的 subject `calendar.read`（本人授权托管站读取，审计）；托管站 env 填上原有的 `CROSSLINE_MS_CLIENT_ID`、`CROSSLINE_MS_TENANT_ID`。无新事件类型、ask 种类、环境变量名。对 Outlook 只读；Graph 写入只有原来的 Crossline 日历写入器。
+
+**未核实：** 托管站上的第一次登录还没做过。同一个应用、同一个人，已在安装版同意过的权限不需要再同意；但学校租户的条件访问若按地点或设备拦截设备码登录的令牌（令牌在新加坡的服务器上兑换），第一次登录会报错，那时电脑兜底照常读。
 
 ## 不做的事
 
-设备模式下本机 worker 不启动 Codex，不跑：收集分析、倒推、步骤规划、教程、验收关卡、访谈、邮箱、日历同步与写入（Outlook 的只读读取除外，见上一节）、助手、自动化、夜间飞轮、通知推送。网页的后台循环（自动发布日历、待决快照、主动提醒）在设备模式下也停。
+设备模式下本机 worker 不启动 Codex，不跑：收集分析、倒推、步骤规划、教程、验收关卡、访谈、邮箱、日历同步与写入（Outlook 的只读兜底读取除外，见上一节）、助手、自动化、夜间飞轮、通知推送。网页的后台循环（自动发布日历、待决快照、主动提醒）在设备模式下也停。
 
 ## 已知的损失
 
 - **能在电脑上执行命令的助手**（`crossline-agent`，danger-full-access）只能在本机跑；设备模式下没有它，托管站用的是工具模式的助手。现在不做代理。
-- **Crossline 日历写入（Microsoft Graph）**原来由本机的写入账号完成；设备模式下本机不再发布。需要时在托管站另行设置，或改用订阅日历。
+- **Crossline 日历写入（Microsoft Graph）**原来由本机的写入账号完成；设备模式下本机不再发布，由托管站用这个账号自己的写入登录写（2026-11-29 起，「Outlook 日历」一节）：在 设置 → 日历与连接 的「日历」卡片上用「获取登录代码」登录一次，电脑上和手机上的卡片都转给托管站。
 - **桌面通知**：本机不再弹 Windows 通知；提醒走托管站的网页推送（手机、浏览器）。
 - **文件夹自动归线**是模型工作，本机不做；文件到托管站后按文件名归项目（规则，不用模型）。本人在 `/device` 页面给文件夹选的线会随文件夹信息一起发过去。
 - 小红书收藏读取等「读本人登录」的工作流以后再接到设备上，这次不做。
@@ -136,7 +140,7 @@
 
 - **页面：** 在本机渲染，读本机副本（`apps/web/proxy.ts`）。
 - **写入：** 每条 API 路由都先调 `resolveAccessContext`；在已连接的本机上，过了本机自己的跨站检查和会话之后，它把 POST/PUT/PATCH/DELETE 原样交给设备 worker（`POST /v1/device/forward`，能力令牌签名），由 worker 带设备令牌和 `x-crossline-replica: 1` 发给托管站同一路由，托管站的答复原样作为这条路由的答复（`apps/web/lib/replica.ts` `forwardToPrimary`）。不带 cookie、Origin、本机能力令牌；只带 `content-type`、`accept`、`accept-language`、`if-match`、`if-none-match` 和应用自己的 `x-crossline-*`。JSON 请求和答复里的工作区 id、本人 id、孪生文件 id 在两份之间互换（`apps/worker/src/device/forward.ts`）。
-- **留在本机的写入**（`REPLICA_LOCAL_ROUTES`，前缀按路径段匹配）：`/device` 一族、登录与账号、本机 Codex 登录和模型连接、语言 cookie、节点配对、Graph 写入登录、推送订阅、语音模型与转写、屏幕活动/作息/编程助手时间/摄像头与输入节奏/自启/设备位置/录音/遥测的开关、文件夹授权与排除和「仅本地」与 PDK 词、git 仓库、填表的网站登录和敏感资料、本机浏览器与屏幕、令牌（MCP、健康）、恢复与诊断。其余写入一律转发，新路由默认归托管站，不会被下一批改动流覆盖。`replica.test.ts` 检查每个前缀都是真路由，且先读请求体再取会话的路由（`locale`、`node/pair`）都留在本机。
+- **留在本机的写入**（`REPLICA_LOCAL_ROUTES`，前缀按路径段匹配）：`/device` 一族、登录与账号、本机 Codex 登录和模型连接、语言 cookie、节点配对、推送订阅、语音模型与转写、屏幕活动/作息/编程助手时间/摄像头与输入节奏/自启/设备位置/录音/遥测的开关、文件夹授权与排除和「仅本地」与 PDK 词、git 仓库、填表的网站登录和敏感资料、本机浏览器与屏幕、令牌（MCP、健康）、恢复与诊断。其余写入一律转发，新路由默认归托管站，不会被下一批改动流覆盖。`replica.test.ts` 检查每个前缀都是真路由，且先读请求体再取会话的路由（`locale`、`node/pair`）都留在本机。
 - **转发的读取**（`REPLICA_FORWARDED_READS`）：只有托管 worker 能答的读取（代理、自动化、邮件、导入、日历来源与订阅、表单、研究、模型列表、公共技能安装）。其余读取在本机副本上。
 - **托管站：** 只在托管 beta 上（`CROSSLINE_PUBLIC_BETA=1`）认 `x-crossline-replica`；设备令牌有效时当作本人的请求，`authMethod: "replica"`，走同一套路由和校验（`replicaAccess`）。账号、登录、设备令牌、MCP 令牌、健康令牌、节点配对、邀请（`REPLICA_REFUSED_ROUTES`）一律 403 `REPLICA_ROUTE_REFUSED`——本人保留给已登录浏览器的三件事。安装版的账本里没有设备令牌哈希（镜像不发），也不认这个头。
 - **读己之写：** 托管站答复写入成功后，worker 问 `GET /api/device/seq`（本账号最后一条会发给设备的改动号，托管站自己的 `device.*` 记账跳过，`lastTravellingSeq`），等本机镜像追到这个号再把答复交给页面，最多 5 秒（答复里 `synced`）。读取和被拒的写入不等。
@@ -228,5 +232,5 @@
 3. 等几秒，页面显示「已连接，设备模式」。worker 已自行重启；不需要手动重启网页。若没有守护循环（手动 `pnpm worker` 启动的），重新运行 `scripts/start-crossline.ps1`。
 4. 在 `/device` 页面确认屏幕活动、作息、键鼠节律、录音转写、文件夹的开关与以前一致（它们本来就存在本机，连接不会改）。
 5. 托管站「这台电脑」卡片会显示最后一次收到设备数据的时间。
-6. Outlook 日历不用重新登录：本机原来的微软登录和勾选的日历照用，十几分钟内托管站 设置 → 日历与连接 出现「Outlook 日历 · 由这台电脑读取」。
+6. Outlook 日历：本机原来的微软登录和勾选的日历先照用（电脑兜底），十几分钟内托管站 设置 → 日历与连接 出现「Outlook 日历 · 由这台电脑读取」。要电脑关机时也更新，在「读取的日历」里「登录读取账号」，用同一个微软账号登录一次；之后由托管站读，电脑停止读取。
 - 2026-10-22 设备模式上线（cb29ab7c04）。

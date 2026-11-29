@@ -624,6 +624,8 @@ export async function startCodexSupervisor(options: {
   };
   /** Signing in the account that holds the Crossline calendar by device code: the code goes to the page and the person signs in there. */
   calendarWriteLogin?: { start: (workspaceId: string) => Promise<unknown>; status: (workspaceId: string) => unknown };
+  /** The same for reading (`/v1/calendar/read-login`), into the workspace's own token cache: only on the hosted site. */
+  calendarReadLogin?: { start: (workspaceId: string) => Promise<unknown>; status: (workspaceId: string) => unknown };
   /** Calendars read from a subscription link: added after one read (the link goes to the worker's secret store), and removed. */
   calendarSubscriptions?: {
     add: (workspaceId: string, input: { link: string; label: string }) => Promise<unknown>;
@@ -1151,13 +1153,15 @@ export async function startCodexSupervisor(options: {
         } finally { syncing.delete(callerWorkspaceId); }
         return;
       }
-      if (pathname === "/v1/calendar/write-login" && options.calendarWriteLogin && (request.method === "GET" || request.method === "POST")) {
-        if (request.method === "GET") { sendJson(response, 200, options.calendarWriteLogin.status(callerWorkspaceId)); return; }
+      const calendarLogin = pathname === "/v1/calendar/write-login" ? options.calendarWriteLogin
+        : pathname === "/v1/calendar/read-login" ? options.calendarReadLogin : undefined;
+      if (calendarLogin && (request.method === "GET" || request.method === "POST")) {
+        if (request.method === "GET") { sendJson(response, 200, calendarLogin.status(callerWorkspaceId)); return; }
         if (request.headers.origin || !request.headers["content-type"]?.startsWith("application/json")) {
           sendJson(response, 403, { blocker: { code: "CALENDAR_REQUEST_FORBIDDEN", message: "Use the local Web API" } });
           return;
         }
-        sendJson(response, 200, await options.calendarWriteLogin.start(callerWorkspaceId));
+        sendJson(response, 200, await calendarLogin.start(callerWorkspaceId));
         return;
       }
       if (request.method === "POST" && pathname === "/v1/calendar/publish" && options.publishCalendar) {

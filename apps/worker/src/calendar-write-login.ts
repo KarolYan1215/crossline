@@ -24,8 +24,16 @@ export const safeVerificationUri = (value: string): string | undefined => {
   try { const url = new URL(value); return url.protocol === "https:" && SAFE_HOSTS.has(url.hostname) ? url.toString() : undefined; } catch { return undefined; }
 };
 
-export function createWriteLogin(store: CrosslineStore, deps: { session: () => Promise<WriteLoginSession | undefined>; ownerOf: (workspaceId: string) => string;
-  now?: () => Date }) {
+/**
+ * The same login for reading (2026-11-29, docs/device-mode.md 「Outlook 日历」): `subject: "calendar.read"` signs an account in to the read
+ * session (Calendars.Read, Tasks.Read, User.Read) and sets no writer account; the calendar list then offers its calendars. `session` is
+ * asked per workspace: on the hosted site each account has its own token cache. `refuse` names why this workspace may not sign in here
+ * (an installed copy's sign-in belongs to one account); `onDone` runs after a sign-in went through.
+ */
+export function createWriteLogin(store: CrosslineStore, deps: { session: (workspaceId: string) => Promise<WriteLoginSession | undefined>; ownerOf: (workspaceId: string) => string;
+  now?: () => Date; subject?: "calendar.write" | "calendar.read"; refuse?: (workspaceId: string) => { code: string; message: string } | undefined;
+  onDone?: (workspaceId: string) => void }) {
+  const subject = deps.subject ?? "calendar.write";
   const states = new Map<string, WriteLoginState>();
   const now = () => deps.now?.() ?? new Date();
   return {
@@ -35,7 +43,9 @@ export function createWriteLogin(store: CrosslineStore, deps: { session: () => P
       const current = states.get(workspaceId);
       if (current?.state === "waiting") return current;
       const t = tOfWorkspace(store, workspaceId);
-      const session = await deps.session();
+      const refused = deps.refuse?.(workspaceId);
+      if (refused) return { state: "failed", ...refused };
+      const session = await deps.session(workspaceId);
       if (!session) return { state: "failed", code: "GRAPH_NOT_CONFIGURED", message: t("本机没有配置 Microsoft 日历。") };
       return await new Promise<WriteLoginState>((resolve) => {
         void session.loginWithDeviceCode((info) => {
@@ -47,11 +57,12 @@ export function createWriteLogin(store: CrosslineStore, deps: { session: () => P
         }).then(async (signedIn) => {
           const account = (await session.listAccounts()).find((entry) => entry.username.toLowerCase() === signedIn.username.toLowerCase());
           if (!account) { states.set(workspaceId, { state: "failed", code: "ACCOUNT_NOT_IN_CACHE", message: t("登录完成，但没有找到这个账号，请重试。") }); return; }
-          store.setSetting(workspaceId, WRITE_ACCOUNT, account.id);
-          // Provenance only: that an account was chosen for writing, not which address.
-          store.appendEvent({ ownerId: deps.ownerOf(workspaceId), workspaceId, idempotencyKey: `calendar.write.authorized:${Date.now()}`,
-            type: "person.decided", entityId: workspaceId, payload: { via: "device_code", subject: "calendar.write", decision: "authorized" } });
+          if (subject === "calendar.write") store.setSetting(workspaceId, WRITE_ACCOUNT, account.id);
+          // Provenance only: that an account was signed in for writing or reading, not which address.
+          store.appendEvent({ ownerId: deps.ownerOf(workspaceId), workspaceId, idempotencyKey: `${subject}.authorized:${Date.now()}`,
+            type: "person.decided", entityId: workspaceId, payload: { via: "device_code", subject, decision: "authorized" } });
           states.set(workspaceId, { state: "done", at: now().toISOString() });
+          deps.onDone?.(workspaceId);
         }).catch((error: unknown) => {
           const failed: WriteLoginState = { state: "failed", code: "GRAPH_LOGIN_FAILED",
             message: (error as { errorCode?: string } | undefined)?.errorCode === "expired_token" ? t("代码已过期，请重新开始。") : t("登录没有完成，请重试。") };

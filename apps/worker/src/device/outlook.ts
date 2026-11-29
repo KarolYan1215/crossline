@@ -1,5 +1,5 @@
 import { createGraphAuthSession, GraphReadSource, type GraphCredentialProvider, type GraphDeltaPage } from "@crossline/connectors";
-import { DEVICE_LIMITS, type DeviceCalendarPayload, type DeviceCalendarSource, type Locale } from "@crossline/core";
+import { DEVICE_LIMITS, GRAPH_READ_ACCOUNTS_SETTING, readGraphReadAccounts, type DeviceCalendarPayload, type DeviceCalendarSource, type Locale } from "@crossline/core";
 import type { CrosslineStore } from "@crossline/db";
 // The stored calendar choice and whose the sign-in is: ledger reads only, no model, no plan (`device-mode.test.ts` admits this one import).
 import { mayUseGraphLogin, readSelection, sourceKey } from "../calendar-sources";
@@ -43,13 +43,20 @@ async function readWhole(reader: OutlookReader) {
  * What to send: every ticked calendar read whole, or nothing at all when this computer's sign-in belongs to another of its accounts or any
  * calendar failed this pass — a partial send would read on the site as that calendar emptied. An empty list (every calendar unticked here)
  * is sent, and takes the blocks it gave out of the hosted plan.
+ *
+ * A fallback since the hosted site reads Outlook itself (2026-11-29): an account it has its own read sign-in for (`calendar.graph.read`,
+ * mirrored here) is not read on this computer, and once every ticked calendar is of such an account nothing is sent at all.
  */
 export async function readOutlook(store: CrosslineStore, workspaceId: string, session: OutlookSession,
   makeReader: (credential: GraphCredentialProvider, calendarId: string) => OutlookReader, now = new Date()):
   Promise<{ payload: DeviceCalendarPayload } | { failed: string } | undefined> {
   if (!mayUseGraphLogin(store, workspaceId)) return undefined;
+  const hosted = new Set(readGraphReadAccounts(store.getSetting(workspaceId, GRAPH_READ_ACCOUNTS_SETTING)).map((account) => account.id));
+  const ticked = readSelection(store, workspaceId).filter((item) => !item.label.startsWith("Crossline · "));
+  const mine = ticked.filter((item) => !hosted.has(item.accountId));
+  if (hosted.size && !mine.length) return undefined;
   const sources: DeviceCalendarSource[] = [];
-  for (const entry of readSelection(store, workspaceId).filter((item) => !item.label.startsWith("Crossline · ")).slice(0, DEVICE_LIMITS.calendars)) {
+  for (const entry of mine.slice(0, DEVICE_LIMITS.calendars)) {
     const key = sourceKey(entry.accountId, entry.calendarId);
     let items: GraphDeltaPage["items"];
     try { items = await readWhole(makeReader(session.credentialFor(entry.accountId), entry.calendarId)); }

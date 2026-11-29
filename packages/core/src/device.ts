@@ -246,6 +246,26 @@ export function readDeviceCalendar(raw: string | null | undefined): DeviceCalend
 }
 
 /**
+ * The Microsoft accounts the hosted site reads itself, with this account's own sign-in there (docs/device-mode.md 「Outlook 日历」): the
+ * hosted worker writes it as it reads, listing only accounts whose read token it can get. An account setting, so a linked computer
+ * receives it through the mirror. Readers: the computer's `outlook_read`, which stops reading those accounts (and stops sending once none
+ * is left); the hosted side, which ignores what the computer sent for them (`deviceCalendarSources`, `applyDeviceCalendar`); and the
+ * Settings calendar card, which says which side reads. Home: details.
+ */
+export const GRAPH_READ_ACCOUNTS_SETTING = "calendar.graph.read";
+export type GraphReadAccount = { id: string; username: string };
+export function readGraphReadAccounts(raw: string | null | undefined): GraphReadAccount[] {
+  try {
+    return list(JSON.parse(raw || "[]"), 50).flatMap((item) => {
+      const row = obj(item);
+      return typeof row.id === "string" && row.id ? [{ id: row.id, username: str(row.username, 200) }] : [];
+    });
+  } catch { return []; }
+}
+/** Whether a calendar source key (`<account>:<calendar>`) belongs to an account the hosted site reads itself. */
+export const readByHostedGraph = (key: string, accounts: readonly GraphReadAccount[]) => accounts.some((account) => key.startsWith(`${account.id}:`));
+
+/**
  * The primary site's address as the device keeps it: its origin only, over https — or plain http on this machine itself, for tests and a
  * local trial. Anything else (another scheme, credentials in the address, a path someone pasted with the token in it) is refused.
  */

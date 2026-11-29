@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  CALENDAR_SUBSCRIPTIONS_SETTING, DEVICE_CALENDAR_SETTING, readDeviceCalendar, readSubscriptions, subscriptionSecretName, subscriptionSourceKey, tFor, type CalendarSubscription, type Locale
+  CALENDAR_SUBSCRIPTIONS_SETTING, DEVICE_CALENDAR_SETTING, GRAPH_READ_ACCOUNTS_SETTING, readByHostedGraph, readDeviceCalendar, readGraphReadAccounts, readSubscriptions, subscriptionSecretName, subscriptionSourceKey, tFor, type CalendarSubscription, type Locale
 } from "@crossline/core";
 import { localeOf } from "./locale";
 import { icalAddress, readIcal, type SecretStore } from "@crossline/connectors";
@@ -30,9 +30,12 @@ export const hasSubscriptions = (store: CrosslineStore, workspaceId: string) => 
 /**
  * The Outlook calendars a linked computer read and sent (docs/device-mode.md 「Outlook 日历」, `device.calendar`), one source each. Like a
  * subscription, every read is the calendar whole and authoritative for its own blocks: what the computer sent last, kept while it is off.
+ * A calendar of an account this site reads itself (`calendar.graph.read`) is left out: the site's own read has the same key, and the
+ * computer's copy would put every event in twice.
  */
 export function deviceCalendarSources(store: CrosslineStore, workspaceId: string): CalendarSource[] {
-  return (readDeviceCalendar(store.getSetting(workspaceId, DEVICE_CALENDAR_SETTING))?.sources ?? []).map((source) => ({
+  const hosted = readGraphReadAccounts(store.getSetting(workspaceId, GRAPH_READ_ACCOUNTS_SETTING));
+  return (readDeviceCalendar(store.getSetting(workspaceId, DEVICE_CALENDAR_SETTING))?.sources ?? []).filter((source) => !readByHostedGraph(source.key, hosted)).map((source) => ({
     key: source.key, label: source.label,
     reader: { pullCalendar: async () => ({ items: source.events.map((event) => ({ provider: "graph_calendar", externalId: event.id, title: event.title,
       start: event.start, end: event.end, ...(event.iCalUid ? { iCalUid: event.iCalUid } : {}), ...(event.location ? { location: event.location } : {}) })) }) }

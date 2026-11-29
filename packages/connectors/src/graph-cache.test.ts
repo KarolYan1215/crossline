@@ -23,3 +23,23 @@ test("on a Linux server the Microsoft sign-ins are one encrypted file under the 
   expect(held).toContain("person@example.com");
   await expect(graphCachePlugin(undefined, "linux", { CROSSLINE_DATA_DIR: dir })).rejects.toThrow("GRAPH_CACHE_NEEDS_SECRET_KEY");
 });
+
+test("on the hosted site each workspace has its own cache: one account's sign-in is never read for another", async () => {
+  const slots = new Map<string, string>();
+  const store = { read: async (workspaceId: string, name: string) => slots.get(`${workspaceId}/${name}`),
+    write: async (workspaceId: string, name: string, value: string) => { slots.set(`${workspaceId}/${name}`, value); },
+    remove: (workspaceId: string, name: string) => { slots.delete(`${workspaceId}/${name}`); } };
+  const signedIn = { deserialize: () => undefined, serialize: () => JSON.stringify({ Account: { a: { username: "a@example.edu" } } }) };
+  await (await graphCachePlugin(undefined, "linux", {}, { store, workspaceId: "ws_a" })).afterCacheAccess({ cacheHasChanged: true, tokenCache: signedIn } as never);
+  expect([...slots.keys()]).toEqual(["ws_a/msal-graph-cache"]);
+  let heldByB: string | undefined;
+  await (await graphCachePlugin(undefined, "linux", {}, { store, workspaceId: "ws_b" }))
+    .beforeCacheAccess({ cacheHasChanged: false, tokenCache: { deserialize: (text: string) => { heldByB = text; } } } as never);
+  expect(heldByB).toBeUndefined();
+  let heldByA = "";
+  await (await graphCachePlugin(undefined, "linux", {}, { store, workspaceId: "ws_a" }))
+    .beforeCacheAccess({ cacheHasChanged: false, tokenCache: { deserialize: (text: string) => { heldByA = text; } } } as never);
+  expect(heldByA).toContain("a@example.edu");
+  // The machine's slot is not touched, and no CROSSLINE_SECRET_KEY is asked for beyond the store's own.
+  expect(slots.has("_machine/msal-graph-cache")).toBe(false);
+});

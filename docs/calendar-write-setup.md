@@ -52,7 +52,9 @@
 
 只写名为 `Crossline` 的日历，规则不变（`connectorWritePolicy`）。可选：没有配置 Entra 应用的站点不显示这一项。
 
-托管版（Linux）也能用：令牌缓存在 Windows 上用 DPAPI；在 Linux 上用 `CROSSLINE_SECRET_KEY` 加密写进 `CROSSLINE_DATA_DIR` 下的密钥文件（槽 `_machine/msal-graph-cache`）。没有 `CROSSLINE_SECRET_KEY` 时登录直接报 `GRAPH_CACHE_NEEDS_SECRET_KEY`，不会明文落盘。
+托管版（Linux）也能用：令牌缓存在 Windows 上用 DPAPI；在 Linux 上用 `CROSSLINE_SECRET_KEY` 加密写进 `CROSSLINE_DATA_DIR` 下的密钥文件。没有 `CROSSLINE_SECRET_KEY` 时登录直接报 `GRAPH_CACHE_NEEDS_SECRET_KEY`，不会明文落盘。
+
+托管站上按账号（2026-11-29，docs/device-mode.md「Outlook 日历」）：每个工作区自己一份缓存（worker 密钥库的 `<工作区>/msal-graph-cache`），写入会话和读取会话共用它，别的账号用不到；安装版照旧整台机器一份（DPAPI 文件，或 Linux 上的 `_machine/msal-graph-cache`）。托管站的应用 id 由 `deploy/server/ensure-env.sh` 写进 `app.env`（与安装版同一个公共客户端）。写入账号在「日历」卡片上「获取登录代码」登录；连着网页版的电脑和手机上的这张卡片都转给托管站（`calendar/write-login` 不再留在本机）。读取账号在「读取的日历」卡片上「登录读取账号」登录（只在托管站，安装版仍用 `scripts/graph-add-account.ts`）。写入的规则一条不变。托管站若设了 `CROSSLINE_AUTO_PUBLISH=off`，不会自己定时写，只在点「发布」或刚登录写入账号时写。
 
 ### Entra 门户配置清单
 
@@ -62,8 +64,8 @@
 4. 「身份验证」→「高级设置」→「允许公共客户端流」设为「是」并保存（登录用设备码流程）。
 5. 「API 权限」→ 添加权限 → Microsoft Graph → 委托的权限 → 勾选 `User.Read`、`Calendars.ReadWrite`（读取同步还要 `Calendars.Read`、`Tasks.Read`）。
 6. 学校、公司租户常禁止用户自行同意第三方应用：登录时出现「需要管理员批准」就要请租户管理员在「企业应用程序」里对该应用「授予管理员同意」，或换个人账号。
-7. 托管版设置 `CROSSLINE_SECRET_KEY`（与其他密钥共用）和 `CROSSLINE_DATA_DIR`，重启服务。
-8. 本机：仓库根目录运行 `pnpm exec tsx scripts/graph-write-login.ts`，按提示打开网址、输入设备码；同意页应写着「读取和写入你的日历」。成功后账号记入 `calendar.write.account`，「Microsoft 日历」一项默认开启。
+7. 托管版设置 `CROSSLINE_SECRET_KEY`（与其他密钥共用）和 `CROSSLINE_DATA_DIR`，重启服务（`ensure-env.sh` 同时写好 `CROSSLINE_MS_CLIENT_ID`、`CROSSLINE_MS_TENANT_ID`）。
+8. 本机：仓库根目录运行 `pnpm exec tsx scripts/graph-write-login.ts`，按提示打开网址、输入设备码；同意页应写着「读取和写入你的日历」。成功后账号记入 `calendar.write.account`，「Microsoft 日历」一项默认开启。托管站：在 设置 → 日历与连接 的「日历」卡片上「获取登录代码」，做同样的事。
 
 ## 清空数据之后（2026-11-17）
 

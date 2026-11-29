@@ -109,3 +109,9 @@ ensure /srv/crossline/app.env CROSSLINE_AI_OUTPUT_DIR /data/ai-output
 # The sandboxed shell assistant for every account (docs/personal-agent.md §8; the owner's decision of 2026-11-04). run.sh gives only the
 # worker container the seccomp and AppArmor profiles bubblewrap needs; the host's user-namespace restriction stays on.
 ensure /srv/crossline/app.env CROSSLINE_SANDBOX_SHELL on
+# Microsoft Graph on this site, per account (the owner's direction of 2026-11-29, docs/device-mode.md 「Outlook 日历」): the reading of
+# each person's chosen Outlook calendars and the writer of their Crossline calendar run here, each account with its own token cache in the
+# worker's secret store. The app is the public client the installed copy already uses (device-code sign-in, no client secret); its ids
+# are not secrets. With these set, graphConfigured() is true and the calendar cards offer the sign-ins.
+ensure /srv/crossline/app.env CROSSLINE_MS_CLIENT_ID 9acb99fe-fcc7-447b-9e70-2a11781fc507
+ensure /srv/crossline/app.env CROSSLINE_MS_TENANT_ID 2ca68321-0eda-4908-88b2-424a8cb4b0f9
