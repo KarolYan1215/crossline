@@ -851,9 +851,14 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     // questions behind the model's back (plain terms, 「还在记录」, a card said twice, 「除了前面讲过的那件」, the closing question after
     // 「没有了」) are the Skill's alone since the 2026-11-14 audit: each rewrite misread someone (「没什么好说的，但我最近很焦虑」 closed the
     // round), and the person's own 「硬约束」 was replaced in what they read.
-    const output = { ...roundOut, reply: safetyRound(roundOut) ? safetyReplyOnly(roundOut.reply) : roundOut.reply };
+    // A question the round says the reply asked (`mark_round`'s `asked`, the reply's own words) that the reply does not hold: the model's
+    // own words, put at its end, since the person answers what they read (the owner's interview, 2026-11-28: the reply was 「已收到。」 and
+    // the next question was only in `asked`).
+    const unsaid = safetyRound(roundOut) ? [] : desk.asked.map((item) => item.text).filter((text) => !locateQuote(roundOut.reply ?? "", text));
+    const output = { ...roundOut, reply: safetyRound(roundOut) ? safetyReplyOnly(roundOut.reply)
+      : unsaid.length ? [roundOut.reply?.trim() ?? "", ...unsaid].filter(Boolean).join("\n\n") : roundOut.reply };
     // What the person will not see of what the model wrote (only what still failed after the repairs), and what the app put beside it.
-    const edits: RoundEdits = { removed: desk.problems.map((why) => ({ text: "", why: `not shown: ${why}` })), added: filing.map((question) => question.text) };
+    const edits: RoundEdits = { removed: desk.problems.map((why) => ({ text: "", why: `not shown: ${why}` })), added: [...filing.map((question) => question.text), ...unsaid] };
     if (edits.removed.length || edits.added.length) store.appendEvent({ ownerId, workspaceId,
       idempotencyKey: `onboarding:round-edited:${sessionId}:${replyId}:${heardAt}`, type: "onboarding.changed", entityId: sessionId,
       payload: { replyId, ...edits, change: "round_edited" } });

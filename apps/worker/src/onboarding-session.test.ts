@@ -1295,3 +1295,20 @@ test("a rebuilt thread is sent the files within the reading budget; the rest are
   expect(announced.length).toBeGreaterThan(0);
   expect(announced.length).toBeLessThan(6);
 });
+
+// The owner's interview, 2026-11-28 (seq 166): the reply was only 「已收到。」 and the next question sat in `asked`, so it was never seen.
+test("a question the round says the reply asked but the reply left out is put at the reply's end, in the model's words", async () => {
+  let calls = 0;
+  const marks: AgentScript = async ({ ask }) => {
+    calls += 1;
+    await ask("item/tool/call", { callId: `m${calls}`, tool: "mark_round", arguments: calls === 1 ? { stage: "energy" } : { stage: "energy",
+      asked: [{ text: "周末的时间给了哪条线？", gist: "周末给哪条线", repeats: 0, followUp: false },
+        { text: "你备考先做什么？", gist: "备考第一步", repeats: 0, followUp: false }] } });
+  };
+  const { rpc } = fakeRuntime([turn(), "已收到。你备考先做什么？"], { script: marks });
+  const run = createOnboardingSessionRunner(store, workspaceId, "C:\repo", () => rpc, { extract: "off" });
+  await run({ sessionId: "s", text: "先说经历" });
+  await run({ sessionId: "s", text: "周末一般在家。" });
+  const content = store.listOnboardingMessages(workspaceId, "s").at(-1)!.content as { reply: string };
+  expect(content.reply).toBe("已收到。你备考先做什么？\n\n周末的时间给了哪条线？");
+});

@@ -218,9 +218,12 @@ The interview spent the owner's quota in under an hour. The lanes run per reply 
 
 ## The owner's interview: detail drift and 「日程」 (2026-11-28)
 
-On the installed app `completeness` stood at 0.79 for 24 rounds with `missing` 「还没谈到「日程」」 and 「验证或推翻的推断还不到 5 条（现有 1 条）」, while the dialogue went down a chain of one-step emotion follow-ups and asked whether 79 hours over a 78-hour week should come off one line. Two causes, both fixed:
+On the installed app `completeness` stood at 0.79 for 24 rounds with `missing` 「还没谈到「日程」」 and 「验证或推翻的推断还不到 5 条（现有 1 条）」, while the dialogue went down a chain of one-step emotion follow-ups and asked whether 79 hours over a 78-hour week should come off one line. Four causes, all fixed:
 
 1. *「日程」 could never count.* `orientation` is the start standard's own checklist; the Skill asks those facts inside the other parts and never gives them a round, so no round was marked `orientation`. `interviewCompleteness` now counts it walked once the start standard stands (`interview-completeness.test.ts`, `onboarding-standing.test.ts`).
 2. *The dialogue never saw what was missing.* `ready_for_milestones 还差` lived only in the progress header, which a later round reads through `read_interview_state` and need not. Every round's note now carries 「画像还差：…」 once the start standard stands (`readyStillMissing`), and the Skill's 「先补齐，再往深问」 says to close it first: move to a part not walked, put out the prepared cards or ask the open hypotheses together, ask the missing dimensions, propose a trial; at most three layers down a topic already covered while the list is open. Schedule facts and inferences are asked as a batch of question cards in one round; small arithmetic gaps in hours are recorded as given.
+
+3. *A 「确认」 in chat settled nothing.* The dialogue put five inferences in its reply's own words and the person answered 「确认」 to each; all stayed `open`, because each reply went to the extraction with only the cards' questions. Each reply now goes with `said` (the dialogue's reply just before it, not after a safety round) and the reply's own `asked`, and the extraction Skill sets the hypothesis it answers to `supported` or `refuted` (`onboarding-extract.test.ts`).
+4. *A reply without its question.* Once the reply was only 「已收到。」 while `mark_round`'s `asked` held the next question; a question in `asked` that the reply does not hold is now put at its end in the model's words, and listed in the round's `onboarding.changed` edits.
 
 The dialogue says once, in the round the start standard first stands, that 「结束并出报告」 may be pressed any time from now on (the opening card and the right column already say it in the interface). The ledger snapshot now goes once per stretch of context (docs/token-economy.md §7).

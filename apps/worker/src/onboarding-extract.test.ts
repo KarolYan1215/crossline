@@ -534,3 +534,20 @@ test.each(["extract-r17-sentence-before-object", "extract-r17-root-brace-missing
     expect(prompts().filter((prompt) => prompt.includes(EXTRACT))).toHaveLength(1);
     expect(readExtractState(store, workspaceId, "s")).toMatchObject({ upTo: 1, failures: 0 });
   });
+
+// The owner's interview, 2026-11-28: five inferences put in the reply's own words and answered 「确认」 each stayed `open`, because the
+// extraction saw only the cards' questions beside the person's 「确认」.
+test("each reply goes to the extraction with what the dialogue said just before it, and the questions the reply asked in its own words", async () => {
+  const inference = "你备考先做往年题、学新东西先看入门视频：我推断你倾向先用一个具体样例定方向，再补原理。可以确认、推翻或补充吗？";
+  const asking = JSON.stringify({ reply: inference, questions: [], asked: [{ text: "可以确认、推翻或补充吗？", gist: "先样例后原理", repeats: 0, followUp: false }],
+    coverage: [], nextAction: "ask", stage: "energy" });
+  const { rpc, prompts } = runtime([asking, round], [facts(), facts()]);
+  const run = createOnboardingSessionRunner(store, workspaceId, "C:\repo", () => rpc, { extract: "await" });
+  await run({ sessionId: "s", text: "备考我先做往年题。" });
+  await run({ sessionId: "s", text: "确认" });
+  const second = prompts().filter((prompt) => prompt.includes(EXTRACT)).at(-1)!;
+  const reply = (JSON.parse(second.slice(second.indexOf("{"))) as { replies: Array<{ id: string; asked: string[]; said?: string; sentences: string }> })
+    .replies.find((item) => item.sentences.includes("确认"))!;
+  expect(reply.said).toBe(inference);
+  expect(reply.asked).toContain("可以确认、推翻或补充吗？");
+});

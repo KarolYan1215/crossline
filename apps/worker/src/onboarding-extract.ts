@@ -45,6 +45,8 @@ export const PREP_SESSION = "prep";
 /** A run reads at most this much of each file, and this much in all; the rest of a file waits for the next run (`EXTRACT_OFFSETS_SETTING`). */
 const TEXT_PER_DOCUMENT = 14_000;
 const TEXT_TOTAL = 60_000;
+/** The dialogue's reply sent beside the person's answer to it (a reply is 100–300 characters by the Skill; a long one is cut). */
+const SAID_MAX = 1_500;
 const DOCUMENTS_PER_RUN = 12;
 /** Replies one run reads at most; more wait for the next run, which follows at once. The portrait's lanes read more at a time. */
 const REPLIES_PER_RUN = 6;
@@ -277,10 +279,15 @@ export function createOnboardingExtractor(store: CrosslineStore, workspaceId: st
     const replies = pendingReplies.map((message) => {
       const about = notes ? String((message.content as { about?: string }).about ?? "") : "";
       const asked = messages.filter((other) => other.role === "assistant" && other.seq < message.seq).at(-1);
+      const round = asked?.content as { reply?: string; safety?: boolean; questions?: Array<{ text?: string }>; asked?: Array<{ text?: string }> } | undefined;
+      // The cards' questions and the ones the reply asked in its own words (`mark_round`'s `asked`).
       const questions = notes ? (about ? [about] : [])
-        : ((asked?.content as { questions?: Array<{ text?: string }> } | undefined)?.questions ?? []).map((question) => String(question.text ?? "")).filter(Boolean);
+        : [...new Set([...(round?.questions ?? []), ...(round?.asked ?? [])].map((question) => String(question.text ?? "")).filter(Boolean))];
+      // The dialogue's own reply, which the person was answering: an inference put in words and answered 「确认」 is read against it. Not
+      // after a safety round, which answers a disclosure.
+      const said = !notes && round?.reply && !round.safety ? { said: round.reply.slice(0, SAID_MAX) } : {};
       if (hidden.has(`reply-${message.seq}`)) return { id: `reply-${message.seq}`, asked: questions, sentences: DISCLOSURE_PLACEHOLDER };
-      return { id: `reply-${message.seq}`, asked: questions, sentences: numberedText(cite(`reply-${message.seq}`, replySentences(message))) };
+      return { id: `reply-${message.seq}`, asked: questions, ...said, sentences: numberedText(cite(`reply-${message.seq}`, replySentences(message))) };
     });
     let left = TEXT_TOTAL;
     /** Where each file taken continues next run, when this run does not reach its end. */
