@@ -26,7 +26,8 @@ import { backupBeforeLink, mirrorPass, nextMirrorDelay } from "./mirror";
 import { createOfflineQueue, createReachability, isUnreachable } from "./offline";
 import { DEVICE_PASSES } from "./mode";
 import { createOutbox, type OutboxItem, type SendResult } from "./outbox";
-import { activityItem, commitItems, readDeviceState, recordingItems, reviveDocuments, sourceItems, tooLargeForSite, writeDeviceState, type QueuedItem } from "./payloads";
+import { outlookReaders, outlookSession, readOutlook } from "./outlook";
+import { activityItem, calendarItem, commitItems, readDeviceState, recordingItems, reviveDocuments, sourceItems, tooLargeForSite, writeDeviceState, type QueuedItem } from "./payloads";
 import { startDeviceServer } from "./server";
 import { createDeviceCodexAccount } from "./codex-account";
 /** The secret store's folder for what the node keeps for the hosted account (the vault of sensitive profile items). */
@@ -163,6 +164,22 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
     queue(commitItems(read.commits));
     saveGitSeen(store, owner, read.seen);
     if (read.commits.length) log({ type: "device.commits", commits: read.commits.length });
+  };
+
+  // The Outlook calendars ticked here before linking (docs/device-mode.md 「Outlook 日历」): the site has no Microsoft app, so this
+  // computer reads them with its own sign-in — read-only — and sends the events; the token never leaves it.
+  const outlookSignIn = owner ? await outlookSession().catch((error: unknown) => {
+    log({ type: "device.outlook_unavailable", message: error instanceof Error ? error.message : String(error) });
+    return undefined;
+  }) : undefined;
+  const outlookReader = outlookReaders(() => owner ? localeOf(store, owner) : undefined);
+  const outlook = async () => {
+    if (!owner || !outlookSignIn) return;
+    const read = await readOutlook(store, owner, outlookSignIn, outlookReader);
+    if (!read) return;
+    if ("failed" in read) { log({ type: "device.outlook_failed", code: read.failed }); return; }
+    const item = calendarItem(read.payload, state);
+    if (item) { queue([item]); log({ type: "device.outlook", calendars: read.payload.sources.length, events: read.payload.sources.reduce((n, s) => n + s.events.length, 0) }); }
   };
 
   // What a phone may reach here besides sessions (docs/plans/remote-control-1122.md §6.3–§6.4): this computer's authorised folders, read
@@ -303,6 +320,7 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
     await step("folders", folders);
     await step("agent_history", history);
     await step("git_commits", commits);
+    await step("outlook_read", outlook);
     await step("activity", activity);
     state.lastPassAt = new Date().toISOString();
     await step("state", () => writeDeviceState(deviceDir, state));

@@ -17,6 +17,7 @@ import { Tag } from "../ui/tag";
 import { graphConfigured, isHostedBeta } from "../../lib/hosting";
 import { tOf } from "../../lib/locale";
 import { publicBaseUrl } from "../../lib/public-url";
+import { deviceCalendarStatus } from "../../lib/device";
 
 /**
  * The calendar as one module (it was two cards that did not mention each other): which calendars are read, the last sync, and
@@ -35,6 +36,8 @@ export function CalendarModule({ ctx }: { ctx: AccessContext }) {
   const store = getStore();
   const token = store.getSetting(ctx.workspaceId, CALENDAR_FEED_TOKEN_SETTING);
   const base = publicBaseUrl();
+  // Read by the linked computer and sent here (docs/device-mode.md 「Outlook 日历」): this site has no Microsoft sign-in of its own.
+  const outlook = deviceCalendarStatus(ctx.workspaceId);
   return <div className="st-modules">
     <div id="calendar-write"><CalendarWritePaths initial={writePathStatuses(ctx)} feedUrl={token ? `${base}/api/calendar/feed/${token}.ics` : ""}
       recipient={store.getSetting(ctx.workspaceId, CALENDAR_IMIP_RECIPIENT_SETTING) ?? ""} graphAvailable={graph} /></div>
@@ -55,6 +58,13 @@ export function CalendarModule({ ctx }: { ctx: AccessContext }) {
       {failure && <div className="st-row"><span className="st-row-label">{t("写入未完成")}<small>{localStamp(failure.at, zone)} · {failure.text}{failure.relogin
         ? t("。用上面的「获取登录代码」重新登录后会自动重试") : ""}{t("。其他日历未受影响。")}</small></span>
         <a href="/approvals#asks">{t("去处理")}</a></div>}
+    </section>}
+    {outlook && <section className="st-card" aria-label={t("Outlook 日历")}>
+      <header><h3>{t("Outlook 日历")}</h3></header>
+      <div className="st-row"><span className="st-row-label">{t("由这台电脑读取")}<small>{[
+        t("{{calendars}}：{{count}} 个日程", { calendars: outlook.calendars.join(" / "), count: outlook.events }),
+        t("最近读取 {{when}}", { when: localStamp(outlook.readAt, zone) })].join(" · ")}{t("。电脑用它自己的微软登录只读，不写入；电脑关机时保留最近一次读到的日程。要改读哪些日历，断开连接后在这台电脑上改。")}</small></span>
+        <Tag tone="ok">{t("只读")}</Tag></div>
     </section>}
     <CalendarApps />
     <div id="calendar-subscriptions"><CalendarSubscriptions /></div>

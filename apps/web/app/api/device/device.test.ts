@@ -13,6 +13,8 @@ vi.mock("../../../lib/access-guard", () => ({
 import { issueDeviceToken } from "../../../lib/energy";
 import { TEST_CTX } from "../../../lib/test-support";
 import { POST as activity } from "./activity/route";
+import { POST as calendar } from "./calendar/route";
+import { deviceCalendarStatus } from "../../../lib/device";
 import { POST as commits } from "./commits/route";
 import { GET as computeStatus, POST as compute } from "./compute/route";
 import { GET as linkStatus, POST as link } from "./link/route";
@@ -134,6 +136,30 @@ test("commits become one git.commit_seen event each, by repository and id, and a
     payload: { repo: "thesis", sha: "a".repeat(40), at: "2026-11-24T02:00:00.000Z", subject: "Draft intro", files: ["paper/intro.tex", "[仅本地]"], onDefaultBranch: true } });
   expect(JSON.stringify(events)).not.toContain("never kept");
   expect((await send(commits, "/api/device/commits", issueDeviceToken(ctx, "capture"), "commits:c3c3c3c3", { commits: [commit] })).status).toBe(401);
+});
+
+test("Outlook from the computer: only the fixed fields are kept, a send replaces the last, and a calendar no longer sent leaves the plan", async () => {
+  const device = issueDeviceToken(ctx, "device");
+  const uw = { key: "acct:cal-uw", label: "日历 · kyan47", attendees: ["someone@wisc.edu"], events: [
+    { id: "AAMk1", title: "ECE 552", start: "2026-11-30T15:00:00.0000000", end: "2026-11-30T16:00:00.0000000", location: "CS 1240", body: "private notes", organizer: "x" },
+    { id: "AAMk2", title: "no time" }] };
+  const other = { key: "acct:cal-2", label: "第二个", events: [] };
+  expect((await send(calendar, "/api/device/calendar", issueDeviceToken(ctx, "capture"), "calendar:aaaaaaaa", { sources: [uw] })).status).toBe(401);
+  const sent = await send(calendar, "/api/device/calendar", device, "calendar:aaaaaaaa", { readAt: "2026-11-29T12:00:00.000Z", sources: [uw, other] });
+  expect(await sent.json()).toEqual({ ok: true, calendars: 2, events: 1, withdrawn: 0 });
+  const kept = store.getSetting(ctx.workspaceId, "device.calendar") ?? "";
+  expect(kept).not.toMatch(/private notes|someone@wisc|organizer|no time/);
+  expect(deviceCalendarStatus(ctx.workspaceId)).toEqual({ readAt: "2026-11-29T12:00:00.000Z", calendars: ["日历 · kyan47", "第二个"], events: 1 });
+  store.savePlanVersion({ id: "plan-1", ownerId: ctx.principalId, workspaceId: ctx.workspaceId, version: 1, status: "current", payload: { blocks: [
+    { id: "graph_calendar:AAMk1", sourceKey: "acct:cal-uw" }, { id: "graph_calendar:B", sourceKey: "acct:cal-2" }, { id: "mine" }] } });
+  // The second calendar was unticked on the computer: its blocks go now, the others stay.
+  expect(await (await send(calendar, "/api/device/calendar", device, "calendar:bbbbbbbb", { readAt: "2026-11-29T13:00:00.000Z", sources: [uw] })).json())
+    .toEqual({ ok: true, calendars: 1, events: 1, withdrawn: 1 });
+  expect((store.listPlanVersions(ctx.workspaceId)[0]!.payload as { blocks: Array<{ id: string }> }).blocks.map((block) => block.id)).toEqual(["graph_calendar:AAMk1", "mine"]);
+  // Nothing ticked any more: the record goes, and the card says nothing.
+  await send(calendar, "/api/device/calendar", device, "calendar:cccccccc", { readAt: "2026-11-29T14:00:00.000Z", sources: [] });
+  expect(store.getSetting(ctx.workspaceId, "device.calendar")).toBeUndefined();
+  expect(deviceCalendarStatus(ctx.workspaceId)).toBeUndefined();
 });
 
 test("a repeated key is applied once, a file is kept once by its sha256, and only a device's own file is removed", async () => {

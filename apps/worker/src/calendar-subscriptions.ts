@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  CALENDAR_SUBSCRIPTIONS_SETTING, readSubscriptions, subscriptionSecretName, subscriptionSourceKey, tFor, type CalendarSubscription, type Locale
+  CALENDAR_SUBSCRIPTIONS_SETTING, DEVICE_CALENDAR_SETTING, readDeviceCalendar, readSubscriptions, subscriptionSecretName, subscriptionSourceKey, tFor, type CalendarSubscription, type Locale
 } from "@crossline/core";
 import { localeOf } from "./locale";
 import { icalAddress, readIcal, type SecretStore } from "@crossline/connectors";
@@ -26,6 +26,19 @@ const save = (store: CrosslineStore, workspaceId: string, items: CalendarSubscri
   store.setSetting(workspaceId, CALENDAR_SUBSCRIPTIONS_SETTING, JSON.stringify(items));
 
 export const hasSubscriptions = (store: CrosslineStore, workspaceId: string) => list(store, workspaceId).length > 0;
+
+/**
+ * The Outlook calendars a linked computer read and sent (docs/device-mode.md 「Outlook 日历」, `device.calendar`), one source each. Like a
+ * subscription, every read is the calendar whole and authoritative for its own blocks: what the computer sent last, kept while it is off.
+ */
+export function deviceCalendarSources(store: CrosslineStore, workspaceId: string): CalendarSource[] {
+  return (readDeviceCalendar(store.getSetting(workspaceId, DEVICE_CALENDAR_SETTING))?.sources ?? []).map((source) => ({
+    key: source.key, label: source.label,
+    reader: { pullCalendar: async () => ({ items: source.events.map((event) => ({ provider: "graph_calendar", externalId: event.id, title: event.title,
+      start: event.start, end: event.end, ...(event.iCalUid ? { iCalUid: event.iCalUid } : {}), ...(event.location ? { location: event.location } : {}) })) }) }
+  }));
+}
+export const hasDeviceCalendar = (store: CrosslineStore, workspaceId: string) => deviceCalendarSources(store, workspaceId).length > 0;
 
 /** Reads one link: the calendar's events inside the window, or a reason in the person's words. */
 const SAMPLE = 3;

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { CALENDAR_SUBSCRIPTIONS_SETTING, readSubscriptions } from "@crossline/core";
+import { CALENDAR_SUBSCRIPTIONS_SETTING, DEVICE_CALENDAR_SETTING, readSubscriptions } from "@crossline/core";
 import { createMemorySecretStore } from "@crossline/connectors";
 import { CrosslineStore } from "@crossline/db";
-import { addSubscription, removeSubscription, subscriptionSources } from "./calendar-subscriptions";
+import { addSubscription, deviceCalendarSources, hasDeviceCalendar, removeSubscription, subscriptionSources } from "./calendar-subscriptions";
 import { createGraphSync } from "./graph-sync";
 
 const LINK = "webcal://p01-caldav.icloud.com/published/2/SECRET-TOKEN";
@@ -81,4 +81,26 @@ test("a link that stops opening keeps its events in the plan and says why on the
   expect(await sync()).toMatchObject({ state: "blocked", code: "ICAL_READ_FAILED" });
   expect((store.listPlanVersions(workspaceId)[0]!.payload as { blocks: unknown[] }).blocks).toHaveLength(1);
   expect(readSubscriptions(store.getSetting(workspaceId, CALENDAR_SUBSCRIPTIONS_SETTING))[0]!.lastError).toContain("读不到这个链接");
+});
+
+test("the Outlook calendars a linked computer sent are read like a subscription: whole each time, kept as sent, under the computer's key", async () => {
+  const key = "home-account.tenant:AAMkCalendarId";
+  const send = (title: string) => store.setSetting(workspaceId, DEVICE_CALENDAR_SETTING, JSON.stringify({ readAt: "2026-10-14T11:00:00.000Z",
+    sources: [{ key, label: "日历 · kyan47", events: [{ id: "AAMkEvent1", iCalUid: "uid-1", title, start: "2026-10-14T19:00:00.0000000", end: "2026-10-14T20:00:00.0000000", location: "CS 1240" }] }] }));
+  expect(hasDeviceCalendar(store, workspaceId)).toBe(false);
+  send("ECE 552");
+  expect(hasDeviceCalendar(store, workspaceId)).toBe(true);
+  const sync = createGraphSync(store, workspaceId, { sources: () => deviceCalendarSources(store, workspaceId), timeZone: "America/Chicago",
+    now: () => new Date("2026-10-14T12:00:00Z") });
+  const blocks = () => (store.listPlanVersions(workspaceId)[0]!.payload as { blocks: Array<Record<string, unknown>> }).blocks;
+  expect(await sync()).toMatchObject({ state: "synced", changes: 1 });
+  expect(blocks()).toEqual([expect.objectContaining({ id: "graph_calendar:AAMkEvent1", title: "ECE 552", start: "14:00", end: "15:00", source: "日历 · kyan47",
+    sourceKey: key, location: "CS 1240", readOnly: true })]);
+  // The next send replaces the last; the sync takes it whole, so the old title does not stay beside the new one.
+  send("ECE 552 (moved)");
+  await sync();
+  expect(blocks().map((block) => block.title)).toEqual(["ECE 552 (moved)"]);
+  // Nothing new from the computer (it is off): the next pass reads the same events again and changes nothing.
+  expect(await sync()).toMatchObject({ state: "synced", changes: 0 });
+  expect(blocks()).toHaveLength(1);
 });

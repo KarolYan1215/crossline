@@ -40,8 +40,10 @@ test("the device worker's code imports no model runner, no Codex runtime and not
   for (const file of readdirSync(here).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))) {
     const source = readFileSync(path.join(here, file), "utf8");
     const imports = source.split("\n").filter((line) => /^import /.test(line));
-    // The server shares the supervisor's folder routes (pure HTTP helpers), and nothing else of that package.
-    const offending = imports.filter((line) => forbidden.test(line) && !/handleSourceFolderRequest, readJsonBody, sendJson/.test(line));
+    // The server shares the supervisor's folder routes (pure HTTP helpers), and nothing else of that package. The Outlook read takes
+    // the stored calendar choice and whose the sign-in is from `calendar-sources` (ledger reads), and nothing that syncs or plans.
+    const offending = imports.filter((line) => forbidden.test(line) && !/handleSourceFolderRequest, readJsonBody, sendJson/.test(line)
+      && line !== 'import { mayUseGraphLogin, readSelection, sourceKey } from "../calendar-sources";');
     expect(offending, file).toEqual([]);
     expect(source, file).not.toMatch(/startCodexSupervisor|runCodexSkill|startCodexAppServer|createModelProviderService/);
   }

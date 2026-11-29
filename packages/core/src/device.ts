@@ -48,7 +48,7 @@ export const normalizePairCode = (code: string) => code.toUpperCase().replace(/[
 
 /** Limits on what one send may carry; anything past them is cut, not refused. */
 export const DEVICE_LIMITS = { daily: 14, hourly: 28 * 24, gaps: 40, rhythm: 14 * 96, segments: 3000, documents: 20, text: 1_500_000, remove: 500,
-  folders: 50, transcripts: 10, silent: 50, bodyBytes: 8_000_000, titleChars: 300, commits: 200, commitFiles: 30 } as const;
+  folders: 50, transcripts: 10, silent: 50, bodyBytes: 8_000_000, titleChars: 300, commits: 200, commitFiles: 30, calendars: 10, calendarEvents: 1000 } as const;
 
 /** How far back segments with titles are sent: J3 reads the last week (docs/plans/execution-gates-1124.md J3), and a day more for the edge. */
 export const DEVICE_TITLE_DAYS = 8;
@@ -200,6 +200,49 @@ export function cleanCommitsPayload(raw: unknown): DeviceCommitsPayload {
     return [{ repo, sha, at, subject: str(row.subject, 300).split("\n")[0]!.trim(), files, onDefaultBranch: row.onDefaultBranch === true }];
   });
   return { commits };
+}
+
+/**
+ * The person's Outlook calendars as a linked computer reads them (docs/device-mode.md 「Outlook 日历」, 2026-11-29). The hosted site has
+ * no Microsoft app and its sign-in cache is one per server, so the computer reads with its own Microsoft sign-in — read-only, Graph has
+ * no write call on this path — the calendars ticked there before it was linked, and sends each calendar's events whole, in this shape.
+ * The hosted side keeps the last send under `device.calendar` (a `device.` setting: never mirrored back); its worker reads every calendar
+ * in it as one calendar source (`deviceCalendarSources`), and the Settings calendar card shows when it was read. `key` is the computer's
+ * source key (`<account>:<calendar>`), so blocks it read before it was linked keep their key.
+ */
+export const DEVICE_CALENDAR_SETTING = "device.calendar";
+export type DeviceCalendarEvent = { id: string; iCalUid?: string; title: string; start: string; end: string; location?: string };
+export type DeviceCalendarSource = { key: string; label: string; events: DeviceCalendarEvent[] };
+export type DeviceCalendarPayload = { readAt: string; sources: DeviceCalendarSource[] };
+
+/** A Graph `dateTime` (UTC, no zone, up to seven fractional digits) or an ISO instant. */
+const GRAPH_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,7})?)?Z?$/;
+const PRINTABLE = /^[^\u0000-\u001f]+$/;
+
+/** A calendar send as the hosted side keeps it: known fields only, each cut to its limit; an event without a time is dropped. */
+export function cleanCalendarPayload(raw: unknown): DeviceCalendarPayload {
+  const body = obj(raw);
+  const sources = list(body.sources, DEVICE_LIMITS.calendars).flatMap((item): DeviceCalendarSource[] => {
+    const row = obj(item), key = typeof row.key === "string" && row.key.length <= 400 && PRINTABLE.test(row.key) ? row.key : "";
+    const label = str(row.label, 80).trim();
+    if (!key || !label) return [];
+    const events = list(row.events, DEVICE_LIMITS.calendarEvents).flatMap((entry): DeviceCalendarEvent[] => {
+      const event = obj(entry), id = typeof event.id === "string" && event.id.length <= 400 && PRINTABLE.test(event.id) ? event.id : "";
+      const start = typeof event.start === "string" && GRAPH_TIME.test(event.start) ? event.start : "";
+      const end = typeof event.end === "string" && GRAPH_TIME.test(event.end) ? event.end : "";
+      if (!id || !start || !end) return [];
+      const iCalUid = str(event.iCalUid, 400), location = str(event.location, 300).trim();
+      return [{ id, title: str(event.title, DEVICE_LIMITS.titleChars), start, end, ...(iCalUid ? { iCalUid } : {}), ...(location ? { location } : {}) }];
+    });
+    return [{ key, label, events }];
+  });
+  return { readAt: iso(body.readAt) ?? new Date().toISOString(), sources };
+}
+
+/** The hosted record of the last send, read back (an unreadable value is no calendar). */
+export function readDeviceCalendar(raw: string | null | undefined): DeviceCalendarPayload | undefined {
+  if (!raw) return undefined;
+  try { return cleanCalendarPayload(JSON.parse(raw)); } catch { return undefined; }
 }
 
 /**
