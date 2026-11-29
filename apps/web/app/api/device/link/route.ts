@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveAccessContext } from "../../../../lib/access-guard";
+import { getAuth } from "../../../../lib/auth";
 import { CodexSupervisorRequestError, requestCodexSupervisor } from "../../../../lib/codex-runtime";
 import { forgetDeviceLink } from "../../../../lib/device-mode";
 import { isHostedBeta } from "../../../../lib/hosting";
@@ -34,11 +35,15 @@ export async function POST(request: Request) {
   if (isHostedBeta()) return notHere();
   const access = await resolveAccessContext(request);
   if ("response" in access) return access.response;
-  const body = await request.json().catch(() => ({})) as { url?: unknown; token?: unknown };
+  const body = await request.json().catch(() => ({})) as { url?: unknown; token?: unknown; confirm?: unknown };
   if (typeof body.url !== "string" || typeof body.token !== "string") return NextResponse.json({ ok: false, code: "DEVICE_LINK_INVALID", message: tOf(access.ctx)("需要地址和令牌。") }, { status: 400 });
+  // This computer's own account, from its session (never from the page's body): the worker compares it with the token's account and
+  // links another one only on `confirm: true`, after copying the ledger.
+  const localEmail = await (async () => (await getAuth().api.getSession({ headers: request.headers }))?.user.email)().catch(() => undefined);
   try {
     const result = await requestCodexSupervisor<unknown>(access.ctx, "/v1/device/link", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url: body.url, token: body.token }), signal: AbortSignal.timeout(30_000) });
+      body: JSON.stringify({ url: body.url, token: body.token, ...(localEmail ? { localEmail } : {}), ...(body.confirm === true ? { confirm: true } : {}) }),
+      signal: AbortSignal.timeout(30_000) });
     forgetDeviceLink();
     return NextResponse.json(result);
   } catch (error) { return failed(error, tOf(access.ctx)); }

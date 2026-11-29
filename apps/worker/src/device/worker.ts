@@ -21,7 +21,7 @@ import { createDeviceLinkService, nodeEnabled, nodeLevel, type DeviceLink } from
 import { REMOTE_READ_MAX_BYTES } from "@crossline/core/remote-control";
 import type { RemoteHooks } from "../node/remote";
 import { forwardToSite, validForward } from "./forward";
-import { mirrorPass, nextMirrorDelay } from "./mirror";
+import { backupBeforeLink, mirrorPass, nextMirrorDelay } from "./mirror";
 import { createOfflineQueue, createReachability, isUnreachable } from "./offline";
 import { DEVICE_PASSES } from "./mode";
 import { createOutbox, type OutboxItem, type SendResult } from "./outbox";
@@ -249,6 +249,7 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
       }
     },
     link: createDeviceLinkService({ dataDir, secrets: options.secrets, fetch: fetchImpl, localeFor: (workspaceId) => localeOf(store, workspaceId), onChanged: () => { outbox.unblock(); options.restart(); },
+      backup: { folder: dataDir, run: () => backupBeforeLink(store, path.join(dataDir, "crossline.db")) },
       nodeStatus: () => ({ ...(node?.status() ?? { state: "off" }), account: nodeAccount ?? null }),
       remote: () => ({ control: node?.remote(), ledger: node ? node.remoteLedger : undefined }),
       nodeLogin: async (apiKey) => {

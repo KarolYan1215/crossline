@@ -55,6 +55,23 @@ test("only the device token sends, and a request without an idempotency key is r
   expect((await hello(new Request("https://app.crossline.lol/api/device/hello", { headers: { authorization: `Bearer ${capture}` } }))).status).toBe(401);
 });
 
+test("the token check names the token's own account, and only to a valid device token's bearer", async () => {
+  const other = store.createPrincipalWithWorkspace("hosted-other", "个人").workspace.id;
+  const emails: Record<string, string> = { "hosted-owner": "Owner@Example.com", "hosted-other": "other@example.com" };
+  globalThis.crosslineAuth = { $context: Promise.resolve({ internalAdapter: { findUserById: async (id: string) => emails[id] ? { id, email: emails[id] } : null } }) } as never;
+  try {
+    const ask = (token: string) => hello(new Request("https://app.crossline.lol/api/device/hello", { headers: { authorization: `Bearer ${token}` } }));
+    expect(await (await ask(issueDeviceToken(ctx, "device"))).json()).toEqual({ ok: true, email: "owner@example.com" });
+    const otherCtx = { ...ctx, workspaceId: other, principalId: store.getWorkspaceOwnerId(other)! };
+    expect(await (await ask(issueDeviceToken(otherCtx, "device"))).json()).toEqual({ ok: true, email: "other@example.com" });
+    const refused = await ask(issueDeviceToken(ctx, "capture"));
+    expect(refused.status).toBe(401);
+    expect(JSON.stringify(await refused.json())).not.toContain("@");
+  } finally { globalThis.crosslineAuth = undefined; }
+  // Without sign-in configured the answer is still ok, without an email (the computer then asks before linking).
+  expect(await (await hello(new Request("https://app.crossline.lol/api/device/hello", { headers: { authorization: `Bearer ${issueDeviceToken(ctx, "device")}` } }))).json()).toEqual({ ok: true });
+});
+
 test("activity keeps no app name and only the device's (masked) titles, and a consent turned off deletes what it covered here", async () => {
   const device = issueDeviceToken(ctx, "device");
   const body = {

@@ -18,7 +18,8 @@ export const DEVICE_SECRET_SLOT = "machine";
 export const DEVICE_SECRET_NAME = "device-token";
 export const linkFile = (dataDir: string) => path.join(dataDir, "device", "link.json");
 
-export type DeviceLinkRecord = { url: string; label: string; linkedAt: string };
+/** `email`: the hosted account the token belongs to, as the site said when linking (absent for a link made before 2026-11-29). */
+export type DeviceLinkRecord = { url: string; label: string; linkedAt: string; email?: string };
 export type DeviceLink = DeviceLinkRecord & { token: string | undefined };
 
 /** The link as written, without the token: whether this install is a device at all (the web app asks the same file). */
@@ -26,7 +27,8 @@ export function readLinkRecord(dataDir: string): DeviceLinkRecord | undefined {
   try {
     const raw = JSON.parse(readFileSync(linkFile(dataDir), "utf8")) as Partial<DeviceLinkRecord>;
     const url = typeof raw.url === "string" ? primaryOrigin(raw.url) : undefined;
-    return url ? { url, label: typeof raw.label === "string" ? raw.label : hostname(), linkedAt: typeof raw.linkedAt === "string" ? raw.linkedAt : "" } : undefined;
+    return url ? { url, label: typeof raw.label === "string" ? raw.label : hostname(), linkedAt: typeof raw.linkedAt === "string" ? raw.linkedAt : "",
+      ...(typeof raw.email === "string" && raw.email ? { email: raw.email } : {}) } : undefined;
   } catch { return undefined; }
 }
 
@@ -38,9 +40,14 @@ export async function readDeviceLink(dataDir: string, secrets: SecretStore): Pro
   return { ...record, token: token?.trim() || undefined };
 }
 
-export type LinkCheck = { ok: true } | { ok: false; code: string; message: string };
+export type LinkCheck = { ok: true; email?: string } | { ok: false; code: string; message: string };
 
-/** Asks the site whether this token is a `device` token of an account there, before anything is kept. */
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
+
+/**
+ * Asks the site whether this token is a `device` token of an account there, before anything is kept, and which account: `email` is that
+ * account's own, absent from a site that does not say it yet.
+ */
 export async function checkPrimary(url: string, token: string, fetchImpl: typeof fetch = fetch, locale?: Locale): Promise<LinkCheck> {
   const t = tFor(locale);
   const response = await fetchImpl(new URL("/api/device/hello", url), { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) })
@@ -48,11 +55,12 @@ export async function checkPrimary(url: string, token: string, fetchImpl: typeof
   if (!response) return { ok: false, code: "DEVICE_PRIMARY_UNREACHABLE", message: t("连不上这个地址。") };
   if (response.status === 401) return { ok: false, code: "DEVICE_TOKEN_INVALID", message: t("令牌无效或已撤销：在网页版「这台电脑」重新生成一个。") };
   if (!response.ok) return { ok: false, code: `DEVICE_PRIMARY_HTTP_${response.status}`, message: t("网页版回答 {{status}}，没有连上。", { status: response.status }) };
-  return { ok: true };
+  const said = (await response.json().catch(() => undefined) as { email?: unknown } | undefined)?.email;
+  return typeof said === "string" && EMAIL.test(said.trim()) ? { ok: true, email: said.trim().toLowerCase() } : { ok: true };
 }
 
-export async function saveDeviceLink(dataDir: string, secrets: SecretStore, input: { url: string; token: string; label?: string }, now = new Date()): Promise<DeviceLinkRecord> {
-  const record = { url: input.url, label: (input.label ?? hostname()).slice(0, 60), linkedAt: now.toISOString() };
+export async function saveDeviceLink(dataDir: string, secrets: SecretStore, input: { url: string; token: string; label?: string; email?: string | undefined }, now = new Date()): Promise<DeviceLinkRecord> {
+  const record: DeviceLinkRecord = { url: input.url, label: (input.label ?? hostname()).slice(0, 60), linkedAt: now.toISOString(), ...(input.email ? { email: input.email } : {}) };
   await secrets.write(DEVICE_SECRET_SLOT, DEVICE_SECRET_NAME, input.token);
   mkdirSync(path.dirname(linkFile(dataDir)), { recursive: true });
   writeFileSync(linkFile(dataDir), JSON.stringify(record, null, 2));
@@ -120,7 +128,12 @@ export function createDeviceLinkService(deps: { dataDir: string; secrets: Secret
   /** Remote control on this computer (docs/plans/remote-control-1122.md): the running node's controller and its ledger check, when on. */
   remote?: () => { control?: RemoteControl | undefined; ledger?: (() => Promise<Array<{ type: string; at: string; nonce?: string; session?: string }>>) | undefined };
   /** The workspace's language, for the answers this service words itself (docs/i18n.md). */
-  localeFor?: (workspaceId: string) => Locale | undefined }) {
+  localeFor?: (workspaceId: string) => Locale | undefined;
+  /**
+   * Copies this computer's ledger before a link to another account (whose ledger the first mirror puts in its place): `folder` is where
+   * the copy goes, `run` makes it and answers its path. Without it no copy is made here (the mirror still keeps its daily one).
+   */
+  backup?: { folder: string; run: () => Promise<string> } }) {
   return {
     async handle(method: string, pathname: string, workspaceId: string, body: Record<string, unknown> | undefined): Promise<{ status: number; body: unknown } | undefined> {
       const locale = workspaceId ? deps.localeFor?.(workspaceId) : undefined;
@@ -172,7 +185,7 @@ export function createDeviceLinkService(deps: { dataDir: string; secrets: Secret
       if (pathname !== "/v1/device/link") return undefined;
       if (method === "GET") {
         const link = await readDeviceLink(deps.dataDir, deps.secrets);
-        return { status: 200, body: { ok: true, linked: Boolean(link), ...(link ? { url: link.url, label: link.label, linkedAt: link.linkedAt, tokenReadable: Boolean(link.token) } : {}),
+        return { status: 200, body: { ok: true, linked: Boolean(link), ...(link ? { url: link.url, label: link.label, linkedAt: link.linkedAt, ...(link.email ? { email: link.email } : {}), tokenReadable: Boolean(link.token) } : {}),
           ...(deps.status ? { device: deps.status() } : {}),
           node: { enabled: nodeEnabled(deps.dataDir), shell: nodeShell(deps.dataDir), level: nodeLevel(deps.dataDir), ...(deps.nodeStatus ? { status: deps.nodeStatus() } : {}) } } };
       }
@@ -183,9 +196,30 @@ export function createDeviceLinkService(deps: { dataDir: string; secrets: Secret
         if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) return { status: 400, body: { ok: false, code: "DEVICE_TOKEN_INVALID", message: t("令牌格式不对：复制网页版显示的整串字符。") } };
         const checked = await checkPrimary(url, token, deps.fetch, locale);
         if (!checked.ok) return { status: 400, body: checked };
-        const record = await saveDeviceLink(deps.dataDir, deps.secrets, { url, token });
+        // Linking replaces this computer's ledger with the token's account's at the first mirror (the incident of 2026-11-29: a token
+        // made while signed in to another account replaced everything here, unasked). The same account links at once; another one, or
+        // one either side cannot name, only on the person's explicit confirmation, and only after this ledger was copied.
+        const email = checked.email;
+        const localEmail = typeof body?.localEmail === "string" && EMAIL.test(body.localEmail.trim()) ? body.localEmail.trim().toLowerCase() : undefined;
+        let backup: string | undefined;
+        if (!email || email !== localEmail) {
+          // Answered 200 with `ok: false` like `/v1/device/remote`: the web relay keeps only a `blocker` of a non-2xx answer, and the card
+          // needs both emails and the folder to ask.
+          if (body?.confirm !== true) {
+            const folder = deps.backup?.folder ?? "";
+            const message = email && localEmail ? t("这个令牌属于 {{email}}，这台电脑现在是 {{local}} 的。连接后本机内容会换成 {{email}} 的账本（本机账本先备份到 {{folder}}）。", { email, local: localEmail, folder })
+              : email ? t("这个令牌属于 {{email}}。连接后本机内容会换成 {{email}} 的账本（本机账本先备份到 {{folder}}）。", { email, folder })
+              : t("网页版没有说这个令牌属于哪个账号。连接后本机内容会换成那个账号的账本（本机账本先备份到 {{folder}}）。", { folder });
+            return { status: 200, body: { ok: false, code: "DEVICE_LINK_OTHER_ACCOUNT", email: email ?? null, localEmail: localEmail ?? null, backupFolder: folder, message } };
+          }
+          if (deps.backup) {
+            backup = await deps.backup.run().catch(() => undefined);
+            if (!backup) return { status: 200, body: { ok: false, code: "DEVICE_LINK_BACKUP_FAILED", message: t("本机账本没有备份成功，所以没有连接。") } };
+          }
+        }
+        const record = await saveDeviceLink(deps.dataDir, deps.secrets, { url, token, email });
         deps.onChanged();
-        return { status: 200, body: { ok: true, linked: true, ...record, restarting: true } };
+        return { status: 200, body: { ok: true, linked: true, ...record, ...(backup ? { backup } : {}), restarting: true } };
       }
       if (method === "DELETE") {
         const was = readLinkRecord(deps.dataDir);

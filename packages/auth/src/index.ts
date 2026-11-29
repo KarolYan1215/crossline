@@ -353,6 +353,12 @@ export async function deleteAuthUser(auth: CrosslineAuth, userId: string, email?
   }
 }
 
+/** A Better Auth user's email, lower-cased; undefined when there is no such user. A device's link names the account it joins with it. */
+export async function authUserEmail(auth: CrosslineAuth, userId: string): Promise<string | undefined> {
+  const user = await (await auth.$context).internalAdapter.findUserById(userId);
+  return user?.email ? user.email.toLowerCase() : undefined;
+}
+
 export async function requireAccessContext(
   auth: CrosslineAuth, store: CrosslineStore, request: Request, localAccount?: ReadLocalCodexAccount
 ): Promise<ResolvedAccessContext> {
