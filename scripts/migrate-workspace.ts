@@ -182,9 +182,10 @@ if (apply) {
   // empty. `resetWorkspace` is the app's own 「清空数据重新开始」 — it keeps the membership, the model spend and the kept settings.
   // importSnapshot refuses a table that still holds rows of the workspace, so the kept settings are taken out and put back after it,
   // and the model spend is the target's own (it is what a sponsored account's monthly budget is counted from): the source's is not
-  // imported and the target's stays.
+  // imported and the target's stays. So are the invite codes: `resetWorkspace` keeps the target's, and importing the source's table over
+  // them refused every replace onto an account that had made one (RESTORE_TARGET_NOT_EMPTY, found on a trial of the 2026-11-28 merge).
   const keptRows = keptSettings.map((key) => ({ key, value: target.getSetting(toWorkspace, key) })).filter((row): row is { key: string; value: string } => row.value !== undefined);
-  const { model_usage: _sourceSpend, ...imported } = tables;
+  const { model_usage: _sourceSpend, beta_invites: _sourceInvites, ...imported } = tables;
   const result = target.atomically(() => {
     target.resetWorkspace(toWorkspace, { settingPrefixes: [], eventTypePrefixes: [] });
     const counts = target.importSnapshot({ ...snapshot, workspaceId: toWorkspace, tables: imported });
