@@ -6,8 +6,9 @@ import path from "node:path";
 /**
  * A workspace's model-provider keys, one DPAPI-encrypted file each at `<dataDir>/secrets/<workspaceId>/<name>.bin` (decided
  * 2026-10-13). Only the Windows user that wrote one can read it. They are never in the ledger, an export or a backup: a restored
- * machine asks for the key again, which is safer than carrying it inside a backup. Off Windows there is no DPAPI, and a key is
- * refused rather than written in plain text.
+ * machine asks for the key again, which is safer than carrying it inside a backup. The one exception is a calendar subscription link
+ * (`ical-<id>`, the owner's decision of 2026-11-28): the installed copy's backup carries those files as they are, still encrypted for
+ * this Windows user. Off Windows there is no DPAPI, and a key is refused rather than written in plain text.
  */
 export type SecretStore = {
   read(workspaceId: string, name: string): Promise<string | undefined>;

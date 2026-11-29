@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { agentLanguageLine, runLocale, schemaForLocale, styleInstructions } from "./style";
 import { join } from "node:path";
@@ -17,6 +17,8 @@ import { accountModels, fitRoute, routeForChoice } from "./model-catalog";
 import { registerAgentThread, SANDBOX_PROFILE, sandboxProfile, WINDOWS_SHELL_PROFILE, windowsShellConfig, type AgentMode } from "./agent-mode";
 
 export type AnalysisAudit = { threadId?: string; turnId?: string;
+  /** With `cacheGroup`: the run went on a fork of this group's first thread (its cache key), not a thread of its own. */
+  forkedFrom?: string;
   /** How many times a turn went silent for so long it was interrupted and sent again. Absent means none did. */
   stalls?: number;
   /** How many turns ended without a final message and were asked for it again (at most one a run). Absent means none did. */
@@ -130,6 +132,23 @@ export type SkillRunOptions<T> = {
    * (today's date, the object of this run) after, each in the order the runner wrote it (`cacheOrderedInput`). Nothing is added or left out.
    */
   stableKeys?: readonly string[];
+  /**
+   * Runs that share a cache: each one after the first goes on a fork of the first run's thread with no turns (`thread/fork`,
+   * `ephemeral: true`, before the first turn), which Codex sends with that thread's session id as the prompt-cache key (vendor/codex
+   * core/src/session/session.rs `fork_cache_key`). A fresh thread is a new key, and the provider routes a new key to a machine that has
+   * not seen the prompt: on the owner's interview (2026-11-28) an extraction whose input matched the one sent a minute before for 60k of
+   * its 65k characters still had only the shared 14k-token opening cached. One group per kind of run whose prompts share most of
+   * themselves (the interview's extraction lanes, per workspace); kept in memory per runtime, so a restart begins a new one.
+   */
+  cacheGroup?: string;
+  /**
+   * The Skill's own SKILL.md body, sent at the end of the developer instructions instead of being injected by the runtime after the input
+   * (the owner's decision of 2026-11-28, B in docs/plans/root-fixes-1128.md): the runtime records a `<skill>` block after the message
+   * (vendor/codex core/src/session/turn.rs), so on 2026-11-28 the extraction's 56 KB SKILL.md was never cached once the input changed,
+   * about 15k tokens a run. The first prompt then names no `$skill`, so the runtime injects nothing; the body is the repository's own
+   * file, the one the worker installs into the runtime at startup.
+   */
+  skillBody?: string;
   /**
    * What only this run is told beside the Skill's own instructions (feedback to apply, the library skills it names, a mode): sent as the
    * last part of the first prompt, after the input, so the developer instructions are the same for every run of the Skill and the
@@ -402,7 +421,12 @@ function inLane<T>(lanes: Map<string, Promise<void>>, lane: string, run: () => P
   return previous.then(run).finally(() => { release(); if (lanes.get(lane) === mine) lanes.delete(lane); });
 }
 const isAssistant = (skillName: string) => /crossline-agent:(shell|functions)$/.test(skillName);
-/** Two turns on one thread never overlap (the interview and the input box send one after another on the same thread). */
+/**
+ * Two turns on one thread never overlap (the interview and the input box send one after another on the same thread), and neither does a
+ * turn and the thread's compaction. Keyed by the thread id alone: a turn is queued on the client it was given (a runtime pool) and the
+ * compaction on the pool member the run was bound to, so a key by client object put them in different lines (2026-11-28, hosted beta:
+ * the next interview round was refused with `ActiveTurnNotSteerable { turn_kind: Compact }`). Thread ids are unique across runtimes.
+ */
 const threadLanes = new Map<string, Promise<void>>();
 
 /** The account a run is for, as the gate counts it: a model evaluation's many keys are one account. */
@@ -964,6 +988,15 @@ export type ContinueTurnOptions<T> = {
   cwd: string;
   /** Local image files the person attached to this message (a screenshot), shown with it. */
   images?: string[];
+  /**
+   * State the app hands the thread with this turn (the interview's ledger snapshot or its delta), put in as a developer message with
+   * `thread/inject_items` just before the turn, inside the thread's line and so after any compaction queued behind the last turn. A
+   * compaction keeps the latest user messages word for word and drops developer ones (vendor/codex `compact.rs`): sent inside the
+   * message, nine stale snapshots survived each compaction of the owner's interview on 2026-11-28 and the compacted thread started at
+   * ~100k of its 120k line. When the runtime refuses the call (a compute node's allowlist, an older runtime) the note goes in front of
+   * the message as before (`skill.note_inline`).
+   */
+  developerNote?: string;
   /** As `SkillRunOptions.outputSchema`: `undefined` is a free-text turn. */
   outputSchema: unknown;
   /** The thread's language, as `SkillRunOptions.locale`: the output schema's length limits and the blocker the person reads follow it. */
@@ -1193,7 +1226,7 @@ async function startAgentThread<T>(scope: Scope, options: SkillRunOptions<T>, co
  * Starts the one thread a fresh run uses, with everything that makes it safe to run unattended: read-only sandbox, the
  * `untrusted` approval policy, no tools but the one granted, no instruction files, no MCP servers. Returns its id.
  */
-async function startIsolatedThread<T>(scope: Scope, options: SkillRunOptions<T>, context: RunContext, resumeId?: string): Promise<string> {
+async function startIsolatedThread<T>(scope: Scope, options: SkillRunOptions<T>, context: RunContext, resumeId?: string, audit?: AnalysisAudit): Promise<string> {
   const runtimeConfig = record(record(await scope.rpc("config/read", { includeLayers: false }))?.config);
   if (!runtimeConfig) fail("SKILL_PROTOCOL_INVALID");
   const mcp = record(runtimeConfig.mcp_servers) ?? {};
@@ -1243,16 +1276,71 @@ async function startIsolatedThread<T>(scope: Scope, options: SkillRunOptions<T>,
     environments: [], runtimeWorkspaceRoots: [], sandbox: "read-only", approvalPolicy: "untrusted", approvalsReviewer: "user",
     dynamicTools: (options.tools?.specs ?? []).map((spec) => ({ type: "function", name: spec.name, description: spec.description, inputSchema: spec.inputSchema })),
     ephemeral: false, experimentalRawEvents: false,
-    developerInstructions: `${options.developerInstructions}\n\n${styleInstructions(runLocale(options.locale, currentUsageWorkspace()), options.secondPerson)}`,
+    developerInstructions: `${options.developerInstructions}${options.skillBody ? `\n\n${options.skillBody}` : ""}\n\n${styleInstructions(runLocale(options.locale, currentUsageWorkspace()), options.secondPerson)}`,
     // Left unset for a Skill with no route, so an unlisted job still runs on the runtime's default.
     ...(context.route ? { model: context.route.model } : {}),
     ...(context.provider ? { modelProvider: context.provider.id } : {})
   };
-  const started = await openThread(scope, threadParams, config, resumeId);
+  const group = !resumeId && audit && options.cacheGroup && !context.provider && !options.keepThread && !forkRefused.has(scope.client) ? options.cacheGroup : undefined;
+  const key = group ? anchorKey(options.skillName, threadParams) : undefined;
+  const anchor = group ? anchorsOf(scope.client).get(group) : undefined;
+  let started: Record<string, unknown> | undefined;
+  if (group && anchor && anchor.key === key) {
+    try {
+      // The fork takes the anchor's tools with it (they are the same: `key`) and is given every setting the fresh thread would be.
+      started = record(await scope.rpc("thread/fork", { threadId: anchor.threadId, beforeTurnId: anchor.turnId, ephemeral: true, excludeTurns: true, config,
+        ...Object.fromEntries(FORKED_PARAMS.filter((name) => threadParams[name] !== undefined).map((name) => [name, threadParams[name]])) }));
+      audit!.forkedFrom = anchor.threadId;
+    } catch (error) {
+      // Gone (its rollout deleted, a runtime restarted with another store): the run starts its own thread and becomes the anchor.
+      anchorsOf(scope.client).delete(group);
+      // A compute node passes only the methods it lists (node/protocol.ts `ALLOWED_METHODS`): its runs keep a thread of their own.
+      if (/METHOD_REFUSED|method not found/i.test(error instanceof Error ? error.message : "")) forkRefused.add(scope.client);
+      console.info(JSON.stringify({ type: "skill.anchor_lost", skill: options.skillName, group, reason: (error instanceof Error ? error.message : "").slice(0, 200) }));
+    }
+  }
+  started ??= await openThread(scope, threadParams, config, resumeId);
+  if (group && key && !audit!.forkedFrom) pendingAnchors.set(audit!, { client: scope.client, group, key });
   const threadId = record(started?.thread)?.id;
   if (!identifier(threadId) || (resumeId && threadId !== resumeId)) fail("SKILL_PROTOCOL_INVALID");
   if (started?.approvalPolicy !== "untrusted" || record(started.sandbox)?.type !== "readOnly" || !Array.isArray(started.instructionSources) || started.instructionSources.length) fail("SKILL_PERMISSION_DENIED");
+  // A thread started or forked now has never been compacted (`threadCompactions`); a resumed one keeps its count.
+  if (!resumeId) compactions.delete(threadId as string);
   return threadId;
+}
+
+/** What `thread/fork` is given of a fresh thread's start parameters; `dynamicTools` it cannot take, the fork keeps its parent's. */
+const FORKED_PARAMS = ["runtimeWorkspaceRoots", "sandbox", "approvalPolicy", "approvalsReviewer", "developerInstructions", "model", "modelProvider"] as const;
+/** Per runtime, per `cacheGroup`: the first run's thread and first turn, and what a fork of it must match to stand in for a fresh thread. */
+type CacheAnchor = { threadId: string; turnId: string; key: string };
+const cacheAnchors = new WeakMap<object, Map<string, CacheAnchor>>();
+/** Runtimes that do not take `thread/fork` at all. */
+const forkRefused = new WeakSet<object>();
+function anchorsOf(client: object): Map<string, CacheAnchor> {
+  let anchors = cacheAnchors.get(client);
+  if (!anchors) { anchors = new Map(); cacheAnchors.set(client, anchors); }
+  return anchors;
+}
+/**
+ * A fresh run of a group whose thread becomes the anchor once its first turn has started (`rememberAnchor`). The first turn, not the
+ * last: a repair is a later turn on the same thread, and the fork is cut before the first.
+ */
+const pendingAnchors = new WeakMap<AnalysisAudit, { client: object; group: string; key: string; turnId?: string }>();
+function noteFirstTurn(audit: AnalysisAudit, turnId: string): void {
+  const pending = pendingAnchors.get(audit);
+  if (pending) pending.turnId ??= turnId;
+}
+/** The Skill, its instructions, its tools and its model: a fork has the anchor's tools, so a run whose tools differ starts afresh. */
+function anchorKey(skillName: string, threadParams: Record<string, unknown>): string {
+  return createHash("sha256").update(JSON.stringify([skillName, threadParams.developerInstructions, threadParams.dynamicTools, threadParams.model ?? null])).digest("hex");
+}
+function rememberAnchor(audit: AnalysisAudit): void {
+  const pending = pendingAnchors.get(audit);
+  pendingAnchors.delete(audit);
+  if (!pending?.turnId || !audit.threadId) return;
+  const anchors = anchorsOf(pending.client);
+  if (anchors.get(pending.group)?.key === pending.key) return;
+  anchors.set(pending.group, { threadId: audit.threadId, turnId: pending.turnId, key: pending.key });
 }
 
 /**
@@ -1365,6 +1453,9 @@ async function runTurnsUntilValid<T>(client: CodexRpcBoundary, scope: Scope, con
         // before it searches again or writes an answer built on it. Only the kind is logged, never the string.
         console.info(JSON.stringify({ type: "skill.web_query_refused", skill: run.skillName, kind: hostedSearchLeak(item, run.webGuard), at: new Date().toISOString() }));
         settle?.reject(withDetail(new Error("SKILL_TOOL_FORBIDDEN"), "web_search:private"));
+      } else if (item?.type === "contextCompaction") {
+        // The runtime compacted the thread inside this turn (it would have overflowed): what the thread held before is a summary now.
+        if (message.method === "item/completed") noteCompaction(run.threadId);
       } else if (item && !run.allowedItemTypes.includes(String(item.type)) && !HARMLESS_ITEM_TYPES.has(String(item.type))) {
         console.info(JSON.stringify({ type: "skill.item_forbidden", skill: run.skillName, item: String(item.type),
           ...(item.type === "mcpToolCall" ? { server: String(item.server ?? ""), tool: String(item.tool ?? "") } : {}), at: new Date().toISOString() }));
@@ -1385,7 +1476,9 @@ async function runTurnsUntilValid<T>(client: CodexRpcBoundary, scope: Scope, con
       settle?.reject(withDetail(new Error(turn.status === "interrupted" ? "SKILL_CANCELED"
         : info === "unauthorized" ? "SKILL_UNAUTHENTICATED"
         : info === "sandboxError" ? "SKILL_PERMISSION_DENIED"
-        : info === "usageLimitExceeded" ? "SKILL_USAGE_LIMIT"
+        // 0.172.0 also names an API key's, a project's and an organisation's spend limit apart from the plan's quota.
+        : info === "usageLimitExceeded" || info === "apiKeySpendLimitExceeded" || info === "projectSpendLimitExceeded"
+          || info === "organizationSpendLimitExceeded" ? "SKILL_USAGE_LIMIT"
         : "SKILL_TURN_FAILED"), typeof error?.message === "string" ? error.message.slice(0, 400) : undefined));
     }
   });
@@ -1410,6 +1503,7 @@ async function runTurnsUntilValid<T>(client: CodexRpcBoundary, scope: Scope, con
     }))?.turn);
     if (!identifier(turn?.id)) fail("SKILL_PROTOCOL_INVALID");
     audit.turnId = turn.id;
+    noteFirstTurn(audit, turn.id);
     run.onAudit({ ...audit });
     // This turn's own window: the time the previous one took is not held against it.
     const turnStarted = Date.now();
@@ -1625,7 +1719,7 @@ export async function continueSkillTurn<T>(client: CodexRpcBoundary, threadId: s
 function continueOnThread<T>(client: CodexRpcBoundary, threadId: string, message: string,
   options: ContinueTurnOptions<T>): Promise<SkillRunResult<T>> {
   if (options.signal?.aborted) return Promise.resolve({ ok: false, blocker: { code: "SKILL_CANCELED", message: said(options.locale)("已取消；未开始运行。") }, audit: {} });
-  return inLane(threadLanes, `${runtimeKey(client)}:${threadId}`, () => executeSkill(client, { ...options, threadId }, async (context): Promise<SkillRunResult<T>> => {
+  return inLane(threadLanes, threadId, () => executeSkill(client, { ...options, threadId }, async (context): Promise<SkillRunResult<T>> => {
     // The runtime the thread lives on (a compute node's, if it was started there).
     const client = context.client;
     const audit: AnalysisAudit = { threadId };
@@ -1639,7 +1733,7 @@ function continueOnThread<T>(client: CodexRpcBoundary, threadId: string, message
     const allowWeb = Boolean(defaults.allowWebSearch);
     // The person's line is what this turn was given: an address in it is theirs.
     const egress = newEgress();
-    egress.given.push(...urlsIn(message));
+    egress.given.push(...urlsIn(message), ...(options.developerNote ? urlsIn(options.developerNote) : []));
     const web = allowWeb && context.provider ? gatedWebTools(context.webTools ?? { specs: [], call: () => "" }, egress) : undefined;
     const researched = defaults.webResearch ? mergedTools(defaults.tools, webResearchTool(client, egress, { cwd: options.cwd, locale: options.locale, signal: options.signal })) : defaults.tools;
     const tools = web && context.webTools ? mergedTools(researched, web) : researched;
@@ -1649,12 +1743,21 @@ function continueOnThread<T>(client: CodexRpcBoundary, threadId: string, message
       if (threadRouteMoved(client, threadId, context)) fail("SKILL_THREAD_LOST");
       await requireLogin(scope, context);
       await resubscribe(client, scope, threadId);
+      let prompt = message;
+      if (options.developerNote) {
+        try {
+          await scope.rpc("thread/inject_items", { threadId, items: [{ type: "message", role: "developer", content: [{ type: "input_text", text: options.developerNote }] }] });
+        } catch (error) {
+          prompt = `${options.developerNote}\n\n${message}`;
+          console.info(JSON.stringify({ type: "skill.note_inline", skill: options.skillName, reason: (error instanceof Error ? error.message : "").slice(0, 120) }));
+        }
+      }
       const output = await runTurnsUntilValid(client, scope, context, audit, {
         skillName: options.skillName, threadId, outputSchema: schemaForLocale(options.outputSchema, runLocale(options.locale, currentUsageWorkspace())),
         allowedItemTypes: ["agentMessage", "reasoning", "userMessage", ...(tools ? ["dynamicToolCall"] : []),
           ...(allowWeb && !context.provider ? ["webSearch", "webSearchCall"] : [])],
         ...(webGuard ? { webGuard } : {}),
-        firstPrompt: message, ...(options.images?.length ? { images: options.images } : {}),
+        firstPrompt: prompt, ...(options.images?.length ? { images: options.images } : {}),
         validate: options.validateOutput, onAudit: options.onAudit, ...(options.idleMs ? { idleMs: options.idleMs } : {}),
         ...(options.onProgress ? { onProgress: options.onProgress } : {}),
         ...(options.softAccept ? { soften: options.softAccept } : {}),
@@ -1714,8 +1817,9 @@ export const INTERVIEW_THREAD_KEEP_MS = 60 * 60_000;
 export const INTERVIEW_COMPACT_AT = 0.75;
 /**
  * The owner's decision of 2026-11-27 (docs/plans/condense-1127.md): an interview's thread is compacted once it holds about 120k tokens,
- * whatever the window. Each round brings its own ledger snapshot, so the earlier rounds' snapshots in the thread repeat what the newest
- * says; left to 0.75 of a large window, one ChatGPT replay sent ~300k tokens a call by round 48 and used up the account's quota.
+ * whatever the window. Each round then brought its own ledger snapshot, so the earlier rounds' snapshots in the thread repeated what the
+ * newest said; left to 0.75 of a large window, one ChatGPT replay sent ~300k tokens a call by round 48 and used up the account's quota.
+ * Since 2026-11-28 the whole snapshot goes once per stretch of context and the rounds between carry a delta (`threadCompactions`).
  */
 export const INTERVIEW_COMPACT_TOKENS = 120_000;
 export const threadKeepMs = (skillName: string) => interviewThread(skillName) ? Math.max(THREAD_KEEP_MS, INTERVIEW_THREAD_KEEP_MS) : THREAD_KEEP_MS;
@@ -1818,7 +1922,7 @@ export const RUN_NOTE_LEAD = "Instructions for this run only (they extend the de
  * skills/src/selection.rs `collect_explicit_skill_mentions`) and the run note.
  */
 export function firstPromptTexts(skillName: string, extraSkills: readonly string[], prepared: unknown,
-  options: { stableKeys?: readonly string[] | undefined; runNote?: string | undefined } = {}): string[] {
+  options: { stableKeys?: readonly string[] | undefined; runNote?: string | undefined; skillBody?: string | undefined } = {}): string[] {
   const note = options.runNote?.trim();
   // A merged Skill's mode (`crossline:crossline-portrait:report`, docs/plans/condense-1127.md §B): the runtime knows the Skill by its own
   // name, and the mode goes first in the input, the same for every run of that mode.
@@ -1828,7 +1932,8 @@ export function firstPromptTexts(skillName: string, extraSkills: readonly string
   const input = typeof ordered === "string" ? (mode ? `${field}: ${mode}\n\n${ordered}` : ordered)
     : JSON.stringify(mode && ordered && typeof ordered === "object" && !Array.isArray(ordered) ? { [field]: mode, ...ordered } : ordered);
   // A string is a message as it is (a resumed conversation's next line); anything else the run's JSON input.
-  return [`$${skillBase(skillName)}\n\n${input}`,
+  // With its body in the developer instructions (`skillBody`) the Skill is not named, or the runtime would inject it a second time.
+  return [options.skillBody ? input : `$${skillBase(skillName)}\n\n${input}`,
     ...(extraSkills.length ? [extraSkills.map((name) => `$${name}`).join(" ")] : []),
     ...(note ? [`${RUN_NOTE_LEAD}\n${note}`] : [])];
 }
@@ -1883,6 +1988,7 @@ async function runSkillTurn<T>(client: CodexRpcBoundary, given: unknown, wanted:
   } catch (error) { return failureResult<T>(client, error, withWebUrls(audit, egress), options.locale); }
   finally {
     unregister?.(); scope?.dispose();
+    rememberAnchor(audit);
     if (audit.threadId) releaseThread(client, audit.threadId, options.keepThread ? threadKeepMs(options.skillName) : 0);
     if (audit.threadId && options.keepThread) queueCompaction(client, audit.threadId, options.skillName);
   }
@@ -1891,7 +1997,7 @@ async function runSkillTurn<T>(client: CodexRpcBoundary, given: unknown, wanted:
 /** The run's thread: a new one, or `resumeThreadId` gone on with — and a new one when the runtime no longer has it. */
 async function openRunThread<T>(client: CodexRpcBoundary, scope: Scope, options: SkillRunOptions<T>, context: RunContext, audit: AnalysisAudit): Promise<string> {
   const resumeId = options.resumeThreadId;
-  if (!resumeId) return startIsolatedThread(scope, options, context);
+  if (!resumeId) return startIsolatedThread(scope, options, context, undefined, audit);
   try {
     const threadId = await startIsolatedThread(scope, options, context, resumeId);
     // Subscribed again: a later release of it is a fresh one.
@@ -1941,10 +2047,23 @@ export function compactionDue(client: CodexRpcBoundary, threadId: string, skillN
     ? Math.min(context.window * Math.max(COMPACT_AT, INTERVIEW_COMPACT_AT), INTERVIEW_COMPACT_TOKENS) : context.window * COMPACT_AT;
   return context.used >= limit ? context : undefined;
 }
+/**
+ * How many times each thread was compacted in this process, by the app (`compactThread`) or by the runtime inside a turn (2026-11-28,
+ * the owner: the interview's ledger snapshot goes once at the head of a stretch of context, and again only once that context is gone).
+ * A compaction queued and not yet done counts already: the next turn waits for it, so what that turn is sent lands in compacted context.
+ * A thread this process never saw compacted reads 0, and a caller that never sent to it in this process cannot tell what it holds.
+ */
+const compactions = new Map<string, number>();
+const compactionsQueued = new Set<string>();
+function noteCompaction(threadId: string): void { compactions.set(threadId, (compactions.get(threadId) ?? 0) + 1); }
+export const threadCompactions = (threadId: string): number => (compactions.get(threadId) ?? 0) + (compactionsQueued.has(threadId) ? 1 : 0);
+
 /** Queues a compaction behind the thread's current turn when one is due; the next turn on the thread waits for it. */
 function queueCompaction(client: CodexRpcBoundary, threadId: string, skillName: string): void {
   if (!compactionDue(client, threadId, skillName)) return;
-  void inLane(threadLanes, `${runtimeKey(client)}:${threadId}`, () => compactThread(client, threadId, skillName)).catch(() => undefined);
+  compactionsQueued.add(threadId);
+  void inLane(threadLanes, threadId, () => compactThread(client, threadId, skillName)).catch(() => undefined)
+    .finally(() => compactionsQueued.delete(threadId));
 }
 
 /** Compacts one thread now, if still due. Resolves true when the runtime reported the compaction done; logged as `skill.compacted`. */
@@ -1965,7 +2084,7 @@ export async function compactThread(client: CodexRpcBoundary, threadId: string, 
     // Kept for the conversation as after any turn.
     releaseThread(client, threadId, threadKeepMs(skillName));
   }
-  if (outcome.ok) contextsOf(client).delete(threadId);
+  if (outcome.ok) { contextsOf(client).delete(threadId); noteCompaction(threadId); }
   console.info(JSON.stringify({ type: "skill.compacted", skill: skillName, threadId, ok: outcome.ok, ...(outcome.code ? { code: outcome.code } : {}),
     beforeTokens: before.used, window: before.window, ...(outcome.tokens ? { tokens: outcome.tokens } : {}), ms: Date.now() - startedAt }));
   return outcome.ok;

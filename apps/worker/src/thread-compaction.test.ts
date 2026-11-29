@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { continueSkillTurn, runCodexSkill, THREAD_KEEP_MS, threadKeepMs } from "@crossline/codex";
+import { continueSkillTurn, createRuntimePool, runCodexSkill, THREAD_KEEP_MS, threadKeepMs } from "@crossline/codex";
 import { fakeRuntime } from "./testing/fake-runtime";
 
 const SKILL = "crossline:crossline-concierge";
@@ -26,6 +26,20 @@ test("a conversation whose context passed 60% of the window is compacted between
   await settle();
   const compacted = logged(info, "skill.compacted");
   expect(compacted[0]).toMatchObject({ skill: SKILL, threadId: first.audit.threadId, ok: true, beforeTokens: 72_000, window: 100_000 });
+});
+
+test("through a runtime pool the next turn still waits for the compaction (hosted beta, 2026-11-28)", async () => {
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  // The pool hands each run its member's client; the turn's line and the compaction's were keyed by different client objects, so a
+  // turn sent during the compaction was refused: `ActiveTurnNotSteerable { turn_kind: Compact }`.
+  const runtime = fakeRuntime(["{}", "{\"next\":true}"], SKILL, { usage: { input: 70_000, output: 2_000 }, contextWindow: 100_000, delayMs: 30 });
+  const pool = createRuntimePool(runtime.rpc, () => []);
+  const first = await runCodexSkill(pool, {}, { ...options, keepThread: true });
+  expect(first.ok).toBe(true);
+  const next = await continueSkillTurn(pool, first.audit.threadId!, "下一句", turnOptions);
+  expect(next).toMatchObject({ ok: true, output: { next: true } });
+  expect(runtime.calls().filter((method) => method === "turn/start" || method === "thread/compact/start").slice(0, 3))
+    .toEqual(["turn/start", "thread/compact/start", "turn/start"]);
 });
 
 test("a context well inside the window is left alone, and a one-off run is never compacted", async () => {
@@ -94,4 +108,42 @@ test("a thread the runtime no longer has is replaced by a new one, and the run s
   expect(result).toMatchObject({ ok: true, output: { fresh: true }, audit: { threadId: "thread-1", resumed: false } });
   expect(runtime.threadStarts()).toHaveLength(1);
   expect(logged(info, "skill.resume_lost")[0]).toMatchObject({ threadId: "thread-gone" });
+});
+
+// 2026-11-28: the interview's ledger snapshots went in the person's message, and a compaction keeps the latest user messages verbatim —
+// nine old snapshots survived one, so each compaction left ~100k tokens behind and the next came two rounds later. A note now goes in as
+// a developer message, which the compaction drops.
+test("a turn's note is added as a developer message after the queued compaction and before the turn, and the prompt is the message alone", async () => {
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  const runtime = fakeRuntime(["{}", "{\"next\":true}"], SKILL, { usage: { input: 70_000, output: 2_000 }, contextWindow: 100_000 });
+  const first = await runCodexSkill(runtime.rpc, {}, { ...options, keepThread: true });
+  const next = await continueSkillTurn(runtime.rpc, first.audit.threadId!, "下一句", { ...turnOptions, developerNote: "〔账本快照〕" });
+  expect(next).toMatchObject({ ok: true, output: { next: true } });
+  const order = runtime.calls().filter((method) => ["turn/start", "thread/compact/start", "thread/inject_items"].includes(method));
+  expect(order.slice(0, 4)).toEqual(["turn/start", "thread/compact/start", "thread/inject_items", "turn/start"]);
+  expect(runtime.injected()).toEqual([{ threadId: first.audit.threadId, text: "〔账本快照〕" }]);
+  expect(runtime.inputs().at(-1)![0]).toBe("下一句");
+});
+
+test("a runtime that refuses the developer message gets the note ahead of the message, and the fallback is logged", async () => {
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const runtime = fakeRuntime(["{}", "{\"next\":true}"], SKILL, { injectFails: true });
+  const first = await runCodexSkill(runtime.rpc, {}, { ...options, keepThread: true });
+  const next = await continueSkillTurn(runtime.rpc, first.audit.threadId!, "下一句", { ...turnOptions, developerNote: "〔账本快照〕" });
+  expect(next).toMatchObject({ ok: true, output: { next: true } });
+  expect(runtime.inputs().at(-1)![0]).toBe("〔账本快照〕\n\n下一句");
+  expect(logged(info, "skill.note_inline")[0]).toMatchObject({ skill: SKILL });
+});
+
+// The owner's decision of 2026-11-28 (B): a Skill whose text the runtime would inject after the input goes in the developer
+// instructions instead, ahead of anything that changes, and the prompt no longer names it (it would be injected twice).
+test("a run given its Skill's text carries it in the developer instructions and does not name the Skill in the prompt", async () => {
+  const runtime = fakeRuntime(["{}"], SKILL);
+  const result = await runCodexSkill(runtime.rpc, { a: 1 }, { ...options, skillBody: "# 整理规则\n先读后写。" });
+  expect(result.ok).toBe(true);
+  expect(String(runtime.threadStarts()[0]!.developerInstructions)).toContain("x\n\n# 整理规则\n先读后写。");
+  expect(runtime.prompts()[0]).not.toContain("$crossline:");
+  const plain = fakeRuntime(["{}"], SKILL);
+  await runCodexSkill(plain.rpc, { a: 1 }, options);
+  expect(plain.prompts()[0]!.startsWith("$crossline:crossline-concierge")).toBe(true);
 });

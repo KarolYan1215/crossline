@@ -43,7 +43,9 @@ export function StageBar({ stage, line, flow, progress }: { stage: string; line?
   const current = STAGES[Math.min(at, STAGES.length - 1)]!;
   // The furthest part reached stays filled when a round goes back to an earlier one for a question (W-235).
   const reached = Math.min(Math.max(at, (progress?.reached ?? 0) - 1), STAGES.length);
-  const label = at >= STAGES.length ? t("访谈已完成") : reached > at
+  // Past the last part the interview is still going (the model asks per-project details): it said 「访谈已完成」 while the rounds went on
+  // (hosted beta, 2026-11-28). Only 「结束并出报告」 ends it.
+  const label = at >= STAGES.length ? t("{{total}} 个部分都谈过 · 补问细节", { total: STAGES.length }) : reached > at
     ? t("回到第 {{index}} 部分「{{label}}」补问（已到第 {{reached}}/{{total}} 部分）", { index: at + 1, label: t(current[1]), reached: reached + 1, total: STAGES.length })
     : t("第 {{index}}/{{total}} 部分 · {{label}}", { index: at + 1, total: STAGES.length, label: t(current[1]) });
   return <div className="ob-stagebar">

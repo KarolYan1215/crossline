@@ -9,9 +9,14 @@
  * that dropped the records left every event already written on the person's calendars with nothing that knew it was Crossline's — never
  * moved or removed again, and written a second time by the next plan. Kept, the next publish sees the emptied plan and withdraws them
  * under the writers' usual rules: only its own events, never one the person changed, only those still to come.
+ *
+ * The calendars it reads stay as well (the owner's decision of 2026-11-28, docs/plans/root-fixes-1128.md §三): the subscription links
+ * (`calendar.subscriptions`, whose links stay in the secret store, which a reset does not touch) and the chosen Microsoft calendars
+ * (`calendar.sources`, `calendar.sources.seeded`). They are a connection, like the model's: a reset that dropped them sent the person
+ * back to find and paste every link again before the interview could read a single fixed event.
  */
 export const RESET_KEEPS = {
   settingPrefixes: ["deployment.", "model.provider", "model.budget", "model.sponsor", "node.", "device.token",
-    "calendar.write.", "calendar.published", "calendar.imip.", "calendar.feed."],
+    "calendar.write.", "calendar.published", "calendar.imip.", "calendar.feed.", "calendar.subscriptions", "calendar.sources"],
   eventTypePrefixes: ["model.changed"]
 };

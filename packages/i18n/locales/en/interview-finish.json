@@ -6,7 +6,6 @@
   "没有送到，可以重试。": "It was not delivered; try again.",
   "找不到这次访谈。": "This interview could not be found.",
   "经历与转折": "Story and turning points",
-  "主线细节": "Line details",
   "开始使用前还需要的几项": "What is still needed before starting",
   "还没谈到「{{part}}」": "“{{part}}” not discussed yet",
   "画像还有 {{count}} 个维度缺本人的话或行为作证据": "{{count}} portrait dimensions still lack the person's own words or behaviour as evidence",
@@ -20,5 +19,6 @@
   "试做：{{task}}": "Trial: {{task}}",
   "完整报告和图表：{{link}}": "The full report with its charts: {{link}}",
   "你的画像报告写好了": "Your portrait report is ready",
-  "「{{fallacy}}」其实是：{{reframe}}": "“{{fallacy}}” is really: {{reframe}}"
+  "「{{fallacy}}」其实是：{{reframe}}": "“{{fallacy}}” is really: {{reframe}}",
+  "正在整理刚才的回答，几秒后就能按": "Reading your last answers; you can press it in a few seconds"
 }

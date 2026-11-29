@@ -9,13 +9,12 @@ description: 读 Crossline 访谈刚听到的内容（本人的新回答和新�
 
 接收 `crossline.onboarding.extract.v1`：`{lane?, rules?, points?, split?, today, timeZone, lines[], projects[], facts[], lineProfiles[], candidatesWanted, profile, profileTask, stage, focusLine, replies[], sources[], sourcesWaiting?, reread, observations?, scaleItems?, research?}`。
 
-- `lane`（有时出现）表示这次运行只负责整理的一部分，另外两部分由并行的运行同时写，返回的 JSON 也只有这一部分的字段：
+- `lane`（有时出现）表示这次运行只负责整理的一部分，另一部分由并行的运行同时写，返回的 JSON 也只有这一部分的字段：
   - `"ledger"`：事实、项目、日期、主线描述与定语、目标改动、时间、设置、卡片题的文字回答。`profile` 是 null，**这不表示回复是笔记**，照常按回复记。
-  - `"sections"`：画像各节（`profileSections`）、主线之间的联系（`flywheelCandidates`），新访谈还有要点账本（`pointChanges`）。不读文件，需要时用查询工具查。
-  - `"insights"`：假设日志、职业方向和维度（以及 `dropCareers`）。`profileTask` 是 null，不写画像各节。
+  - `"portrait"`：画像各节（`profileSections`）、主线之间的联系（`flywheelCandidates`），新访谈还有要点账本（`pointChanges`）；以及假设日志、职业方向和维度（`hypotheses`、`careers`、`dimensions`、`dropCareers`）。不读文件，需要时用查询工具查。
   - 没有 `lane` 时一次写全部。各部分的规则都按下文，不变。
 
-- `replies[]` 是本人的新回复，旧的在前：`{id: "reply-N", asked: [这条回复回答的问题], sentences}`。回复常是答题卡的格式，每题一行：「【问题】选择：A；B。补充：文字」，方括号里是问题，所以「【组会是哪天？】」下面的「选择：周三」表示组会在周三。
+- `replies[]` 是本人的新回复，旧的在前：`{id: "reply-N", asked: [这条回复回答的问题], said, sentences}`。`said` 是对话紧接在这条回复之前对本人说的话：本人的「确认」「对」「不是」「补充一下……」常常是在答它，按它读。只有本人的回复是本人说的，`said` 里的话不当本人的话记，也不作 `quote`。回复常是答题卡的格式，每题一行：「【问题】选择：A；B。补充：文字」，方括号里是问题，所以「【组会是哪天？】」下面的「选择：周三」表示组会在周三。
 - 没有 `lane`、没有 `profile`、没有 `focusLine`、`stage: "details"` 时，回复可能是**笔记**：本人在应用别处写的话（输入框里的一行、答案旁的备注、进度报告、「完成情况」备注），`asked` 写着它们是关于什么的。像回复一样记下其中关于本人、工作、人和时间的内容；大多数笔记没有新内容，那就什么都不写。笔记不是访谈问题的回答，除非它明说，也不是改主线描述或目标的理由。
 - `sources[]` 是还没读过的文件：`{id: "src-N", fileName, kind, projectId, sentences}`。文件已经归到某个项目时 `projectId` 有值，照用。`sourcesWaiting` 的文件下次运行再来：还有文件在等时，不要断定缺了什么。
 - `sentences` 是编号句子，每行一句：「[41] 论文 12 月中投稿」。**事实、日期、定语只按这些编号在 `refs` 里引用**，不要抄原文；应用会从自己的记录里填入原文。
@@ -194,6 +193,7 @@ description: 读 Crossline 访谈刚听到的内容（本人的新回答和新�
 - 改动的条目写整条，用原来的 `id`（假设、职业方向）或原来的维度 id；应用按它们合并进账本，你没写到的条目保持原样。
 - 新的条目接着编号写。
 - 状态变了（比如 `open` 变 `supported` 或 `refuted`）也算改动，要写整条。
+- **对话把一条推断说给本人、本人答了，这一轮就改它的状态。** `said` 里对话说出一条推断（问本人对不对、可以确认还是推翻），本人答确认、对、是：对应的那条假设（按意思对上 `profile.hypotheses` 的 `statement`；日志里还没有就新写一条）写成 `supported`；答不对、不是：`refuted`；本人补充或改了一部分：按本人的话改写 `statement`，确认了的部分算 `supported`，`basis` 加上本人这条回复（`quote`，`ref` 是它的 `reply-N`）。一次问了几条、本人逐条答的，逐条改。
 - 不再成立的职业方向，把它的 `id` 写进 `dropCareers`。
 - 有 `rules: "points"` 时：`points` 里已经有的（本人说过或确认过的）不要再写成假设；本人在观察卡上答过的假设（`rated` 有值、`cardKey` 有值）不要改写。
 - 没有新材料涉及画像时三个列表都留 `[]`：留空就是「不变」，不会清掉已有的。不要把没变的条目照抄一遍。

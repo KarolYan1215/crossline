@@ -4,6 +4,9 @@ import "./onboarding-v3.css";
 import { requireSessionContext } from "../../lib/access-guard";
 import { tOf } from "../../lib/locale";
 import { startReadiness } from "../../lib/start-gate";
+import { headers } from "next/headers";
+import { guessSubscriptionGuide } from "@crossline/core";
+import { getAuth } from "../../lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +21,11 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   // The frame opens once the person can use every page: the start standard stands and they confirmed it.
   const focus = !valid && !startReadiness(ctx).ready;
   const t = tOf(ctx);
+  // The calendar step opens the guide for the sign-in address's provider; only the guess goes to the page, not the address.
+  const email = await (async () => { try { return (await getAuth().api.getSession({ headers: await headers() }))?.user.email; } catch { return undefined; } })();
   // No view of the frame is this page: the side bar marks none (it used to mark 设置).
   return <AppShell className="ob-page" focus={focus} corner={false}>
     <h1 className="sr-only">{t("访谈")}</h1>
-    <OnboardingWorkspace line={valid} />
+    <OnboardingWorkspace line={valid} calendarGuide={guessSubscriptionGuide(email)} />
   </AppShell>;
 }

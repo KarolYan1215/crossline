@@ -1483,8 +1483,12 @@ export class CrosslineStore {
       .all(workspaceId, ...ids) as Array<Record<string, string | number>>).map(sentenceRow);
   }
 
-  listProfileFacts(workspaceId: string, options: { identityId?: string; projectId?: string } = {}): StoredProfileFact[] {
-    const rows = this.#cachedAll<Record<string, string>>("SELECT * FROM profile_facts WHERE workspace_id = ? ORDER BY identity_id, project_id, slot", [workspaceId]);
+  /**
+   * `order: "recorded"` lists them in the order each was first written (the row id, which an update keeps): a prompt that shows the facts
+   * then changes only where one was added or changed, not from the top (the extraction's prompt cache, 2026-11-28).
+   */
+  listProfileFacts(workspaceId: string, options: { identityId?: string; projectId?: string; order?: "recorded" } = {}): StoredProfileFact[] {
+    const rows = this.#cachedAll<Record<string, string>>(`SELECT * FROM profile_facts WHERE workspace_id = ? ORDER BY ${options.order === "recorded" ? "rowid" : "identity_id, project_id, slot"}`, [workspaceId]);
     return rows.filter((row) => (!options.identityId || row.identity_id === options.identityId)
       && (options.projectId === undefined || row.project_id === options.projectId))
       .map((row) => ({ workspaceId: row.workspace_id!, identityId: row.identity_id!, projectId: row.project_id ?? "",

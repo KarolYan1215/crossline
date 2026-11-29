@@ -9,6 +9,12 @@ describe("interviewCompleteness", () => {
     expect(result).toEqual({ lowerBound: false, score: 0, full: false, missing: ["学生线的每周可用时间"] });
   });
 
+  it("keeps its fill while the last replies are read, and names no missing item then (hosted beta, 2026-11-28)", () => {
+    const result = interviewCompleteness({ lowerBound: false, settling: true, stagesSeen: [...COMPLETENESS_PARTS], dimensions: allDimensions });
+    expect(result).toMatchObject({ lowerBound: false, settling: true, missing: [] });
+    expect(result.score).toBeGreaterThan(0.5);
+  });
+
   it("fills with parts walked, dimensions evidenced, hypotheses settled and a career with a trial, and is full only when all are", () => {
     const partial = interviewCompleteness({ lowerBound: true, stagesSeen: ["narrative", "compass"], dimensions: allDimensions.slice(0, 5),
       hypotheses: [{ status: "open" }, { status: "supported" }] });
@@ -16,6 +22,8 @@ describe("interviewCompleteness", () => {
     expect(partial.score).toBeGreaterThan(0);
     expect(partial.score).toBeLessThan(1);
     expect(partial.missing).toContain("还没谈到「能量」");
+    // The parts by the progress bar's names: `lines` is 「主线」 there (hosted beta, 2026-11-28).
+    expect(partial.missing).toContain("还没谈到「主线」");
     expect(partial.missing).toContain(`验证或推翻的推断还不到 ${HYPOTHESES_WANTED} 条（现有 1 条）`);
     expect(partial.missing).toContain("还没有带试做的职业方向");
 
@@ -32,9 +40,20 @@ describe("interviewCompleteness", () => {
     expect(result).toEqual({ lowerBound: true, score: 1, full: true, missing: [] });
   });
 
+  it("counts 「日程」 walked once the start standard stands: its facts are asked inside the other parts, never in a round of their own", () => {
+    // The owner's interview, 2026-11-28: the week checked, every part but `orientation` marked, 「还没谈到「日程」」 for 24 rounds.
+    const walked = COMPLETENESS_PARTS.filter((part) => part !== "orientation");
+    const standing = interviewCompleteness({ lowerBound: true, stagesSeen: walked, dimensions: allDimensions });
+    expect(standing.missing.some((item) => item.includes("日程"))).toBe(false);
+    // Below the start standard the part is not walked: `missing` is the start standard's own items then.
+    const below = interviewCompleteness({ lowerBound: false, lowerMissing: ["每周可用时间"], stagesSeen: walked, dimensions: allDimensions });
+    expect(below.missing).toEqual(["每周可用时间"]);
+  });
+
   it("never reads full on the lower bound alone", () => {
     const result = interviewCompleteness({ lowerBound: true, stagesSeen: [] });
     expect(result.full).toBe(false);
-    expect(result.score).toBe(0);
+    // Only 「日程」, which the start standard itself walks.
+    expect(result.score).toBe(0.05);
   });
 });

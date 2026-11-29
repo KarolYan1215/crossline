@@ -17,16 +17,19 @@ const ago = (at: string | undefined, now: number, t: Translate) => {
 
 /**
  * A calendar by its subscription link (docs/onboarding-v3.md 「日历接入」, decided 2026-10-14): the private iCal address Apple, Google
- * and Outlook all export. Read-only, no sign-in. The link is a key to the calendar, so it is kept only on this computer, never in a
- * backup; the card shows where it points and how the last read went.
+ * and Outlook all export. Read-only, no sign-in. The link is a key to the calendar, so it is kept encrypted, never in the ledger (a backup
+ * carries the encrypted file, 2026-11-28); the card shows where it points and how the last read went. `suggested`: the guide to open
+ * first (`guessSubscriptionGuide`, from the sign-in address), so the steps are there before the person picks anything.
  */
-export function CalendarSubscriptions({ onChanged }: { onChanged?: () => void }) {
+export function CalendarSubscriptions({ onChanged, suggested }: { onChanged?: () => void; suggested?: string | undefined }) {
   const t = useT();
   const en = useLocale() === "en";
   const [items, setItems] = useState<CalendarSubscription[] | undefined>();
   const [link, setLink] = useState("");
   const [label, setLabel] = useState("");
-  const [guide, setGuide] = useState<string>();
+  const [guide, setGuide] = useState<string | undefined>(suggested);
+  // What the link just added holds next, said at once (2026-11-28): a count alone did not show the person it was the right calendar.
+  const [sample, setSample] = useState<Array<{ title: string; start: string }>>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [now, setNow] = useState(0);
@@ -40,12 +43,12 @@ export function CalendarSubscriptions({ onChanged }: { onChanged?: () => void })
   useEffect(() => { void load(); }, []);
 
   const add = async (pasted?: string) => {
-    setBusy(true); setMessage("");
+    setBusy(true); setMessage(""); setSample([]);
     const response = await fetch("/api/calendar/subscriptions", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ link: pasted ?? link, label }) }).catch(() => undefined);
-    const body = await response?.json().catch(() => undefined) as { state?: string; events?: number; message?: string } | undefined;
+    const body = await response?.json().catch(() => undefined) as { state?: string; events?: number; message?: string; sample?: Array<{ title: string; start: string }> } | undefined;
     if (body?.state === "added") {
-      setLink(""); setLabel("");
+      setLink(""); setLabel(""); setSample(body.sample ?? []);
       // All-day events (holidays, birthdays) are never read in: say so when that is why nothing came, or a holiday calendar reads as broken.
       setMessage(body.events ? t("已接入，读到未来九周的 {{count}} 个日程（全天日程不读入）。", { count: body.events })
         : t("已接入。未来九周里没有读到有具体时间的日程：全天日程（节假日、生日）和标为「空闲」的不读入。"));
@@ -100,7 +103,11 @@ export function CalendarSubscriptions({ onChanged }: { onChanged?: () => void })
       <button type="submit" className="ob-btn secondary-button" disabled={busy || !link.trim()}>{t("接入")}</button>
     </form>
     {message && <p role="status" className="muted">{message}</p>}
-    <small className="muted">{t("链接相当于这本日历的钥匙：加密保存，只用来读取，不进备份。泄露了就在日历里重置，再在这里换上新链接。")}</small>
+    {sample.length > 0 && <div className="calendar-subscriptions-sample"><small className="muted">{t("最近的几个：")}</small>
+      <ul>{sample.map((item) => <li key={`${item.start}${item.title}`}>
+        <time dateTime={item.start}>{new Date(item.start).toLocaleString(en ? "en" : "zh-CN", { weekday: "short", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time> {item.title}</li>)}</ul>
+    </div>}
+    <small className="muted">{t("链接相当于这本日历的钥匙：加密保存，只用来读取；本机备份里带的也是加密的。泄露了就在日历里重置，再在这里换上新链接。")}</small>
     {GUIDE.problems && <details className="calendar-subscriptions-problems"><summary>{t("常见出错")}</summary>
       <dl>{GUIDE.problems.map((problem) => <div key={problem.symptom}><dt>{t(problem.symptom)}</dt><dd>{t(problem.fix)}</dd></div>)}</dl>
     </details>}

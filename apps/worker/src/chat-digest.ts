@@ -83,6 +83,9 @@ export function createChatDigester(store: CrosslineStore, workspaceId: string, c
 }
 
 function saveNote(store: CrosslineStore, workspaceId: string, source: StoredSourceDocument, body: string, dataDir: string): StoredSourceDocument {
+  // A note an earlier run stored before it could record it is the note; a second row under the same id is refused by the primary key.
+  const kept = store.listSourceDocuments(workspaceId).find((doc) => doc.id === `${CHAT_NOTE_ID}${source.id}`);
+  if (kept) return kept;
   const bytes = Buffer.from(body, "utf8");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const root = path.resolve(dataDir, "sources");

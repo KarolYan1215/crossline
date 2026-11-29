@@ -47,7 +47,7 @@ const userText = (message: Message) => String((message.content as { text?: strin
  * composed, a turn that is running, an upload — and re-reads everything else. Reloading the page, or opening
  * it on another device, picks the interview up exactly where it stopped.
  */
-export function OnboardingWorkspace({ line }: { line?: string | undefined }) {
+export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | undefined; calendarGuide?: string | undefined }) {
   const locale = useLocale();
   const t = tFor(locale);
   const newRoundMark = t(NEW_ROUND_MARK);
@@ -423,7 +423,7 @@ export function OnboardingWorkspace({ line }: { line?: string | undefined }) {
         {opening && scaleFor && <ScaleStep onDone={() => { const answer = scaleFor; setScaleFor(null); void runTurn(openingReply(answer, filesRead, locale)); }} />}
         {opening && !scaleFor && <OpeningCard linesKnown={!state.setupLines} knownLines={state.lines.map((line) => line.label)}
           busy={busy !== ""} hasMaterials={filesRead} needsConnection={!state.focusLine && connected === false} onStart={(answer) => void start(answer)}
-          onAddFiles={(files) => void upload(files)} />}
+          onAddFiles={(files) => void upload(files)} calendarGuide={calendarGuide} />}
         {messages.length === 0 && state.focusLine && <div className="ob-turn ob-assistant"><p>{t("「{{line}}」的访谈：现状、长期目标、项目、截止日与已有文件。", { line: state.focusLine.label })}</p></div>}
         {/* Rounds before the latest fold to one line each; an observation still waiting for 准/不准 stays out until it is rated. */}
         {foldThread(messages, (seq, index) => Boolean(ratingOf(seq, index))).map((item) => item.kind === "message" ? renderMessage(item.message, false)

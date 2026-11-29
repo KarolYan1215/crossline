@@ -8,13 +8,15 @@ import { DiligencePanel } from "./diligence-panel";
 import { PROFILE_ITEMS, readCardAnswers, type ProfileCard } from "@crossline/core";
 
 /** The interview v3 (docs/onboarding-v3.md): the opening card, the stage pictures and the time left. */
-test("the opening is a preparation page: lines, then material (résumé first), then a calendar — no tone, tier or time estimate (2026-11-22)", () => {
+test("the opening is a preparation page: a calendar first (2026-11-28), then lines, then material (résumé first) — no tone, tier or time estimate", () => {
   const html = renderToStaticMarkup(<OpeningCard linesKnown={false} knownLines={[]} busy={false} hasMaterials={false} onStart={() => {}} />);
   expect(html).toContain("开发者的话");
   expect(html).toContain("在AI时代夺回属于人类的部分");
   expect(html).toContain("——Y.K.");
+  expect(html.indexOf("连接日历")).toBeLessThan(html.indexOf("列出主线"));
   expect(html.indexOf("列出主线")).toBeLessThan(html.indexOf("放入材料"));
-  expect(html.indexOf("放入材料")).toBeLessThan(html.indexOf("连接日历"));
+  // The calendar step itself comes before the questions about lines, not only in the plan's list.
+  expect(html.indexOf("日历（可跳过）")).toBeLessThan(html.indexOf("从哪一版开始？"));
   expect(html).toContain("简历放第一份");
   expect(html).toContain("最多 1000 轮");
   expect(html).toContain("结束并出报告");

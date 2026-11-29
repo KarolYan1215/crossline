@@ -48,7 +48,11 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
   /** Skills of the person's library the runtime has installed (off until a run switches them on), e.g. `crossline-mine:media`. */
   library?: string[];
   /** What `windowsSandbox/readiness` answers, and the `windows.sandbox` that `config/read` shows (docs/plans/harness-1125.md §9). */
-  windowsSandbox?: { status: string; configured?: string } } = {}): {
+  windowsSandbox?: { status: string; configured?: string };
+  /** `thread/fork` fails (the parent's rollout is gone), so the runner has to start a thread of its own. */
+  forkFails?: boolean;
+  /** `thread/inject_items` fails (an older runtime), so the runner has to send its note inline. */
+  injectFails?: boolean } = {}): {
   rpc: JsonLineRpcClient;
   turns: () => number;
   /** The first text part of each turn (a fresh run's: the Skill named and its input). */
@@ -58,6 +62,8 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
   interrupts: () => number;
   /** The thread/start parameters the runner sent. */
   threadStarts: () => Array<Record<string, unknown>>;
+  /** The `thread/fork` parameters the runner sent, in order. */
+  forks: () => Array<Record<string, unknown>>;
   /** Every `skills/config/write` and `plugin/install` the runner sent, in order. */
   configCalls: () => Array<{ method: string; params: Record<string, unknown> }>;
   /** Threads the runner let go of (`thread/unsubscribe`), in order. */
@@ -72,6 +78,8 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
   turnParams: () => Array<Record<string, unknown>>;
   /** The `turn/steer` parameters the runner sent, in order. */
   steers: () => Array<Record<string, unknown>>;
+  /** The developer messages the runner added with `thread/inject_items`, in order. */
+  injected: () => Array<{ threadId: string; text: string }>;
 } {
   const unsubscribed: string[] = [];
   const resumes: string[] = [];
@@ -79,7 +87,11 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
   const calls: string[] = [];
   const turnParams: Array<Record<string, unknown>> = [];
   const steers: Array<Record<string, unknown>> = [];
+  const injected: Array<{ threadId: string; text: string }> = [];
+  // What a thread was given since its last turn: `prompts()` shows it ahead of that turn's prompt, as what the model newly saw.
+  const unseen = new Map<string, string[]>();
   let compactions = 0;
+  const compacting = new Set<string>();
   // As the real runtime does: a connection gets a thread's events only while subscribed (thread/start, thread/resume); a turn
   // started on a thread it unsubscribed from still runs, silently.
   const subscribed = new Set<string>();
@@ -91,6 +103,7 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
   const prompts: string[] = [];
   const inputs: string[][] = [];
   const starts: Array<Record<string, unknown>> = [];
+  const forks: Array<Record<string, unknown>> = [];
   const warmed = new Set<string>();
   const pendingAsks = new Map<string, (value: Record<string, unknown>) => void>();
   let askId = 0;
@@ -111,6 +124,14 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
     calls.push(request.method);
     // Counted per thread, not per turn — that conflation is the bug this helper exists to fix.
     if (request.method === "thread/start") { threadId = `thread-${(threads += 1)}`; starts.push(request.params ?? {}); subscribed.add(threadId); startedThreads.push(threadId); }
+    if (request.method === "thread/fork") {
+      forks.push(request.params ?? {});
+      if (options.forkFails) {
+        queueMicrotask(() => rpc.receiveLine(JSON.stringify({ id: request.id, error: { code: -32600, message: `no rollout found for thread id ${String(request.params?.threadId)}` } })));
+        return;
+      }
+      threadId = `thread-${(threads += 1)}`; subscribed.add(threadId); startedThreads.push(threadId);
+    }
     if (request.method === "thread/resume") {
       const id = String(request.params?.threadId);
       if (options.lostThreads?.includes(id)) {
@@ -123,6 +144,16 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
     if (request.method === "turn/start" && (options.lostThreads?.includes(String(request.params?.threadId))
       || (options.coldThreads?.includes(String(request.params?.threadId)) && !warmed.has(String(request.params?.threadId))))) {
       queueMicrotask(() => rpc.receiveLine(JSON.stringify({ id: request.id, error: { code: -32600, message: `thread not found: ${String(request.params?.threadId)}` } })));
+      return;
+    }
+    // As the real runtime does (`turn_input.rs`): a turn sent while the thread's compaction runs is refused, not queued.
+    if (request.method === "turn/start" && compacting.has(String(request.params?.threadId))) {
+      queueMicrotask(() => rpc.receiveLine(JSON.stringify({ id: request.id,
+        error: { code: -32603, message: "failed to submit turn input: ActiveTurnNotSteerable { turn_kind: Compact }" } })));
+      return;
+    }
+    if (request.method === "thread/inject_items" && options.injectFails) {
+      queueMicrotask(() => rpc.receiveLine(JSON.stringify({ id: request.id, error: { code: -32601, message: "method not found: thread/inject_items" } })));
       return;
     }
     if (request.method === "turn/interrupt") {
@@ -143,7 +174,7 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
       : request.method === "thread/loaded/list" ? { data: startedThreads.filter((id) => !options.lostThreads?.includes(id) && !options.unloadedThreads?.includes(id)), nextCursor: null }
       : request.method === "thread/resume" ? { thread: { id: String(request.params?.threadId) }, approvalPolicy: "untrusted", sandbox: { type: "readOnly" }, instructionSources: [], ...(options.threadResponse ?? {}) }
       : request.method === "thread/compact/start" ? {}
-      : request.method === "thread/start"
+      : request.method === "thread/start" || request.method === "thread/fork"
         ? { thread: { id: threadId }, approvalPolicy: "untrusted", sandbox: { type: "readOnly" }, instructionSources: [], ...(options.threadResponse ?? {}) }
         : request.method === "turn/steer" ? { turnId: String(request.params?.expectedTurnId ?? "") }
         : { turn: { id: `turn-${turns + 1}`, status: "inProgress" } };
@@ -152,7 +183,9 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
     if (request.method === "thread/compact/start") {
       const thread = String(request.params?.threadId);
       const turnId = `compact-${(compactions += 1)}`;
+      compacting.add(thread);
       setTimeout(() => {
+        compacting.delete(thread);
         rpc.receiveLine(JSON.stringify({ method: "turn/started", params: { threadId: thread, turn: { id: turnId, status: "inProgress" } } }));
         rpc.receiveLine(JSON.stringify({ method: "item/started", params: { threadId: thread, turnId, item: { type: "contextCompaction", id: `item-${turnId}` } } }));
         rpc.receiveLine(JSON.stringify({ method: "item/completed", params: { threadId: thread, turnId, item: { type: "contextCompaction", id: `item-${turnId}` } } }));
@@ -160,6 +193,14 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
       }, options.delayMs ?? 1);
     }
     if (request.method === "turn/steer") steers.push(request.params ?? {});
+    if (request.method === "thread/inject_items") {
+      const thread = String(request.params?.threadId);
+      const items = (request.params?.items ?? []) as Array<{ content?: Array<{ text?: unknown }> }>;
+      for (const item of items) for (const part of item.content ?? []) {
+        injected.push({ threadId: thread, text: String(part.text ?? "") });
+        unseen.set(thread, [...(unseen.get(thread) ?? []), String(part.text ?? "")]);
+      }
+    }
     if (request.method === "turn/start") {
       turns += 1;
       turnParams.push(request.params ?? {});
@@ -169,7 +210,9 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
       const parts = (Array.isArray(input) ? input as Array<{ type?: unknown; text?: unknown }> : [])
         .filter((item) => item.type === "text").map((item) => String(item.text ?? ""));
       inputs.push(parts);
-      prompts.push(parts[0] ?? "");
+      const given = unseen.get(String(request.params?.threadId)) ?? [];
+      unseen.delete(String(request.params?.threadId));
+      prompts.push([...given, parts[0] ?? ""].join("\n\n"));
       // A hung backend: the turn starts and then nothing, ever, comes back for it.
       if (options.stallTurns?.includes(turns)) return;
       // A turn on a thread this connection unsubscribed from runs, but none of its events reach the connection.
@@ -208,9 +251,9 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
       }, options.delayMs ?? 1);
     }
   });
-  return { rpc, turns: () => turns, prompts: () => prompts, inputs: () => inputs, interrupts: () => interrupts, threadStarts: () => starts, configCalls: () => configCalls,
+  return { rpc, turns: () => turns, prompts: () => prompts, inputs: () => inputs, interrupts: () => interrupts, threadStarts: () => starts, forks: () => forks, configCalls: () => configCalls,
     unsubscribed: () => unsubscribed, resumes: () => resumes, resumeParams: () => resumeParams, calls: () => calls,
-    turnParams: () => turnParams, steers: () => steers };
+    turnParams: () => turnParams, steers: () => steers, injected: () => injected };
 }
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures");

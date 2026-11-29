@@ -37,6 +37,8 @@ afterEach(() => store.close());
 test("a link is read once before it is kept; the ledger holds the label and host, the secret store the link", async () => {
   const added = await addSubscription(store, workspaceId, deps(), { link: LINK, label: "", timeZone: "America/Chicago" });
   expect(added).toMatchObject({ state: "added", events: 1, subscription: { label: "Home", host: "p01-caldav.icloud.com", lastEvents: 1 } });
+  // What it read, for the page to show at once (2026-11-28): the next events, title and start.
+  expect(added.state === "added" && added.sample).toEqual([{ title: "Dentist", start: expect.stringMatching(/^2026-10-14T15:00/) }]);
   expect(fetched).toEqual(["https://p01-caldav.icloud.com/published/2/SECRET-TOKEN"]);
   const raw = store.getSetting(workspaceId, CALENDAR_SUBSCRIPTIONS_SETTING) ?? "";
   expect(raw).not.toContain("SECRET-TOKEN");

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { standingLines, type StandingRound } from "./onboarding-standing";
+import { readyStillMissing, standingLines, type StandingRound } from "./onboarding-standing";
 
 const ORDER = ["narrative", "compass", "energy", "situation", "orientation", "lines"];
 
@@ -25,7 +25,8 @@ test("replay 15's round 45: the rounds in the part, the part never walked, what 
   expect(lines[0]).toBe("这是第 36 轮；当前部分 lines 连这一轮已经 32 轮。");
   expect(lines[1]).toBe("谈过的部分：narrative、compass、energy、situation、lines。");
   expect(lines[2]).toBe("开始标准：从第 8 轮起已齐，本人可以按「结束并出报告」；右栏「一周」里有按记下的时间画的一周草稿。");
-  expect(lines[3]).toBe("ready_for_milestones 还差：还没谈到「主线」。");
+  // 「日程」 is the start standard's checklist: walked since round 8, though no round was marked `orientation` (2026-11-28).
+  expect(lines[3]).toBe("ready_for_milestones 的条件全部齐了。");
   expect(lines[4]).toBe("最近 3 轮：每轮题数 1、1、1；出卡 4 张（本人评：准 1、部分对 1、不准 1、未评 1）。");
 });
 
@@ -42,4 +43,12 @@ test("the header says how much the latest extractions found, and nothing of a bu
   expect(standingLines({ ...base, facts: [4, 0, 1] })).toContain("最近 3 次整理记下的事实：4、0、1 条。");
   expect(standingLines({ ...base, facts: [0, 0, 0] })).toContain("最近 3 次整理记下的事实：0、0、0 条（连续几次没有新事实）。");
   expect(standingLines(base).some((line) => line.includes("下一步") || line.includes("整理"))).toBe(false);
+});
+
+// 2026-11-28: what the portrait still lacks goes into every round's note once the start standard stands, not only into the header.
+test("what ready_for_milestones still lacks is listed once the start standard stands, and nothing before it", () => {
+  const input = { rounds: ORDER.slice(0, 3).map((stage) => round(stage)), stage: "energy", startMissing: [],
+    profile: { dimensions: evidenced, hypotheses: [{ status: "supported" }] } };
+  expect(readyStillMissing({ ...input, startMetRound: null })).toEqual([]);
+  expect(readyStillMissing({ ...input, startMetRound: 3 })).toEqual(["还没谈到「处境」", "还没谈到「主线」", "验证或推翻的推断还不到 5 条（现有 1 条）", "还没有带试做的职业方向"]);
 });

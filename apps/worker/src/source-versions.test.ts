@@ -43,6 +43,24 @@ test("code circles near-duplicates, the model confirms the versions and picks th
   expect(readSourceVersions(store.getSetting(workspaceId, SOURCE_VERSIONS_SETTING)).checked).toEqual(["new|old"]);
 });
 
+test("a note left by a run that stopped part way does not make the same pair be asked again on every pass", async () => {
+  // Seen on an installed copy (2026-11-28): a run saved its note and stopped before recording the pair, and every later pass asked the
+  // model again (the summary words differ each time, so the note's id clashed with the one already stored and the run threw).
+  save("old", "研究计划.md", body, "2026-03-01T00:00:00Z");
+  save("new", "研究计划-终稿.md", `${body}新增：第四部分讲风险。`, "2026-04-01T00:00:00Z");
+  store.saveSourceDocument({ id: `${VERSION_NOTE_ID}old`, ownerId: "user-1", workspaceId, kind: "text", fileName: "研究计划（旧版摘要）.md", mediaType: "text/markdown",
+    sha256: "earlier-note", uri: "file:///earlier-note", extractedText: "上一次写下的摘要", extractionStatus: "done", createdAt: "2026-04-02T00:00:00Z" });
+  const answer = JSON.stringify({ pairs: [{ a: "new", b: "old", sameDocument: true, latestId: "new", olderSummary: "较早的研究计划。",
+    differences: "终稿新增第四部分「风险」。", why: "文件名标为终稿" }] });
+  const runtime = fakeRuntime([answer, answer], "crossline:crossline-capture-digest:source");
+  const judge = createVersionJudge(store, workspaceId, "C:\\repo", () => runtime.rpc, { dataDir: data });
+  expect(await judge()).toEqual({ asked: 1, superseded: 1 });
+  expect(readSourceVersions(store.getSetting(workspaceId, SOURCE_VERSIONS_SETTING)).checked).toEqual(["new|old"]);
+  expect(supersededDocumentIds(store, workspaceId).has("old")).toBe(true);
+  expect(await judge()).toEqual({ asked: 0, superseded: 0 });
+  expect(runtime.prompts()).toHaveLength(1);
+});
+
 test("two different documents that only look alike stay as they are", async () => {
   save("a", "第一周报告.md", body, "2026-03-01T00:00:00Z");
   save("b", "第二周报告.md", `${body}本周另有安排。`, "2026-03-08T00:00:00Z");

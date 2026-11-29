@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { interviewChecklist, renderInterviewSnapshot, SNAPSHOT_ANSWERS_SHOWN, type ChecklistInput, type SnapshotQuestion } from "./index";
+import { interviewChecklist, renderInterviewSnapshot, renderSnapshotDelta, SNAPSHOT_ANSWERS_SHOWN, type ChecklistInput, type SnapshotQuestion } from "./index";
 
 const input: ChecklistInput = {
   lines: [{ id: "design", label: "设计师", hard: true, goals: [] }], descriptions: {}, profile: {}, facts: [],
@@ -36,4 +36,31 @@ test("older answered questions stay listed by their meaning alone; the disclosur
   expect(snapshot).toContain(`- #${many.length} 已答｜意思 ${many.length}｜原题：问题 ${many.length} → 「回答 ${many.length}」`);
   expect(snapshot).toContain("- （本人还没写过具体日期）");
   expect(snapshot.trim().endsWith("四、本人在 reply-7 谈到过一段艰难时期，原文已换成占位，不给你看。")).toBe(true);
+});
+
+// 2026-11-28, the owner: the whole snapshot once at the head of a stretch of context, then only what changed.
+test("the delta carries only the lines that are new or changed, the keys that left, and the disclosure's note every round", () => {
+  const items = interviewChecklist(input);
+  const base = { round: 5, items, datesSaid: [{ ref: "reply-3", dates: ["12月5日"] }], disclosure: "本人在 reply-7 谈到过一段艰难时期，原文已换成占位，不给你看。" };
+  const previous = renderInterviewSnapshot({ ...base, questions: [question(1), question(2, { status: "open", answer: "" }), question(3, { status: "open", answer: "" })] });
+  const current = renderInterviewSnapshot({ ...base, round: 6, questions: [question(1), question(2), question(4, { status: "open", answer: "" })],
+    datesSaid: [...base.datesSaid, { ref: "reply-6", dates: ["1月9日"] }] });
+  const delta = renderSnapshotDelta(previous, current, 6);
+  expect(delta.startsWith("〔账本增量 · 第 6 轮开始前")).toBe(true);
+  expect(delta).toContain("二、已问过的题（有变化的行）");
+  expect(delta).toContain("- #2 已答｜问题 2 → 「回答 2」");
+  expect(delta).toContain("- #4 未答｜问题 4");
+  expect(delta).toContain("- #3：已不在账本快照里");
+  expect(delta).not.toContain("#1 ");
+  expect(delta).toContain("- reply-6：1月9日");
+  expect(delta).not.toContain("reply-3：");
+  // The checklist did not change: none of it is sent again.
+  expect(delta).not.toContain("一、清单");
+  expect(delta).toContain("四、本人在 reply-7 谈到过一段艰难时期");
+  expect(delta.length).toBeLessThan(current.length / 2);
+
+  expect(renderSnapshotDelta(current, current.replace("第 6 轮", "第 7 轮"), 7).split("\n").slice(1).filter(Boolean))
+    .toEqual(["四、本人在 reply-7 谈到过一段艰难时期，原文已换成占位，不给你看。"]);
+  const quiet = renderInterviewSnapshot({ round: 2, items: [], questions: [], datesSaid: [] });
+  expect(renderSnapshotDelta(quiet, quiet, 3)).toContain("- （账本没有变化）");
 });

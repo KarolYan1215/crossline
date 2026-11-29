@@ -333,6 +333,11 @@ export type OnboardingTurnContext = {
   /** The connected calendars' events in the next seven days (`calendarWeek`), when any calendar is connected: what the week already holds. */
   calendar?: Array<{ title: string; weekday: number; start: string; end: string; source: string }>;
   /**
+   * No calendar is connected (the owner's request of 2026-11-28: the interview opens with the calendar, skippable, and mentions it again
+   * where it would save questions): what to say once when the timetable or fixed commitments come up. Read by the dialogue alone.
+   */
+  noCalendar?: string;
+  /**
    * The public quick test's result the person chose to bring in (`ASSESS_RESULT_SETTING`): their own 32-statement answer, corroboration only.
    * The portrait's four axes are still scored from the interview's own evidence and never copied from it.
    */
@@ -445,7 +450,12 @@ export type OnboardingExtractContext = {
   stage: OnboardingStage;
   focusLine: { id: string; label: string } | null;
   /** The person's replies not yet extracted, oldest first, each with the questions it answers and its numbered sentences. */
-  replies: Array<{ id: string; asked: string[]; sentences: string }>;
+  replies: Array<{ id: string; asked: string[]; sentences: string;
+    /**
+     * What the dialogue wrote just before this reply, which the person was answering (2026-11-28): a 「确认」 to an inference the reply put
+     * in words settled nothing while the extraction saw only the cards' questions. Absent for a note and after a safety round.
+     */
+    said?: string }>;
   /** Files not yet extracted, as numbered sentences within the run's reading budget. */
   sources: Array<{ id: string; fileName: string; kind: string; projectId: string; sentences: string }>;
   /** Files that did not fit this run; the next run takes them. */
@@ -699,14 +709,15 @@ export const onboardingDialogueSchema = (ids?: TurnIds) => object(pick(turnField
 /** The extraction's schema; `keys` narrows it to one lane's fields (`EXTRACT_LANE_KEYS`). */
 export const onboardingExtractSchema = (ids?: TurnIds, keys: readonly (typeof EXTRACT_KEYS)[number][] = EXTRACT_KEYS) => object(pick(turnFields(ids), keys));
 /**
- * The extraction's three lanes (2026-11-12): fields that rest on each other go together, the rest run beside them. The ledger (facts,
- * projects, dates, line descriptions, hours, settings, card answers in words) is what the start standard and the next round wait for;
- * the portrait's sections and the inference log (hypotheses, the careers that cite them, the dimensions) are written by runs of their own.
+ * The extraction's two lanes: fields that rest on each other go together, the rest run beside them. The ledger (facts, projects, dates,
+ * line descriptions, hours, settings, card answers in words) is what the start standard and the next round wait for; the portrait (its
+ * sections, the points, the links between lines, and the inference log: hypotheses, the careers that cite them, the dimensions) is
+ * written by a run of its own. From 2026-11-12 the portrait was two lanes, sections and inferences, each rereading the same 60k-character
+ * portrait for every reply; the owner merged them on 2026-11-28 (docs/token-economy.md §6), a third fewer extraction runs.
  */
 export const EXTRACT_LANE_KEYS = {
   ledger: ["slotUpdates", "projectsDetected", "fileDates", "lineProfiles", "goalEdits", "availability", "settings", "itemScores"],
-  sections: ["profileSections", "flywheelCandidates", "pointChanges"],
-  insights: ["hypotheses", "careers", "dimensions", "dropCareers"]
+  portrait: ["profileSections", "flywheelCandidates", "pointChanges", "hypotheses", "careers", "dimensions", "dropCareers"]
 } as const satisfies Record<string, readonly (typeof EXTRACT_KEYS)[number][]>;
 export type ExtractLaneName = keyof typeof EXTRACT_LANE_KEYS;
 export const ONBOARDING_DIALOGUE_SCHEMA = onboardingDialogueSchema();

@@ -126,16 +126,17 @@ test("a connected calendar's coming week goes to the interview on the first turn
 });
 
 test("the second turn continues the same thread and only carries what is new, with what the extraction recorded since", async () => {
-  const { rpc, prompts, threadStarts } = fakeRuntime([firstAnswer, turn()]);
+  const { rpc, prompts, threadStarts, forks } = fakeRuntime([firstAnswer, turn()]);
   const run = createOnboardingSessionRunner(store, workspaceId, "C:\\repo", () => rpc);
   await run({ sessionId: "s1", text: "西湖那篇 10/31 前要投出，数据下周到。" });
   await run({ sessionId: "s1", text: "图表清单在师兄给的文档里" });
-  // One dialogue thread; each extraction on a thread of its own.
+  // One dialogue thread; each extraction on a thread of its own, the second a fork of the first's (its prompt-cache key, 2026-11-28).
   expect(dialogue(prompts)).toHaveLength(2);
   expect(extraction(prompts)).toHaveLength(2);
-  expect(threadStarts()).toHaveLength(3);
+  expect(threadStarts()).toHaveLength(2);
+  expect(forks()).toHaveLength(1);
   // The dialogue and the extraction both carry the one portrait framework (D0–D9).
-  for (const start of threadStarts()) expect(String(start.developerInstructions)).toContain(PROFILE_FRAMEWORK);
+  for (const start of [...threadStarts(), ...forks()]) expect(String(start.developerInstructions)).toContain(PROFILE_FRAMEWORK);
   expect(dialogue(prompts)[1]).not.toContain("identities");
   expect(dialogue(prompts)[1]).toContain("reply-3");
   // The first turn's extraction wrote the deadline; the dialogue hears of it on the next turn.
@@ -237,8 +238,9 @@ test("every round's input opens with the progress header, counted from the round
   expect(first).toContain('{"standing":["这是第 1 轮；');
   // A later round reads it with `read_interview_state` (2026-11-22); its input is the person's words and one line.
   expect(second).toContain('{"standing":["这是第 2 轮；当前部分 narrative 连这一轮已经 2 轮。"');
-  // The ledger snapshot leads it (2026-11-25), rendered after the last round wrote the ledger; then the person's words and the note.
-  expect(second!.startsWith("〔账本快照 · 第 2 轮开始前")).toBe(true);
+  // The ledger leads it (2026-11-25), rendered after the last round wrote the ledger; then the person's words and the note. The thread
+  // got the whole snapshot with its first round, so this one carries what changed since (2026-11-28).
+  expect(second!.startsWith("〔账本增量 · 第 2 轮开始前")).toBe(true);
   expect(second).toContain("\n\n导师管得松\n\n〔reply-3｜");
   expect(second).toContain("开始标准：还没齐，缺 ");
   expect(store.getOnboardingSession(workspaceId, "s")?.coverage).not.toHaveProperty("startMetRound");
@@ -402,7 +404,12 @@ test("a line resting only on its own guesses reaches the dialogue as the app's o
 
 // Replay 2026-11-26: 「十一月中旬，已经过了」 typed under a deadline card was not read by the code, and the same card went out the next round.
 test("an app question answered in words the code did not read is not offered again before the extraction has read that answer", async () => {
-  const { rpc, prompts } = fakeRuntime([guessOnly, turn({ questions: [], openItems: ["gap-line-startup"] }), turn(), turn()]);
+  // The extraction answers after the dialogue has read its state: the case is a round whose extraction has not read the answer yet.
+  const slowExtraction: AgentScript = async (tools) => {
+    if (made.turnParams().some((params) => params.threadId === tools.threadId && JSON.stringify(params.input ?? "").includes(EXTRACT))) await new Promise((done) => setTimeout(done, 40));
+  };
+  const made = fakeRuntime([guessOnly, turn({ questions: [], openItems: ["gap-line-startup"] }), turn(), turn()], { script: slowExtraction });
+  const { rpc, prompts } = made;
   const run = createOnboardingSessionRunner(store, workspaceId, "C:\\repo", () => rpc);
   await run({ sessionId: "s", text: "随便聊聊" });
   await run({ sessionId: "s", text: "还有吗" });
@@ -902,7 +909,7 @@ test("free text is the round's reply, with the cards and marks the tools handed 
   const content = store.listOnboardingMessages(workspaceId, "s").at(-1)!.content as { reply: string; stage: string };
   expect(content).toMatchObject({ reply: "你说周末在家。那周末的时间给了哪条线？", stage: "compass" });
   expect(turnParams().filter((params) => params.outputSchema !== undefined)).toEqual([]);
-  expect(dialogue(prompts)[1]!.startsWith("〔账本快照 · 第 2 轮开始前")).toBe(true);
+  expect(dialogue(prompts)[1]!.startsWith("〔账本增量 · 第 2 轮开始前")).toBe(true);
   expect(dialogue(prompts)[1]).toContain("\n\n周末一般在家。\n\n〔reply-3｜");
 });
 
@@ -928,9 +935,31 @@ test("a round's verdicts and the reply's own questions are in the ledger before 
   await run({ sessionId: "s", text: "先看一遍入门视频。" });
   expect(store.questionByKey(workspaceId, "iq:s:4:main-1")).toMatchObject({ status: "answered", answer: "先看一遍入门视频。" });
   const third = dialogue(prompts).at(-1)!;
-  expect(third.startsWith("〔账本快照 · 第 3 轮开始前")).toBe(true);
+  // What changed since the second round's snapshot: the question answered, the item judged (2026-11-28).
+  expect(third.startsWith("〔账本增量 · 第 3 轮开始前")).toBe(true);
   expect(third).toContain(`- #${main.id} 已答｜学新东西的第一步｜原题：学新东西时你先做什么？ → 「先看一遍入门视频。」`);
   expect(third).toContain("- portrait:method｜做事方法｜answered ← reply-3「先做往年题」");
+});
+
+// 2026-11-28, the owner: the ledger once at the head of a stretch of context, again once the context it was in is compacted away.
+test("the whole snapshot goes with a thread's first round and again after the thread was compacted; the rounds between carry the delta", async () => {
+  let calls = 0;
+  const marks: AgentScript = async ({ ask, emit, threadId, turnId }) => {
+    calls += 1;
+    await ask("item/tool/call", { callId: `m${calls}`, tool: "mark_round", arguments: { stage: "energy" } });
+    // The runtime compacts the thread inside the third round (it would have overflowed).
+    if (calls === 3) emit({ method: "item/completed", params: { threadId, turnId, item: { type: "contextCompaction", id: `c-${turnId}` } } });
+  };
+  const { rpc, prompts } = fakeRuntime([turn(), "好。", "好。", "好。"], { script: marks });
+  const run = createOnboardingSessionRunner(store, workspaceId, "C:\\repo", () => rpc, { extract: "off" });
+  for (const text of ["先说经历", "备考我先做往年题。", "先看入门视频。", "周末多半在家。"]) await run({ sessionId: "s", text });
+  const [first, second, third, fourth] = dialogue(prompts);
+  expect(first).toContain('"snapshot":"〔账本快照 · 第 1 轮开始前');
+  expect(second!.startsWith("〔账本增量 · 第 2 轮开始前")).toBe(true);
+  // The round's own input, before the person's words (the test runtime appends what `read_interview_state` returned).
+  expect(second!.split("\n\n备考我先做往年题。")[0]).not.toContain("二、已问过的题。出新题");
+  expect(third!.startsWith("〔账本增量 · 第 3 轮开始前")).toBe(true);
+  expect(fourth!.startsWith("〔账本快照 · 第 4 轮开始前")).toBe(true);
 });
 
 test("a free-text round that never marked its part keeps the part it started in, on its first answer (2026-11-27)", async () => {
@@ -1270,4 +1299,32 @@ test("a rebuilt thread is sent the files within the reading budget; the rest are
   const announced = (store.getOnboardingSession(workspaceId, "s1")!.coverage as { announcedSources?: string[] }).announcedSources ?? [];
   expect(announced.length).toBeGreaterThan(0);
   expect(announced.length).toBeLessThan(6);
+});
+
+// The owner's interview, 2026-11-28 (seq 166): the reply was only 「已收到。」 and the next question sat in `asked`, so it was never seen.
+test("a question the round says the reply asked but the reply left out is put at the reply's end, in the model's words", async () => {
+  let calls = 0;
+  const marks: AgentScript = async ({ ask }) => {
+    calls += 1;
+    await ask("item/tool/call", { callId: `m${calls}`, tool: "mark_round", arguments: calls === 1 ? { stage: "energy" } : { stage: "energy",
+      asked: [{ text: "周末的时间给了哪条线？", gist: "周末给哪条线", repeats: 0, followUp: false },
+        { text: "你备考先做什么？", gist: "备考第一步", repeats: 0, followUp: false }] } });
+  };
+  const { rpc } = fakeRuntime([turn(), "已收到。你备考先做什么？"], { script: marks });
+  const run = createOnboardingSessionRunner(store, workspaceId, "C:\repo", () => rpc, { extract: "off" });
+  await run({ sessionId: "s", text: "先说经历" });
+  await run({ sessionId: "s", text: "周末一般在家。" });
+  const content = store.listOnboardingMessages(workspaceId, "s").at(-1)!.content as { reply: string };
+  expect(content.reply).toBe("已收到。你备考先做什么？\n\n周末的时间给了哪条线？");
+});
+
+// 2026-11-28, the owner: the interview opens with the calendar (skippable) and brings it up again where it saves questions.
+test("with no calendar connected the dialogue is told to offer it once; with a subscription it is not", async () => {
+  const { rpc, prompts } = fakeRuntime([turn(), turn()]);
+  const run = createOnboardingSessionRunner(store, workspaceId, "C:\\repo", () => rpc);
+  await run({ sessionId: "s", text: "我在读研" });
+  expect(dialogue(prompts)[0]).toContain("本人还没接日历");
+  store.setSetting(workspaceId, "calendar.subscriptions", JSON.stringify([{ id: "s1", label: "课表", host: "calendar.google.com", addedAt: "2026-11-01T00:00:00Z" }]));
+  await run({ sessionId: "s", text: "周二周四有课" });
+  expect(dialogue(prompts).at(-1)).not.toContain("本人还没接日历");
 });

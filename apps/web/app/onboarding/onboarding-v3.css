@@ -321,6 +321,25 @@ html:has(.ob-page){background:var(--ds-bg)}/* The profile module's cards (flow v
 .ob-scale-anchors span:nth-child(2){text-align:center}
 .ob-scale-anchors span:nth-child(3){text-align:right}
 .ob3 .ob-scale-card textarea{width:100%;font:inherit;font-size:14px;padding:6px 10px;border:1px solid var(--ds-line);border-radius:var(--ds-radius-control);background:var(--ds-bg);resize:vertical}
+/* The scale page before the first round (scale-step.tsx): one item per row, every point a labelled chip, the picked one filled. */
+.ob-scale{display:grid;gap:10px}
+.ob-scale h2{margin:0}
+.ob-scale>p{margin:0}
+.ob-scale-items{list-style:none;margin:4px 0 0;padding:0;display:grid}
+.ob-scale-items>.ob-scale-item{padding:12px 0;border-top:1px solid var(--ds-line)}
+.ob-scale-points{display:flex;flex-wrap:wrap;gap:6px}
+.ob-scale-points .ob-chip{font:inherit;font-size:13px;min-height:32px;padding:4px 12px;border:1px solid var(--ds-line);border-radius:999px;background:var(--ds-card);color:var(--ink);cursor:pointer}
+.ob-scale-points .ob-chip:hover{border-color:var(--ds-accent)}
+.ob-scale-points .ob-chip:focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}
+.ob-scale-points .ob-chip.ob-quiet{border-style:dashed;color:var(--graphite) !important}
+.ob-scale-points .ob-chip.on{border-style:solid;border-color:var(--ds-accent);background:var(--ds-accent) !important;color:var(--ds-on-accent) !important}
+.ob-scale-more{display:grid;gap:8px}
+.ob-scale-more label{display:grid;gap:6px;font-size:14px}
+.ob-scale-more fieldset{display:grid;gap:8px;margin:0;padding:10px 12px;border:1px solid var(--ds-line);border-radius:var(--ds-radius)}
+.ob-scale-report{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:6px}
+.ob-scale-nav{display:flex;flex-wrap:wrap;gap:8px;padding-top:12px;border-top:1px solid var(--ds-line)}
+.ob-scale-scores{margin:0;padding-left:18px;display:grid;gap:4px}
+.ob-scale-analysis{display:grid;gap:8px}
 
 /* Past rounds folded to one line (2026-11-10): 「第 N 轮 · 摘要」 opens to the round; a receipt where a one-shot card was. */
 .ob-round{display:grid;gap:6px;max-width:min(720px,100%)}

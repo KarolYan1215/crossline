@@ -748,6 +748,10 @@
   "从哪一版开始？": "Which edition to start with?",
   "从文件读出 {{count}} 项，已加入日历和画像_one": "{{count}} item read from your files, added to the calendar and portrait",
   "从文件读出 {{count}} 项，已加入日历和画像_other": "{{count}} items read from your files, added to the calendar and portrait",
+  "从回答里读出 {{count}} 项，已加入日历和画像_one": "{{count}} item taken from your answers, added to the calendar and portrait",
+  "从回答里读出 {{count}} 项，已加入日历和画像_other": "{{count}} items taken from your answers, added to the calendar and portrait",
+  "从文件和回答里读出 {{count}} 项，已加入日历和画像_one": "{{count}} item read from your files and answers, added to the calendar and portrait",
+  "从文件和回答里读出 {{count}} 项，已加入日历和画像_other": "{{count}} items read from your files and answers, added to the calendar and portrait",
   "你的一周": "Your week",
   "健康": "Health",
   "财富": "Wealth",
@@ -897,5 +901,6 @@
   "记下更正": "Save correction",
   "本人更正": "Their correction",
   "要点会在你回答后列在这里，每条都附原话。": "Points appear here as you answer, each with your own words.",
-  "要点": "Points"
+  "要点": "Points",
+  "{{total}} 个部分都谈过 · 补问细节": "All {{total}} parts covered · follow-up details"
 }

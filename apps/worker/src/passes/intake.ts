@@ -216,10 +216,12 @@ export async function versionPass(workspaceId: string): Promise<void> {
   versioning.add(workspaceId);
   try {
     enterUsageWorkspace(workspaceId);
-    const outcome = await createVersionJudge(analysisStore, workspaceId, repoRoot, () => accountClient(workspaceId), { dataDir })().catch(() => undefined);
+    const outcome = await createVersionJudge(analysisStore, workspaceId, repoRoot, () => accountClient(workspaceId), { dataDir })().catch((error: unknown) => {
+      console.warn(JSON.stringify({ type: "sources.versions_failed", workspaceId, error: String(error).slice(0, 300) })); return undefined; });
     if (outcome && "superseded" in outcome && outcome.asked) console.info(JSON.stringify({ type: "sources.versions_judged", workspaceId, ...outcome }));
     // AI conversation exports, one summary per conversation (chat-digest.ts, D14): the same Skill, the same intake budget.
-    const chats = await createChatDigester(analysisStore, workspaceId, repoRoot, () => accountClient(workspaceId), { dataDir })().catch(() => undefined);
+    const chats = await createChatDigester(analysisStore, workspaceId, repoRoot, () => accountClient(workspaceId), { dataDir })().catch((error: unknown) => {
+      console.warn(JSON.stringify({ type: "sources.chats_failed", workspaceId, error: String(error).slice(0, 300) })); return undefined; });
     if (chats && "notes" in chats && (chats.summarized || chats.notes)) console.info(JSON.stringify({ type: "sources.chats_digested", workspaceId, ...chats }));
   } finally { versioning.delete(workspaceId); }
 }

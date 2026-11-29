@@ -10,3 +10,5 @@
 .calendar-setup-step{display:grid;gap:10px;min-width:0}
 .calendar-setup-step-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px}
 .calendar-setup-step-head small{color:var(--graphite)}
+.calendar-subscriptions-sample ul{margin:2px 0 0;padding-left:18px;display:grid;gap:2px;font-size:13px}
+.calendar-subscriptions-sample time{font-variant-numeric:tabular-nums;color:var(--graphite)}
