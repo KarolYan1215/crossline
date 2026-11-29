@@ -142,7 +142,7 @@
 - **读己之写：** 托管站答复写入成功后，worker 问 `GET /api/device/seq`（本账号最后一条会发给设备的改动号，托管站自己的 `device.*` 记账跳过，`lastTravellingSeq`），等本机镜像追到这个号再把答复交给页面，最多 5 秒（答复里 `synced`）。读取和被拒的写入不等。
 - **只有机主的写入转发：** worker 只转发本机镜像的那个工作区（`runtimeOwner`）的请求，别的本机账号答 `REPLICA_OTHER_ACCOUNT`。
 
-### 文件：页面要时才下载（P1 遗留，2026-11-29）
+### 文件：页面要时下载，列表要的后台先取（P1 遗留，2026-11-29）
 
 账本走改动流，文件留在托管站的磁盘上，本机页面第一次要时才取（docs/plans/realtime-sync-1128.md §2.1）。只有五类，都是页面显示的东西：
 
@@ -159,6 +159,7 @@
 - **工作区 id：** 托管站按令牌找自己的工作区，请求里不带 id；画像文件夹在本机按本机的工作区 id 命名。文件和任务的 id 两边相同（孪生文件本来就在本机）。账本里的 `uri` 是托管站的路径，本机按 `sources/`、`materials/`（或 `.crossline-materials/`）、`.crossline-attachments/` 之后的部分找（`deviceFileRelative`）；助手产出按运行 id 找。
 - **本机网页：** 已连接时（`replicaLinked`：有 `device/link.json` 且不是托管 beta），这几个读取在本机没有这个文件时请 worker 取一次再读（`apps/web/lib/replica-files.ts` `replicaFile`）；托管站没有的文件 5 分钟内不再问，托管站或 worker 连不上时 30 秒。小帮手选的形象（`portrait.figure`）在已连接的本机上不因为文件还没到就作废（`chosenFigure`），头像请求到达时才取。教程每次重建整个文件夹重写，所以 `materials` 比最近一次 `manualbook_built` 旧的本机副本会再取一次，取不到时用旧的。
 - **助手产出（`outputs`）：** 读取（`readTaskFile`、`runFilesHere`、`loadTaskAudit`，`apps/web/lib/agent.ts`）仍是同步的：账本记的文件夹在本机就用它，否则用 `data/outputs/<运行 id>`。要用到一次运行的地方先异步取（`fetchRunFiles`，先 `audit.json`，有了才取别的文件）：`/api/outputs` 取每次交付的运行的 `audit.json`，于是这些运行列出来而不是算作「在别处」；`/api/agent/tasks/<id>/file` 取要打开的那个文件（`?view=outputs` 取文字文件好认出文件名）；待确认展开一条助手成果时取预览、文件名所需的文字文件和工作流清单（`fetchResultAhead`）；任务详情（`/api/work-orders/<id>/detail`、`/workbench/<id>`）取这项任务各次运行的 `audit.json`；打包下载在开始流式输出前把包里的文件都取下来，最多 `ZIP_MAX_FILES`（400）个。每个文件是一次请求，计入设备令牌每小时 3600 次，所以一次取 6 次运行、文件逐个取；取到的不再取。
+- **列表页读的，worker 在后台先取（2026-11-29）：** 今天和工作台的任务卡（`runFilesHere`）、待确认的助手成果、报告（`listReports`，读本机副本里的 Markdown）、产出文件夹在渲染时同步读，不发请求；它们要的文件由设备 worker 先取好（`apps/worker/src/device/run-files.ts` `createRunPrefetch`），不必先打开一次。只在实时副本上（`mirror.seq` 是数字）、联网时。每次镜像同步之后和每分钟各试一次，两次之间至少隔一分钟。取的是：账本里有文件夹、文件夹不在本机、自检没有记成文件已丢（`filesGone`）的运行里，最近 30 天完成的最新 60 次，加上所有等待审阅的成果（不论多久以前，待确认要列全），每次的 `audit.json`，新的先取；等待审阅的成果和报告运行（`flow-`）再取它们不超过 256 KB 的文字文件（`.md`、`.csv`、`.txt`、`workflow.json`、`落地.json`），每次运行最多 24 个，在 `audit.json` 到了之后。每分钟最多 10 个请求、同时 3 个（每小时最多 600 次，只在还缺文件时），用的是同一个 `fetchDeviceFile`，放在同一个 `data/outputs/<运行 id>/`；本机已有的不再取。托管站没有的（404，或超过 64 MB）5 分钟后再问，之后每次加倍，最长一天（记在内存里，worker 重启后各再问一次）；托管站连不上、令牌不能用或被限流时这一分钟就停。大文件（文档、图片、下载）和更早的、不在待确认上的运行仍在页面要时才取。
 - **不取的：** 表单截图（`forms` 的读取本来就转发托管站）；提交证据的附件（`.crossline-evidence`：没有页面把它发给浏览器，只由托管站的验收和填表草稿在服务器上读）；小帮手附件（`assistant_attachments` 表现在没有写入方，也没有页面读）；导入和录音的收件箱（只在写入的一侧用）。画像页的形象列表（`listFigures`）只列本机已经有的文件。
 
 ### 执行端：副本模式下本机还能做什么（P3，2026-11-28）

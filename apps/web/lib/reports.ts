@@ -4,7 +4,7 @@ import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { readReportItems, REPORT_ITEMS_FILE, type AccessContext, type ReportItem } from "@crossline/core";
 import { listAgentTasks, readGrownSkills, type AgentTaskRow, type CrosslineStore } from "@crossline/db";
-import { readTaskFile, runFilesHere } from "./agent";
+import { readTaskFile, runFilesHere, runFolderHere } from "./agent";
 import { addCapturedTaskWithId, getStore } from "./crossline";
 import { identityLines } from "./lines";
 
@@ -58,7 +58,8 @@ function reportRows(store: CrosslineStore, workspaceId: string) {
   // requested in the same millisecond in ledger order, so the higher index is the later one (reversing the list once put the older run
   // first whenever the requests were a millisecond apart — the flaky CI failure of 2026-11-06).
   return listAgentTasks(store, workspaceId).filter(isReportRun)
-    .map((row, index) => ({ row, index, workflow: ownerOf(row.taskId), files: reportFiles(row.directory) }))
+    // On a linked computer the folder recorded is the site's; the documents are read from the copy here (docs/device-mode.md 「文件」).
+    .map((row, index) => ({ row, index, workflow: ownerOf(row.taskId), files: reportFiles(runFolderHere(row.directory, row.taskId) ?? row.directory) }))
     .filter((entry) => entry.files.length)
     .sort((a, b) => (b.row.completedAt ?? b.row.requestedAt).localeCompare(a.row.completedAt ?? a.row.requestedAt)
       || b.row.requestedAt.localeCompare(a.row.requestedAt) || b.index - a.index);

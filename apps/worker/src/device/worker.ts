@@ -21,6 +21,7 @@ import { createDeviceLinkService, nodeEnabled, nodeLevel, type DeviceLink } from
 import { REMOTE_READ_MAX_BYTES } from "@crossline/core/remote-control";
 import type { RemoteHooks } from "../node/remote";
 import { fetchDeviceFile } from "./files";
+import { createRunPrefetch } from "./run-files";
 import { forwardToSite, validForward } from "./forward";
 import { backupBeforeLink, mirrorPass, nextMirrorDelay } from "./mirror";
 import { createOfflineQueue, createReachability, isUnreachable } from "./offline";
@@ -329,6 +330,16 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
 
   // The hosted ledger, mirrored onto this computer's workspace (server to device only): a snapshot at start, then the site's change
   // feed followed without a pause (docs/plans/realtime-sync-1128.md §2.1), or every ten minutes from a site without the feed.
+  // The assistant's runs the mirror brought in, fetched ahead for the lists a page here reads at once (docs/device-mode.md 「文件」):
+  // only on a live replica, at most one tick a minute, after a mirror pass and on the minute.
+  const runFiles = owner ? createRunPrefetch({ store, workspaceId: owner, dataDir,
+    fetchFile: async (request) => fetchDeviceFile({ url: link.url, token: link.token, dataDir, workspaceId: owner, request, fetch: fetchImpl, label }) }) : undefined;
+  const prefetch = async () => {
+    if (!runFiles || typeof state.mirror?.seq !== "number" || reach.offline()) return;
+    const done = await runFiles.tick();
+    if (done.asked) log({ type: "device.runs_prefetched", ...done });
+  };
+
   let mirroring = false;
   const mirror = async (waitSeconds?: number) => {
     if (mirroring) return;
@@ -340,6 +351,7 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
       // The feed is the steadiest sign of the site: a failure that is not this install's own or the token's counts toward offline.
       if (outcome.error && !outcome.code && !/HTTP_4\d\d|INVALID|NO_LOCAL|TOKEN/.test(outcome.error)) reach.fail();
       else if (!outcome.error && reach.ok()) void replay();
+      if (!outcome.error && !options.runOnce) void step("runs_prefetch", prefetch);
       if (outcome.error) log({ type: "device.mirror_failed", error: outcome.error });
       else if (outcome.at === outcome.checkedAt) log({ type: "device.mirrored", at: outcome.at });
     } finally { mirroring = false; }
@@ -360,5 +372,5 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
       .finally(() => { passing = false; });
   }, options.intervalMinutes * 60_000);
   // The outbox's own retries, between passes.
-  setInterval(() => { void flush(); if (!reach.offline()) void commands.flush(); }, 60_000);
+  setInterval(() => { void flush(); if (!reach.offline()) void commands.flush(); void step("runs_prefetch", prefetch); }, 60_000);
 }

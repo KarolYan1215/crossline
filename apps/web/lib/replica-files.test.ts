@@ -22,6 +22,8 @@ vi.mock("./access-guard", () => ({ resolveAccessContext: async () => ({ ctx: ses
 import { TEST_CTX } from "./test-support";
 import { currentFigure, figureUrl } from "./figures";
 import { forgetMissingFiles, replicaFile } from "./replica-files";
+import { outputFolder } from "./outputs";
+import { listReports, loadReport } from "./reports";
 import { GET as figureImage } from "../app/api/portrait/image/[slot]/route";
 import { GET as captureAttachment } from "../app/api/captures/[id]/attachments/route";
 import { GET as material } from "../app/api/work-orders/[id]/materials/route";
@@ -141,6 +143,18 @@ test("on a linked computer a run on the site is listed once its record is here, 
   const asked = worker.calls.length;
   expect((await runFile(new Request(`http://localhost:3210/api/agent/tasks/r1/file?path=${encodeURIComponent("../r2/x.md")}`), { params: Promise.resolve({ id: "r1" }) })).status).toBe(404);
   expect(worker.calls).toHaveLength(asked);
+});
+
+test("on a linked computer the lists read at once show a run whose files the worker fetched ahead, without asking for anything", async () => {
+  linked.url = "https://app.crossline.lol";
+  siteRun("r1");
+  siteRun("flow-xhs-1");
+  // Off the page: the device worker's prefetch (apps/worker/src/device/run-files.ts) puts them where the readers look.
+  for (const file of ["r1/audit.json", "flow-xhs-1/audit.json", "flow-xhs-1/话题总览.md"]) delivers({ kind: "outputs", path: file });
+  expect(outputFolder(ctx).lines.flatMap((line) => line.tasks.map((task) => task.taskId)).sort()).toEqual(["flow-xhs-1", "r1"]);
+  expect(listReports(ctx)).toMatchObject([{ id: "flow-xhs-1", files: 1 }]);
+  expect(loadReport(ctx, "flow-xhs-1")?.documents).toEqual([{ path: "话题总览.md", name: "话题总览", text: "bytes" }]);
+  expect(worker.calls).toEqual([]);
 });
 
 test("on a linked computer a zip fetches every file it carries before it streams", async () => {

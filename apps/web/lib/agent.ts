@@ -109,7 +109,14 @@ function taskDirectory(ctx: AccessContext, taskId: string): string | undefined {
  * pointed at a `C:\…` folder, and every one of their download links answered FILE_NOT_FOUND (W-143). On a linked computer a run whose record
  * was fetched from the site (`fetchRunFiles`) is here too.
  */
-export const runFilesHere = (directory: string, taskId?: string): boolean => holdsRun(directory) || (taskId !== undefined && holdsRun(replicaRunFolder(taskId)));
+export const runFilesHere = (directory: string, taskId?: string): boolean => runFolderHere(directory, taskId) !== undefined;
+
+/** Where a run's folder is on this machine: the recorded one, or on a linked computer its fetched copy; undefined when neither holds the record. */
+export function runFolderHere(directory: string, taskId?: string): string | undefined {
+  if (holdsRun(directory)) return directory;
+  const copy = taskId === undefined ? undefined : replicaRunFolder(taskId);
+  return holdsRun(copy) ? copy : undefined;
+}
 
 /**
  * On a linked computer, a run whose folder is still on the site: its record (`audit.json`) first, then `files` (relative to the folder),
