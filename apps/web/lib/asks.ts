@@ -51,6 +51,7 @@ import { pendingInterviewSettings, settleInterviewSettings, startConfirmed } fro
 import { settingWords } from "./setting-change";
 import { keepNote } from "./person-notes";
 import { applyWealthAction, loadWealth, BALANCE_SKIP_SETTING } from "./wealth";
+import { answerReplicaConflict, replicaConflictAsks } from "./replica-conflicts";
 
 /** Markers an undo has taken back are as if never written. */
 const live = <T extends { eventId: string }>(ctx: AccessContext, events: T[]): T[] => {
@@ -1215,7 +1216,7 @@ export function collectAsks(ctx: AccessContext, now = appNow()): Ask[] {
     ({ ctx: context, now: at }: Source) => relationCheckAsks(context, at), backgroundAsks, ({ ctx: context, now: at }: Source) => outcomeAsks(context, at), ({ ctx: context }: Source) => gapAsks(context),
     ({ ctx: context, now: at }: Source) => progressAsks(context, at),
     ({ ctx: context, now: at }: Source) => opportunityOfferAsks(context, at), ({ ctx: context, now: at }: Source) => opportunityApplyReadyAsks(context, at),
-    ({ ctx: context, now: at }: Source) => gateCheckAsks(context, at)]
+    ({ ctx: context, now: at }: Source) => gateCheckAsks(context, at), ({ ctx: context }: Source) => replicaConflictAsks(context)]
     .flatMap((collect) => { try { return collect(source); } catch { return []; } })
     // One card per id: two with one id are the same question twice, and answering finds only the first.
     .filter((ask, index, all) => all.findIndex((other) => other.id === ask.id) === index);
@@ -1567,6 +1568,7 @@ async function answerOne(ctx: AccessContext, ask: Ask, choice: AskChoice, values
       record(ctx, "task.changed", order.id, `task.overdue_resolved:${order.id}:${due}:${Date.now()}`, { due, how: optionId, change: "overdue_resolved" });
       return { ok: true };
     }
+    case "replica_conflict": return answerReplicaConflict(ctx, ask, optionId);
     case "ledger_duplicate": {
       if (optionId !== "separate") return { ok: false, code: "ASK_OPTION_UNKNOWN" };
       for (const record of store.listRecords(ctx.workspaceId, { domain: "wealth" }).filter((item) => item.status === "pending_review")) {

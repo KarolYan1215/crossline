@@ -47,6 +47,8 @@ export type AskKind =
   | "overdue_task"
   /** Money records the ledger kept apart as possible duplicates (docs/mail-bookkeeping.md §4.3): one card for all of them. */
   | "ledger_duplicate"
+  /** A linked computer's offline action the site refused on replay (409; docs/plans/realtime-sync-1128.md §4.2): 再试一次 / 不要了. */
+  | "replica_conflict"
   /** From the 1st of each month: hand-typed accounts with no balance yet this month (docs/ledger-wealth.md §5), one box per account. */
   | "wealth_balances"
   /**

@@ -58,6 +58,12 @@ test("writes go to the site, this computer's own routes and ordinary reads stay 
   // A prefix is a whole path segment: `forms` does not swallow `formsx`, `forms/browser-use` stays here.
   expect(forwardsToPrimary("GET", "forms/browser-use")).toBe(false);
   expect(forwardsToPrimary("GET", "formsx")).toBe(false);
+  // P3: the quota is the site's worker's; a folder picked in the browser is screened by the site's model (names only, as on the site).
+  expect(forwardsToPrimary("GET", "runtime/quota")).toBe(true);
+  expect(forwardsToPrimary("GET", "onboarding/quota")).toBe(true);
+  expect(forwardsToPrimary("POST", "onboarding/sources/screen")).toBe(true);
+  // The offline outbox replays through the same route: it is the site's.
+  expect(forwardsToPrimary("POST", "commands")).toBe(true);
 });
 
 test("the site takes a forwarded request as the person's, only with the device token, never on the routes kept to the browser", () => {
@@ -99,4 +105,14 @@ test("on a linked computer a write goes through the worker and its answer is the
   const read = post();
   await read.text();
   expect((await forwardToPrimary(read, ctx))?.status).toBe(500);
+});
+
+test("a linked computer reads the quota from the site, not from its device server", async () => {
+  const { readQuota } = await import("./quota");
+  linked.url = "https://app.crossline.lol";
+  supervisor.answer = { status: 200, contentType: "application/json", body: Buffer.from(JSON.stringify({ available: true, short: { usedPercent: 40 } })).toString("base64") };
+  expect(await readQuota(ctx)).toEqual({ available: true, short: { usedPercent: 40 } });
+  const sent = supervisor.calls.at(-1)!;
+  expect(sent.path).toBe("/v1/device/forward");
+  expect(sent.body).toMatchObject({ method: "GET", path: "/api/runtime/quota" });
 });

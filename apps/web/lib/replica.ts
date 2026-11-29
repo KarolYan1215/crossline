@@ -31,7 +31,7 @@ export const REPLICA_LOCAL_ROUTES = [
   "voice/transcribe", "voice/model", "transcription", // the speech model and the clip are this computer's
   "settings/local-activity", "settings/sleep-tracking", "settings/agent-history", "settings/energy-signals", "settings/autostart",
   "settings/device-location", "settings/recordings", "settings/telemetry",
-  "sources/folders", "sources/git-repos", "onboarding/sources/screen", // folder authorizations, exclusions, 「仅本地」, PDK terms
+  "sources/folders", "sources/git-repos", // folder authorizations, exclusions, 「仅本地」, PDK terms
   "apply-logins", "apply-profile", // website logins and sensitive profile items live in this computer's secret store
   "remote-browser", "computer", "forms/browser-use", // this computer's own browser and screen
   "mcp", "health/token", // making tokens is the signed-in browser's alone
@@ -41,7 +41,9 @@ export const REPLICA_LOCAL_ROUTES = [
 /** Reads that only the hosted worker can answer (they ask its supervisor, which a device does not run); every other read is local. */
 export const REPLICA_FORWARDED_READS = [
   "agent/tasks", "apps/calendar", "automations", "calendar/sources", "calendar/subscriptions", "forms", "import", "mail", "onboarding/research",
-  "settings/models", "skills/public/install"
+  "settings/models", "skills/public/install",
+  // The quota is the site's: its worker spends it (P3, 2026-11-28).
+  "onboarding/quota", "runtime/quota"
 ] as const;
 
 /** What the hosted site never runs from a replica, whatever the computer sends: the three things the owner kept to the signed-in browser. */

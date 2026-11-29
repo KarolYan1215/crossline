@@ -4,7 +4,12 @@ vi.mock("server-only", () => ({}));
 const TEST_CTX = { principalId: "local-owner", workspaceId: "personal-crossline", role: "owner" as const,
   identity: { provider: "credential" as const, issuer: "test", subject: "local-owner" },
   authMethod: "session" as const, requestId: "test-request" };
-vi.mock("../../../lib/access-guard", () => ({ resolveAccessContext: async () => ({ ctx: TEST_CTX }) }));
+let currentCtx: Record<string, unknown> = TEST_CTX;
+vi.mock("../../../lib/access-guard", () => ({ resolveAccessContext: async () => ({ ctx: currentCtx }) }));
+const seen = new Set<string>();
+vi.mock("../../../lib/device", () => ({ seenBefore: (_ws: string, key: string) => seen.has(key), markSeen: (_ws: string, key: string) => { seen.add(key); } }));
+const recordReplicaConflict = vi.fn();
+vi.mock("../../../lib/replica-conflicts", () => ({ recordReplicaConflict: (...args: unknown[]) => recordReplicaConflict(...args) }));
 
 const startWorkOrderExecution = vi.fn();
 const pauseWorkOrderExecution = vi.fn();
@@ -132,4 +137,42 @@ test("a completion queued offline keeps the 完成情况 the person picked; a ma
   completeWorkOrderExecution.mockReturnValueOnce({ ok: true });
   await post(envelope("work_order.complete", { workOrderId: "w1", evidence: [], outcome: { level: "perfect" } }));
   expect(completeWorkOrderExecution).toHaveBeenLastCalledWith(TEST_CTX, "w1", [], [], undefined, undefined, undefined);
+});
+
+
+// A linked computer's offline outbox (docs/plans/realtime-sync-1128.md §4.2): same route, `authMethod: "replica"`.
+test("a replica's replayed command runs once: the second send of the same clientCommandId is a duplicate", async () => {
+  currentCtx = { ...TEST_CTX, authMethod: "replica" };
+  try {
+    startWorkOrderExecution.mockClear();
+    startWorkOrderExecution.mockReturnValue({ ok: true });
+    const body = { ...envelope("work_order.start", { workOrderId: "w1" }), clientCommandId: "replay-1" };
+    expect((await post(body)).status).toBe(200);
+    const again = await post(body);
+    expect(again.status).toBe(200);
+    await expect(again.json()).resolves.toMatchObject({ accepted: true, duplicate: true });
+    expect(startWorkOrderExecution).toHaveBeenCalledTimes(1);
+  } finally { currentCtx = TEST_CTX; startWorkOrderExecution.mockReset(); }
+});
+
+test("a replica's command refused with 409 waits on 待确认 instead of being dropped, and is not run again on a resend", async () => {
+  currentCtx = { ...TEST_CTX, authMethod: "replica" };
+  try {
+    recordReplicaConflict.mockClear();
+    completeWorkOrderExecution.mockReturnValueOnce({ ok: false, code: "EXECUTION_NOT_ACTIVE" });
+    const body = { ...envelope("work_order.complete", { workOrderId: "w1", evidence: [] }), clientCommandId: "replay-2" };
+    const response = await post(body);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ code: "EXECUTION_NOT_ACTIVE", conflict: true });
+    expect(recordReplicaConflict).toHaveBeenCalledWith(currentCtx, expect.objectContaining({ clientCommandId: "replay-2" }), "EXECUTION_NOT_ACTIVE");
+    expect((await post(body)).status).toBe(200);
+    expect(recordReplicaConflict).toHaveBeenCalledTimes(1);
+  } finally { currentCtx = TEST_CTX; }
+});
+
+test("a browser's own 409 stays the queue's own conflict: nothing is written to 待确认", async () => {
+  recordReplicaConflict.mockClear();
+  startWorkOrderExecution.mockReturnValueOnce({ ok: false, code: "EXECUTION_NOT_STARTABLE" });
+  expect((await post(envelope("work_order.start", { workOrderId: "w1" }))).status).toBe(409);
+  expect(recordReplicaConflict).not.toHaveBeenCalled();
 });

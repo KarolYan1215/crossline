@@ -11,7 +11,7 @@ import { tOf } from "./locale";
  * Why the AI cannot work at all right now, or null when it can. An error to show, not a decision: it is never one of the asks.
  * `sponsor_standin` is the one notice that is not an error: ChatGPT's quota is spent and the developer's model carries on.
  */
-export type RuntimeStatus = { code: "worker_down" | "worker_restarting" | "signed_out" | "sponsor_waiting" | "sponsor_standin"; title: string; message: string };
+export type RuntimeStatus = { code: "worker_down" | "worker_restarting" | "signed_out" | "sponsor_waiting" | "sponsor_standin" | "replica_offline"; title: string; message: string };
 
 export type RuntimeCheck = { at: number; status: RuntimeStatus | null; misses: number };
 
@@ -62,8 +62,8 @@ const checks = new Map<string, RuntimeCheck>();
  */
 export async function runtimeStatus(ctx: AccessContext, now = Date.now()): Promise<RuntimeStatus | null> {
   if (process.env.CROSSLINE_E2E_DATA_DIR || process.env.VITEST) return null;
-  // A linked device runs no model at all (docs/device-mode.md): its one page says its own state.
-  if (devicePrimaryUrl()) return null;
+  // A linked device runs no model at all (docs/device-mode.md); as a live replica its pages say only whether the site can be reached.
+  if (devicePrimaryUrl()) return replicaOffline(ctx);
   // The cache keeps the finding; its words are written in the language of each request (`worded`).
   const cached = checks.get(ctx.workspaceId);
   if (cached && now - cached.at < (cached.misses ? MISS_TTL_MS : CHECK_TTL_MS)) return worded(ctx, cached.status);
@@ -116,4 +116,22 @@ function standIn(ctx: AccessContext, now: number): RuntimeStatus | null {
     message: quotaFallback.resetsAt
       ? t("ChatGPT 额度已用尽，后台工作改由开发者提供的模型继续，到 {{at}} ChatGPT 额度恢复后切回。", { at: localStamp(quotaFallback.resetsAt, zone) })
       : t("ChatGPT 额度已用尽，后台工作改由开发者提供的模型继续，ChatGPT 额度恢复后切回。") };
+}
+
+type DeviceView = { device?: { mirror?: { at?: string; checkedAt?: string } | null; offline?: { offline?: boolean; pending?: number } } };
+
+/**
+ * A live replica that cannot reach the site (docs/plans/realtime-sync-1128.md §4.2): what is shown is the copy as of its last change, the
+ * owner's list of writes waits to be sent, every other write waits for the connection. The one line every page shows; not a decision.
+ */
+async function replicaOffline(ctx: AccessContext): Promise<RuntimeStatus | null> {
+  const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 1_500));
+  const view = await Promise.race([requestCodexSupervisor<DeviceView>(ctx, "/v1/device/link").catch(() => undefined), timeout]);
+  const offline = view?.device?.offline;
+  if (!offline?.offline) return null;
+  const t = tOf(ctx);
+  const zone = readSchedulePreferences(ctx)?.timeZone ?? process.env.CROSSLINE_TIME_ZONE ?? "America/Chicago";
+  const at = view?.device?.mirror?.checkedAt ?? view?.device?.mirror?.at;
+  return { code: "replica_offline", title: at ? t("离线：显示的是 {{at}} 的内容", { at: localStamp(at, zone) }) : t("离线：显示的是上次同步的内容"),
+    message: t("记一下、计时、完成、确认时间块、给小帮手留言、暂缓待决照常可用，联网后按顺序发出（{{count}} 条待发送）；其余改动联网后再做。", { count: offline.pending ?? 0 }) };
 }

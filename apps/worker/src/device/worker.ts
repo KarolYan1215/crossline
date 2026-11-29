@@ -22,6 +22,7 @@ import { REMOTE_READ_MAX_BYTES } from "@crossline/core/remote-control";
 import type { RemoteHooks } from "../node/remote";
 import { forwardToSite, validForward } from "./forward";
 import { mirrorPass, nextMirrorDelay } from "./mirror";
+import { createOfflineQueue, createReachability, isUnreachable } from "./offline";
 import { DEVICE_PASSES } from "./mode";
 import { createOutbox, type OutboxItem, type SendResult } from "./outbox";
 import { activityItem, commitItems, readDeviceState, recordingItems, reviveDocuments, sourceItems, tooLargeForSite, writeDeviceState, type QueuedItem } from "./payloads";
@@ -201,6 +202,23 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
   let nodeAccount: NodeAccount | undefined;
   if (nodeEnabled(dataDir) && !options.runOnce) void readNodeAccount(localAppServer).then((account) => { nodeAccount = account; }).catch(() => undefined);
 
+  // This copy's ids and the site's, both ways, for a forwarded write and for a replayed command.
+  const swaps = () => {
+    const site = state.mirror?.site;
+    const localOwner = owner ? store.getWorkspaceOwnerId(owner) ?? "" : "";
+    const twins = Object.entries(state.mirror?.twins ?? {});
+    const toLocal: Array<[string, string]> = site && owner ? [[site.workspaceId, owner], [site.ownerId, localOwner], ...twins] : twins;
+    return { toLocal, toSite: toLocal.map(([from, to]) => [to, from] as [string, string]) };
+  };
+  // Offline on a live replica (docs/plans/realtime-sync-1128.md §4.2, `device/offline.ts`): whitelisted writes wait here, replayed in order.
+  const reach = createReachability();
+  const offline = createOfflineQueue({ dir: path.join(deviceDir, "outbox-commands"), reach, log,
+    send: (request) => forwardToSite({ url: link.url, token: link.token, fetch: fetchImpl, swaps: swaps(), mirror: () => state.mirror, label, waitMs: 0, request }),
+    ids: () => owner ? { ownerId: store.getWorkspaceOwnerId(owner) ?? "", workspaceId: owner } : undefined,
+    basis: () => state.mirror?.seq, refusal: () => tFor(owner ? localeOf(store, owner) : undefined)("离线，联网后再改") });
+  const commands = offline.outbox;
+  const replay = offline.replay;
+  const queueOffline = offline.queue;
   const ownerOnly = { state: "blocked" as const, code: "FOLDER_OWNER_ONLY", message: tFor(owner ? localeOf(store, owner) : undefined)("文件夹在这台电脑上，只有它的主人能授权。") };
   const server = await startDeviceServer({
     port: options.port, capabilitySecret: options.capabilitySecret, locale: (workspaceId) => workspaceId ? localeOf(store, workspaceId) : undefined,
@@ -238,19 +256,20 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
         if (signed.ok) { nodeAccount = signed.account; log({ type: "device.node_signed_in", with: "api_key" }); }
         return signed;
       },
-      status: () => ({ ...outbox.stats(), modelNeeded: state.modelNeeded ?? 0, lastPassAt: state.lastPassAt ?? null, workspaceId: owner ?? null, mirror: state.mirror ?? null }) }),
+      status: () => ({ ...outbox.stats(), modelNeeded: state.modelNeeded ?? 0, lastPassAt: state.lastPassAt ?? null, workspaceId: owner ?? null, mirror: state.mirror ?? null,
+        offline: { ...reach.status(), pending: commands.stats().pending, refused: commands.stats().dead } }) }),
     // A write on this computer's own page goes to the site as the person's (docs/plans/realtime-sync-1128.md §2.2): only the machine's
     // owner, whose workspace this copy mirrors, and with the ids of the site's copy in place of this one's.
     forward: async (workspaceId, body) => {
       if (!owner || workspaceId !== owner) return { status: 403, body: { blocker: { code: "REPLICA_OTHER_ACCOUNT", message: "only the linked account's writes are forwarded" } } };
       const request = validForward(body);
       if (!request) return { status: 400, body: { blocker: { code: "REPLICA_REQUEST_INVALID", message: "invalid forward" } } };
-      const site = state.mirror?.site;
-      const localOwner = store.getWorkspaceOwnerId(owner) ?? "";
-      const twins = Object.entries(state.mirror?.twins ?? {});
-      const toLocal: Array<[string, string]> = site ? [[site.workspaceId, owner], [site.ownerId, localOwner], ...twins] : twins;
-      const toSite: Array<[string, string]> = toLocal.map(([from, to]) => [to, from]);
-      return forwardToSite({ url: link.url, token: link.token, request, fetch: fetchImpl, swaps: { toSite, toLocal }, mirror: () => state.mirror, label });
+      // Offline (§4.2): a write on the owner's list waits in the command outbox; any other is refused at once rather than after a timeout.
+      if (reach.offline()) return queueOffline(request);
+      const answer = await forwardToSite({ url: link.url, token: link.token, request, fetch: fetchImpl, swaps: swaps(), mirror: () => state.mirror, label });
+      if (isUnreachable(answer)) { reach.fail(); return queueOffline(request); }
+      if (reach.ok()) void replay();
+      return answer;
     },
     transcription: {
       status: () => transcriber.status(),
@@ -290,6 +309,9 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
       const outcome = await mirrorPass({ store, ledger: path.join(dataDir, "crossline.db"), workspaceId: owner, link, state, fetch: fetchImpl,
         ...(waitSeconds === undefined ? {} : { waitSeconds }) });
       writeDeviceState(deviceDir, state);
+      // The feed is the steadiest sign of the site: a failure that is not this install's own or the token's counts toward offline.
+      if (outcome.error && !outcome.code && !/HTTP_4\d\d|INVALID|NO_LOCAL|TOKEN/.test(outcome.error)) reach.fail();
+      else if (!outcome.error && reach.ok()) void replay();
       if (outcome.error) log({ type: "device.mirror_failed", error: outcome.error });
       else if (outcome.at === outcome.checkedAt) log({ type: "device.mirrored", at: outcome.at });
     } finally { mirroring = false; }
@@ -310,5 +332,5 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
       .finally(() => { passing = false; });
   }, options.intervalMinutes * 60_000);
   // The outbox's own retries, between passes.
-  setInterval(() => { void flush(); }, 60_000);
+  setInterval(() => { void flush(); if (!reach.offline()) void commands.flush(); }, 60_000);
 }

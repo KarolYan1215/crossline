@@ -114,6 +114,38 @@
 - **读己之写：** 托管站答复写入成功后，worker 问 `GET /api/device/seq`（本账号最后一条会发给设备的改动号，托管站自己的 `device.*` 记账跳过，`lastTravellingSeq`），等本机镜像追到这个号再把答复交给页面，最多 5 秒（答复里 `synced`）。读取和被拒的写入不等。
 - **只有机主的写入转发：** worker 只转发本机镜像的那个工作区（`runtimeOwner`）的请求，别的本机账号答 `REPLICA_OTHER_ACCOUNT`。
 
+### 执行端：副本模式下本机还能做什么（P3，2026-11-28）
+
+模型工作只在托管 worker 排（决定 5）；本机的执行能力经算力节点（docs/compute-node.md，「作为算力节点」开着时）用上。逐项核对的结果：
+
+| 能力 | 副本模式下 | 说明 |
+| --- | --- | --- |
+| 本人的模型运行 | 节点 | 托管站把本人的运行派到本机 Codex（本机在线且有空位时优先）；本机 Codex 的登录在 `/device` 页面（ChatGPT 或 API key）。 |
+| 浏览器读取（收藏等） | 节点 | `createNodeBrowsers`，本机可见的 Chrome/Edge，节点自己的配置目录。 |
+| shell 助手、剪辑 | 节点 | 节点的 shell 开关（`nodeShell`）开着时。 |
+| 填表 | 节点 | 填表引擎在节点上，敏感资料只在本机的 `NodeVault`（`node-vault`）。本机页面上的「网站登录」「敏感资料」路由（`apply-logins`、`apply-profile`）答 `DEVICE_MODE`：网站登录仍只在完整模式的机主电脑上（安全边界不放宽），敏感资料照旧在托管站页面上设，由托管站交给本机的 `NodeVault`。 |
+| 手机远程控制 | 节点 | `/v1/device/remote` 现在交给设备服务（此前落到 `DEVICE_MODE`，`/device` 页面的远程控制设置打不开）。 |
+| 额度 | 托管站 | 设置页和访谈的额度读托管站（`/api/runtime/quota`、`/api/onboarding/quota` 转发）：花额度的是托管 worker。此前设置页显示「模型未连接」。 |
+| 浏览器里选的文件夹先筛名字 | 托管站 | `onboarding/sources/screen` 转发，由托管站的模型筛（只有名字、大小、日期，与在托管站上传一样）。此前留在本机，答「筛选不可用」。 |
+| 排程求解（HiGHS） | 托管站 | 排程是托管站的工作（`PRIMARY_ONLY_PASSES`），本机不需要求解器。 |
+
+**已知的损失（副本模式）：**
+
+- **桌面通知与推送订阅**：本机页面是 `http://127.0.0.1`，推送订阅要求 https 来源（`PUSH_ORIGIN_NOT_HTTPS`），本机页面订阅不了；提醒走托管站的网页推送，在手机或托管站页面上订阅。
+- **Crossline 自己的语音引擎**：`/v1/voice/*` 设备服务不答（语音服务带模型校正，接进设备 worker 等于开一条模型路径）；本机页面用浏览器的引擎。
+- **本机的模型连接与 Codex 登录页**（`codex/account`、`model/provider`）答 `DEVICE_MODE`：本机 Codex 的登录在 `/device`，其他模型供应商在托管站设置。
+- **本机浏览器与屏幕的查看页**（`remote-browser`、`computer`、`forms/browser-use`）答 `DEVICE_MODE`：这些是给手机看这台电脑用的，走节点的远程控制。
+- 每个请求的本机账号检查（`currentLocalAccount` 问 `/v1/codex/account`）每 10 秒失败一次，按「Codex 启动中」处理，不登出，不影响使用。
+
+### 离线（P4，2026-11-28，决定 4）
+
+`apps/worker/src/device/offline.ts`，托管站一侧 `apps/web/lib/commands.ts`、`apps/web/lib/replica-conflicts.ts`。
+
+- **判断离线：** 转发或改动流连续失败 30 秒且其间没有一次成功（`createReachability`）。离线时每个页面顶部一行「离线：显示的是 HH:MM 的内容」，说明哪些照常可用和「N 条待发送」（`runtimeStatus` → `replica_offline`）。
+- **白名单**（`offlinePayload`）：`/api/commands` 的信封（记一下等）、`/api/work-orders/<id>/execution` 的 `start`/`pause`/`resume`/`stop_at`/`complete`、`/api/confirm/<id>`（不带文件）、`/api/asks/snooze`、`/api/conversation/turn`（只有文字）。离线时这些写成 `/api/commands` 的信封（`clientCommandId` 即幂等键、`basis` 是本机当时的改动号、`createdAt` 是设备时间）放进 `data/device/outbox-commands/`（与上传同一种文件发件箱），答页面 202 `queued`，不写进本地副本。其余写入立即答 503 `REPLICA_OFFLINE`「离线，联网后再改」。离线不做模型工作。
+- **重放：** 改动流或转发一恢复，发件箱清掉退避、按先后顺序发；托管站不可达就停在原处，下次接着发。
+- **托管站：** `/api/commands` 对副本（`authMethod: "replica"`）按 `command:<clientCommandId>` 记在 `device.seen`：已执行过的回 `duplicate: true`，不再执行；409（东西已经变了，例如离线时完成、同时在手机上丢弃）记进 `replica.conflicts`，成为待确认上的一张 `replica_conflict` 卡片：原样说离线时做了什么、托管站现在是什么状态，「再试一次」按现在的状态再做一次，「不要了」丢掉。不静默覆盖，不静默丢弃。400/404 进本机 `outbox-commands/dead/`。
+- 新增：ask 种类 `replica_conflict`（读者：待确认 `collectAsks`；归属：待确认，只有本人能定的事；省下的注意力：离线操作被悄悄丢掉或悄悄覆盖之后再去查）；设置键 `replica.conflicts`（读者：`replicaConflictAsks`、`answerReplicaConflict`；只由 `/api/commands` 对副本命令写）；命令种类 `work_order.stop_at`、`block.confirm`、`ask.snooze`、`conversation.note`（读者：`runCommand`）。无新事件类型、环境变量；发件箱的日志只进 JSONL。
 ## 接口
 
 托管站（全部先过 `isCrossSiteWrite`，CSRF 发现式测试覆盖）：

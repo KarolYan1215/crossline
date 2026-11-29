@@ -135,7 +135,10 @@
   - 2026-11-28 已做（未提交、未上线），细节在 docs/device-mode.md「实时副本」：没有另发一种令牌，按决定 2 的原话由**设备令牌**本身做 `replica`（`x-crossline-replica: 1` 加设备令牌，托管 beta 上才认，`authMethod: "replica"`），本人不用再贴一次令牌；转发不在 `proxy.ts` 里做，而在 `resolveAccessContext` 里（每条路由读请求体之前都调它，本机的跨站检查和会话照旧先过），经设备 worker 发出（令牌只在 worker 手里）；读己之写由 worker 问 `/api/device/seq` 再等本机镜像；页面只在本机已跟着改动流时才在本机渲染（`replicaLive`）。测试：`apps/web/lib/replica.test.ts`、`apps/worker/src/device/forward.test.ts`、`apps/web/lib/device-mode.test.ts`、`packages/db/src/change-feed.test.ts`。
   - 还没做：没核对过本机渲染的页面里是否有服务端组件直接问本机 supervisor（设备模式下它答「模型工作在网页版进行」），归 P3；推送订阅用的是本机的 VAPID 钥匙，留在本机，归 P3；没有在真实托管实例上端到端跑过。
 - **P3 执行端补齐**：逐项核对本地版完整模式的能力（填表、浏览器读取、shell 助手、桌面通知、本机模型提供方、HiGHS 求解）在副本模式下由节点完成；做不到的写进 device-mode.md 的「已知的损失」。
+  - 2026-11-28 已做（未上线），表和损失在 docs/device-mode.md「执行端」：模型运行、浏览器读取、shell、填表、手机远程控制走节点（`/v1/device/remote` 此前没接到设备服务，已修）；额度改读托管站（新 `GET /api/runtime/quota`，与 `onboarding/quota` 一起转发；设置页此前显示「模型未连接」）；浏览器里选的文件夹改由托管站筛名字（`onboarding/sources/screen` 转发）；HiGHS 是托管站的排程，本机不需要。损失：推送订阅（本机页面不是 https）、Crossline 自己的语音引擎（会把模型校正带进设备 worker）、网站登录（安全边界不放宽）、本机模型连接与 Codex 登录页（Codex 登录在 `/device`）。P2 遗留的「服务端组件是否直接问本机 supervisor」已核对：只有设置页的额度（已改）和每个请求的本机账号检查（失败按「Codex 启动中」处理，无害）。
 - **P4 离线**：白名单命令进发件箱、重放、冲突进待确认。
+  - 2026-11-28 已做（未上线），细节在 docs/device-mode.md「离线」：`apps/worker/src/device/offline.ts`（`createReachability`、`offlinePayload`、`createOfflineQueue`），托管站 `apps/web/lib/commands.ts`（`runCommand`，`/api/commands` 加 `work_order.stop_at`、`block.confirm`、`ask.snooze`、`conversation.note`）和 `apps/web/lib/replica-conflicts.ts`（ask `replica_conflict`、设置 `replica.conflicts`）。离线横幅 `replica_offline`。测试：`offline.test.ts`（排队、白名单外被拒、按序重放、中途断开接着发、409 与重复）、`app/api/commands/route.test.ts`（副本的重复与 409 进待确认）、`lib/replica-conflicts.test.ts`（再试一次 / 不要了）。
+  - 还没做：离线时按钮置灰（现在是点了以后答「离线，联网后再改」）、「待发送」逐条标在卡片上（现在只在顶部横幅里计数）；真实托管实例上的断网重放。
 - **P5 合并本人的两本账**（第五节），然后本地版连上。
 
 验证：发现式测试——每张带 `workspace_id` 的表都有触发器，改动流从不返回别的工作区的行、从不返回 `MIRROR_LOCAL` 设置，本机白名单路由从不转发；隔离测试照旧；端到端用一个临时托管实例加一个副本，在任一边写入，另一边 2 秒内看到；离线重放的重复和冲突各一条测试；合并脚本在两本真实账本的副本上试运行，预览交本人看。
