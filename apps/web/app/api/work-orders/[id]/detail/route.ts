@@ -1,4 +1,5 @@
 import { resolveAccessContext } from "../../../../../lib/access-guard";
+import { fetchTaskRunsAhead } from "../../../../../lib/agent";
 import { loadTaskDetail } from "../../../../../lib/task-detail";
 
 /**
@@ -10,6 +11,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const access = await resolveAccessContext(request);
   if ("response" in access) return access.response;
   if (!/^[a-zA-Z0-9:_.-]{1,200}$/.test(id)) return Response.json({ ok: false, code: "WORK_ORDER_NOT_FOUND" }, { status: 404 });
+  // On a linked computer the task's assistant runs whose folders are on the site are listed once their records are here.
+  await fetchTaskRunsAhead(access.ctx, id);
   const detail = loadTaskDetail(access.ctx, id);
   if (!detail) return Response.json({ ok: false, code: "WORK_ORDER_NOT_FOUND" }, { status: 404 });
   return Response.json({ ok: true, detail });

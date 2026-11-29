@@ -2,8 +2,9 @@ import "server-only";
 import { AUTOMATIONS_SETTING, readAutomations, type AccessContext } from "@crossline/core";
 import { grownHomeLine, listAgentTasks, readGrownSkills, type AgentTaskRow } from "@crossline/db";
 import { groupOutputs } from "../app/approvals/assistant-outputs";
-import { readTaskFile, runFilesHere } from "./agent";
+import { fetchRunFiles, fetchRunsAhead, readTaskFile, runFilesHere } from "./agent";
 import { getStore } from "./crossline";
+import { replicaLinked } from "./replica-files";
 import { identityLines } from "./lines";
 import { tOf } from "./locale";
 import { zipStream, type ZipEntry } from "./zip";
@@ -58,7 +59,7 @@ export function outputFolder(ctx: AccessContext): OutputFolder {
   let files = 0, bytes = 0, elsewhere = 0;
   for (const row of listAgentTasks(store, ctx.workspaceId).filter(delivered)) {
     // A download link that answers FILE_NOT_FOUND is worse than no link: such a run is counted, not listed.
-    if (!runFilesHere(row.directory)) { elsewhere += 1; continue; }
+    if (!runFilesHere(row.directory, row.taskId)) { elsewhere += 1; continue; }
     const sizes = new Map(row.artifacts.map((item) => [item.path.replace(/\\/g, "/"), item.bytes]));
     const shown = groupOutputs(row.artifacts.map((item) => ({ path: item.path, purpose: "" }))).groups.flatMap((group) => group.items);
     if (!shown.length) continue;
@@ -79,6 +80,29 @@ export function outputFolder(ctx: AccessContext): OutputFolder {
   return { lines: result, files, bytes, elsewhere };
 }
 
+/** The lines and tasks a zip of `scope` carries. */
+const scoped = (folder: OutputFolder, scope: { taskId?: string; lineId?: string }): OutputLine[] => folder.lines.filter((line) => !scope.lineId || line.id === scope.lineId)
+  .map((line) => ({ ...line, tasks: line.tasks.filter((task) => !scope.taskId || task.taskId === scope.taskId) }))
+  .filter((line) => line.tasks.length);
+
+/**
+ * On a linked computer (docs/device-mode.md 「文件」), what the folder needs from the site before it is read here: every delivered run's
+ * record, so the run is listed rather than counted elsewhere, and with `zip` every file that zip carries, since the zip is read as it streams.
+ */
+export async function fetchOutputsAhead(ctx: AccessContext, zip?: { taskId?: string; lineId?: string }): Promise<void> {
+  if (!replicaLinked()) return;
+  await fetchRunsAhead(ctx, listAgentTasks(getStore(), ctx.workspaceId).filter(delivered).map((row) => row.taskId));
+  if (!zip) return;
+  // No more than one zip carries (`ZIP_MAX_FILES`): each file is one request on the device's hourly allowance.
+  let left = ZIP_MAX_FILES;
+  for (const task of scoped(outputFolder(ctx), zip).flatMap((line) => line.tasks)) {
+    if (left <= 0) break;
+    const files = task.files.slice(0, left).map((file) => file.path);
+    left -= files.length;
+    await fetchRunFiles(ctx, task.taskId, files);
+  }
+}
+
 /** A folder name a file system takes: no separators or control characters, not empty. */
 const folderName = (text: string, unnamed: string) => text.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || unnamed;
 
@@ -88,10 +112,7 @@ const folderName = (text: string, unnamed: string) => text.replace(/[\\/:*?"<>|\
  */
 export function outputZip(ctx: AccessContext, scope: { taskId?: string; lineId?: string }):
   { stream: ReadableStream<Uint8Array>; fileName: string; truncated: boolean } | undefined {
-  const folder = outputFolder(ctx);
-  const lines = folder.lines.filter((line) => !scope.lineId || line.id === scope.lineId)
-    .map((line) => ({ ...line, tasks: line.tasks.filter((task) => !scope.taskId || task.taskId === scope.taskId) }))
-    .filter((line) => line.tasks.length);
+  const lines = scoped(outputFolder(ctx), scope);
   if (!lines.length) return undefined;
   const unnamed = tOf(ctx)("未命名");
   const entries: ZipEntry[] = [];

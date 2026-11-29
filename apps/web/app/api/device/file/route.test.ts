@@ -23,7 +23,7 @@ beforeEach(() => {
   ctx = { ...TEST_CTX, workspaceId: mine.id, principalId: store.getWorkspaceOwnerId(mine.id)! };
   other = { ...TEST_CTX, workspaceId: theirs.id, principalId: store.getWorkspaceOwnerId(theirs.id)! };
 });
-afterEach(() => { store.close(); globalThis.crosslineStore = undefined; vi.unstubAllEnvs(); rmSync(data, { recursive: true, force: true }); });
+afterEach(() => { store.close(); globalThis.crosslineStore = undefined; vi.unstubAllEnvs(); vi.restoreAllMocks(); rmSync(data, { recursive: true, force: true }); });
 
 const write = (relative: string, content: string) => {
   const file = path.join(data, ...relative.split("/"));
@@ -76,14 +76,74 @@ test("a document file only when one of the account's documents names it; a mater
   expect((await ask(device, "materials", "w1/missing.md")).status).toBe(404);
 });
 
+/** The repository the site runs from (`process.cwd()` is its `apps/web`), with its own attachment and legacy material folders. */
+const inRepository = () => vi.spyOn(process, "cwd").mockReturnValue(path.join(data, "repo", "apps", "web"));
+const attachment = (owner: AccessContext, captureId: string, file: string) => store.saveCaptureAttachment({ id: `a-${captureId}`,
+  ownerId: owner.principalId, workspaceId: owner.workspaceId, captureId, uri: pathToFileURL(file).href, mediaType: "image/png", fileName: "照片.png",
+  createdAt: new Date().toISOString() });
+
+test("a capture attachment only when one of the account's attachment rows names it", async () => {
+  inRepository();
+  const device = issueDeviceToken(ctx, "device");
+  attachment(ctx, "c1", write("repo/.crossline-attachments/c1/aaa.png", "PNG mine"));
+  attachment(other, "c2", write("repo/.crossline-attachments/c2/bbb.png", "PNG theirs"));
+  write("repo/.crossline-attachments/c1/loose.png", "no row names it");
+  expect(await (await ask(device, "attachments", "c1/aaa.png")).text()).toBe("PNG mine");
+  expect((await ask(device, "attachments", "c2/bbb.png")).status).toBe(404);
+  expect((await ask(device, "attachments", "c1/loose.png")).status).toBe(404);
+});
+
+test("a task's material written to the repository before the move is found there; the data directory's copy comes first", async () => {
+  inRepository();
+  const device = issueDeviceToken(ctx, "device");
+  task(ctx, "w1");
+  task(other, "w2");
+  write("repo/.crossline-materials/w1/summary.md", "旧的");
+  write("repo/.crossline-materials/w1/flow.json", "{\"legacy\":true}");
+  write("materials/w1/flow.json", "{}");
+  write("repo/.crossline-materials/w2/summary.md", "别人的");
+  expect(await (await ask(device, "materials", "w1/summary.md")).text()).toBe("旧的");
+  expect(await (await ask(device, "materials", "w1/flow.json")).text()).toBe("{}");
+  expect((await ask(device, "materials", "w2/summary.md")).status).toBe(404);
+});
+
+/** One finished assistant run of `owner`, recorded in `directory`. */
+const run = (owner: AccessContext, taskId: string, directory: string) => {
+  for (const [change, payload] of [["task_requested", { title: "整理", workOrderId: "" }], ["task_completed", { directory, artifacts: [{ path: "out/report.md", bytes: 4 }] }]] as const)
+    store.appendEvent({ ownerId: owner.principalId, workspaceId: owner.workspaceId, idempotencyKey: `${taskId}:${change}`, type: "agent.changed", entityId: taskId,
+      payload: { ...payload, change } });
+};
+
+test("a run's file only from one of the account's own runs, recorded in that run's folder, and never a secret in it", async () => {
+  vi.stubEnv("CROSSLINE_AI_OUTPUT_DIR", path.join(data, "ai-output"));
+  const device = issueDeviceToken(ctx, "device");
+  run(ctx, "r1", path.join(data, "ai-output", "r1"));
+  run(other, "r2", path.join(data, "ai-output", "r2"));
+  run(ctx, "r3", path.join(data, "elsewhere", "r3"));
+  write("ai-output/r1/audit.json", "{}");
+  write("ai-output/r1/out/report.md", "# 报告");
+  write("ai-output/r1/.env", "TOKEN=never");
+  write("ai-output/r2/out/report.md", "别人的");
+  write("ai-output/r3/out/report.md", "记录在别处");
+  write("ai-output/r4/out/report.md", "没有这次运行");
+  expect(await (await ask(device, "outputs", "r1/out/report.md")).text()).toBe("# 报告");
+  expect(await (await ask(device, "outputs", "r1/audit.json")).text()).toBe("{}");
+  for (const relative of ["r1/.env", "r2/out/report.md", "r3/out/report.md", "r4/out/report.md", "r1/missing.md"])
+    expect((await ask(device, "outputs", relative)).status, relative).toBe(404);
+});
+
 test("a path that climbs out, an absolute one, a backslash or an unknown kind is refused before anything is read", async () => {
+  inRepository();
   const device = issueDeviceToken(ctx, "device");
   write("secrets/device-token", "never");
   write("auth.db", "never");
+  write("repo/.env", "never");
   task(ctx, "w1");
   for (const [kind, relative] of [["sources", "../secrets/device-token"], ["materials", "w1/../../auth.db"], ["materials", "/etc/passwd"],
     ["sources", "..\\auth.db"], ["sources", "C:/Windows/win.ini"], ["portrait", "../../auth.db"], ["portrait", "notes.txt"],
-    ["secrets", "device-token"], ["codex-home", "auth.json"], ["materials", "w1"]] as const) {
+    ["secrets", "device-token"], ["codex-home", "auth.json"], ["materials", "w1"], ["attachments", "../.env"], ["attachments", "c1/../../.env"],
+    ["attachments", "c1"], ["attachments", "c1/x/y.png"], ["evidence", "w1/a.md"], ["outputs", "r1"], ["outputs", "../auth.db"],
+    ["outputs", "r1/../r2/out/report.md"], ["outputs", "r1/..\\..\\auth.db"]] as const) {
     const answer = await ask(device, kind, relative);
     expect(answer.status, `${kind} ${relative}`).toBe(400);
     expect(await answer.json()).toMatchObject({ code: "DEVICE_FILE_INVALID" });

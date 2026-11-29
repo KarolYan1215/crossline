@@ -1,11 +1,12 @@
 import "server-only";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { AGENT_CATEGORIES, AGENT_CATEGORY_EXPLAINED, isSecretPath, type AccessContext, type AgentCategory } from "@crossline/core";
+import { AGENT_CATEGORIES, AGENT_CATEGORY_EXPLAINED, deviceFileFolder, deviceFilePath, isSecretPath, type AccessContext, type AgentCategory } from "@crossline/core";
 import { CLEAN_RUNS_TO_TRUST, declinedCategories, isPaused, listAgentTasks, pendingAgentApprovals, pendingAgentQuestions, pendingCategoryRequests, readCategories, resultsAwaitingReview,
   type AgentApprovalRow, type AgentQuestionRow, type AgentTaskRow
 } from "@crossline/db";
-import { getStore } from "./crossline";
+import { dataDirectory, getStore } from "./crossline";
+import { replicaFile, replicaLinked } from "./replica-files";
 import { containedPath } from "./contained-path";
 import { namesFrom, type Names } from "../app/materials/humanize";
 
@@ -74,21 +75,66 @@ export type TaskAudit = {
   inputsModified: string[]; checksPassed: boolean;
 };
 
-/** The task's directory as the ledger recorded it, and only if it still holds the audit file. Anything else is not served. */
-function taskDirectory(ctx: AccessContext, taskId: string): string | undefined {
+/** The run's directory as the ledger recorded it. */
+function recordedDirectory(ctx: AccessContext, taskId: string): string | undefined {
   // The self-check may have found the run under the current root (`agent.task.files_checked`); the last record naming a folder wins.
   const done = getStore().listEvents(ctx.workspaceId, { type: "agent.changed", change: ["task_completed", "task_files_checked"], entityId: taskId })
     .filter((event) => typeof (event.payload as { directory?: unknown }).directory === "string" && (event.payload as { directory: string }).directory).at(-1);
   const directory = (done?.payload as { directory?: unknown } | undefined)?.directory;
-  return typeof directory === "string" && existsSync(path.join(directory, "audit.json")) ? directory : undefined;
+  return typeof directory === "string" ? directory : undefined;
+}
+
+/**
+ * On a linked computer, the copy of a run's folder the site holds (docs/device-mode.md 「文件」): `data/outputs/<run>`, apart from this
+ * computer's own output directory so it never mixes with runs made here. Undefined off a linked computer or for an id that is not plain.
+ */
+function replicaRunFolder(taskId: string): string | undefined {
+  if (!replicaLinked() || !deviceFilePath("outputs", `${taskId}/audit.json`)) return undefined;
+  return path.resolve(dataDirectory(), ...deviceFileFolder("outputs", ""), taskId);
+}
+const holdsRun = (directory: string | undefined): directory is string => Boolean(directory) && existsSync(path.join(directory!, "audit.json"));
+
+/** The task's directory as the ledger recorded it (or, on a linked computer, its fetched copy), only if it holds the audit file. Anything else is not served. */
+function taskDirectory(ctx: AccessContext, taskId: string): string | undefined {
+  const directory = recordedDirectory(ctx, taskId);
+  if (directory === undefined) return undefined;
+  if (holdsRun(directory)) return directory;
+  const copy = replicaRunFolder(taskId);
+  return holdsRun(copy) ? copy : undefined;
 }
 
 /**
  * Whether a run's files are on this machine. A run made by the owner's resident Windows copy before the hosted site became the one ledger
  * (2026-10-22, docs/device-mode.md) carried its directory over in the ledger but not its files: on the hosted beta 61 of 105 delivered runs
- * pointed at a `C:\…` folder, and every one of their download links answered FILE_NOT_FOUND (W-143).
+ * pointed at a `C:\…` folder, and every one of their download links answered FILE_NOT_FOUND (W-143). On a linked computer a run whose record
+ * was fetched from the site (`fetchRunFiles`) is here too.
  */
-export const runFilesHere = (directory: string): boolean => Boolean(directory) && existsSync(path.join(directory, "audit.json"));
+export const runFilesHere = (directory: string, taskId?: string): boolean => holdsRun(directory) || (taskId !== undefined && holdsRun(replicaRunFolder(taskId)));
+
+/**
+ * On a linked computer, a run whose folder is still on the site: its record (`audit.json`) first, then `files` (relative to the folder),
+ * fetched into this computer's copy so the readers here, which stay synchronous, find them. Nothing for a run whose folder is here, off
+ * a linked computer, or when the site has no record of the run.
+ */
+export async function fetchRunFiles(ctx: AccessContext, taskId: string, files: string[] = []): Promise<void> {
+  if (!replicaRunFolder(taskId)) return;
+  const directory = recordedDirectory(ctx, taskId);
+  if (directory === undefined || holdsRun(directory)) return;
+  if (!await replicaFile(ctx, "outputs", `${taskId}/audit.json`)) return;
+  for (const file of files) await replicaFile(ctx, "outputs", `${taskId}/${file.replace(/\\/g, "/")}`);
+}
+
+/** `fetchRunFiles` for the record of each of these runs, a few at a time. */
+export async function fetchRunsAhead(ctx: AccessContext, taskIds: string[]): Promise<void> {
+  if (!replicaLinked()) return;
+  for (let at = 0; at < taskIds.length; at += 6) await Promise.all(taskIds.slice(at, at + 6).map((taskId) => fetchRunFiles(ctx, taskId)));
+}
+
+/** `fetchRunsAhead` for one task's runs, before its detail lists what they made. */
+export async function fetchTaskRunsAhead(ctx: AccessContext, workOrderId: string): Promise<void> {
+  if (!replicaLinked()) return;
+  await fetchRunsAhead(ctx, listAgentTasks(getStore(), ctx.workspaceId).filter((row) => row.workOrderId === workOrderId && row.directory).map((row) => row.taskId));
+}
 
 export function loadTaskAudit(ctx: AccessContext, taskId: string): TaskAudit | undefined {
   const directory = taskDirectory(ctx, taskId);
@@ -96,14 +142,16 @@ export function loadTaskAudit(ctx: AccessContext, taskId: string): TaskAudit | u
   try { return JSON.parse(readFileSync(path.join(directory, "audit.json"), "utf8")) as TaskAudit; } catch { return undefined; }
 }
 
+/** The run's text files `outputNames` reads names from. */
+export const namedFiles = (audit: Pick<TaskAudit, "artifacts">): string[] => audit.artifacts.filter((item) => /\.(md|csv|txt)$/i.test(item.path)).map((item) => item.path);
+
 /**
  * The readable names behind what a run wrote: the person's uploaded files whose stored copies (named by hash) the run read, and the
  * codes it gave them (`S01`). Read from the run's text files and the inputs it was handed, so the materials page can call a file by its
  * own name instead of its hash.
  */
 export function outputNames(ctx: AccessContext, taskId: string, audit: Pick<TaskAudit, "artifacts">): Names {
-  const texts = audit.artifacts.filter((item) => /\.(md|csv|txt)$/i.test(item.path))
-    .map((item) => readTaskFile(ctx, taskId, item.path)?.body.toString("utf8") ?? "");
+  const texts = namedFiles(audit).map((file) => readTaskFile(ctx, taskId, file)?.body.toString("utf8") ?? "");
   const requested = getStore().listEvents(ctx.workspaceId, { type: "agent.changed", change: "task_requested", entityId: taskId }).at(-1);
   const inputs = (requested?.payload as { inputs?: unknown } | undefined)?.inputs;
   if (Array.isArray(inputs)) texts.push(inputs.filter((item): item is string => typeof item === "string").join("\n"));

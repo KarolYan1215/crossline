@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { deviceFileRelative } from "@crossline/core";
 import { attachmentsRoot, saveCaptureAttachments } from "../../../../../lib/attachments";
-import { getStore } from "../../../../../lib/crossline";
+import { dataDirectory, getStore } from "../../../../../lib/crossline";
 import { resolveAccessContext } from "../../../../../lib/access-guard";
+import { replicaFile, replicaLinked } from "../../../../../lib/replica-files";
 import { isCrossSiteWrite } from "../../../../../lib/same-origin";
 import { localeFor } from "../../../../../lib/locale";
 
@@ -49,11 +51,15 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const attachment = getStore().listCaptureAttachments(access.ctx.workspaceId, id).find((item) => item.uri === uri);
   if (!attachment) return new Response("ATTACHMENT_NOT_FOUND", { status: 404 });
 
-  const root = attachmentsRoot(id);
-  let file: string;
-  try { file = fileURLToPath(attachment.uri); } catch { return new Response("ATTACHMENT_NOT_FOUND", { status: 404 }); }
-  const relative = path.relative(root, file);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+  // The repository folder is where attachments are written; on a linked computer the site's are kept under the data directory.
+  const roots = [attachmentsRoot(id), path.resolve(dataDirectory(), "attachments", id)];
+  let file: string | undefined;
+  try { file = fileURLToPath(attachment.uri); } catch { file = undefined; }
+  // On a linked computer the row names the site's path: the same file under this capture's folder here, fetched from the site if need be.
+  const relativeOnSite = replicaLinked() ? deviceFileRelative(attachment.uri, "attachments") : undefined;
+  if (relativeOnSite?.startsWith(`${id}/`)) file = await replicaFile(access.ctx, "attachments", relativeOnSite) ?? file;
+  if (!file) return new Response("ATTACHMENT_NOT_FOUND", { status: 404 });
+  if (!roots.some((root) => { const relative = path.relative(root, file); return relative && !relative.startsWith("..") && !path.isAbsolute(relative); })) {
     return new Response("ATTACHMENT_PATH_OUTSIDE_ROOT", { status: 403 });
   }
   try {

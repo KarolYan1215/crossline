@@ -5,6 +5,8 @@ import { TEST_CTX } from "../../../../../../lib/test-support";
 const files: Record<string, string> = {};
 vi.mock("../../../../../../lib/access-guard", () => ({ resolveAccessContext: async () => ({ ctx: TEST_CTX }) }));
 vi.mock("../../../../../../lib/agent", () => ({
+  fetchRunFiles: async () => undefined,
+  namedFiles: () => [],
   outputNames: () => ({ ["a".repeat(64)]: "Course Schedule" }),
   readTaskFile: (_ctx: unknown, _id: string, relative: string) => relative in files ? { body: Buffer.from(files[relative]!), type: "application/octet-stream" } : undefined,
   loadTaskAudit: (_ctx: unknown, id: string) => id === "agent-1" ? { artifacts: [

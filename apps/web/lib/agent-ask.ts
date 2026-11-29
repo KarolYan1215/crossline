@@ -17,7 +17,7 @@ import { tFor, type Translate } from "./i18n";
  * hands the step to them, 「不做了」 drops it.
  */
 const short = (text: string, length = 40) => text.length > length ? `${text.slice(0, length)}…` : text;
-const outputRoot = () => process.env.CROSSLINE_AI_OUTPUT_DIR ?? path.join(homedir(), "Crossline", "ai-output");
+export const outputRoot = () => process.env.CROSSLINE_AI_OUTPUT_DIR ?? path.join(homedir(), "Crossline", "ai-output");
 
 /** The run's own record of what it did (`progress.json`), else what the ledger knows of its files. */
 function progressRecord(row: AgentTaskRow | undefined, taskId: string): AgentProgressRecord {
