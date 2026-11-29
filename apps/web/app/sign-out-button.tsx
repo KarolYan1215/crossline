@@ -9,13 +9,14 @@ import { useT } from "./locale-context";
  * the next person to use this browser must start from nothing, not read the previous account's queued
  * captures and in-flight work-order actions. Order matters: the workspace id has to be read *before*
  * `signOut()` clears the session, since nothing server-side can tell this browser which workspace it
- * was using afterward.
+ * was using afterward. `signedOut=1` keeps an installed copy's sign-in page from walking straight back in on the Codex login it still
+ * holds (local-login.tsx).
  */
 export async function signOutHere(): Promise<void> {
   const workspaceId = currentWorkspaceId();
   if (workspaceId) await clearOfflineData(workspaceId).catch(() => undefined);
   await authClient.signOut();
-  location.href = "/login";
+  location.href = "/login?signedOut=1";
 }
 
 /** `icon`: the side bar's form, the icon before the words. */

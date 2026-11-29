@@ -9,7 +9,8 @@ export const runtime = "nodejs";
 /**
  * Starts (POST) or cancels (DELETE) the machine's own Codex ChatGPT sign-in, before anyone has a session — the only way into an
  * installed copy (docs/local-installer.md, 登录). The page then opens the returned `authUrl`, and once Codex holds the account,
- * `/api/auth/codex-local/session` turns it into a session. Loopback only, like that route.
+ * `/api/auth/codex-local/session` turns it into a session. Loopback only, like that route. `{ action: "logout" }` signs the machine's
+ * Codex out first (「换一个 ChatGPT 账号」 after signing out of Crossline), as the settings route's logout does for a signed-in account.
  */
 function refuse(request: Request): NextResponse | undefined {
   if (isCrossSiteWrite(request)) return NextResponse.json({ code: "REQUEST_FORBIDDEN" }, { status: 403 });
@@ -27,7 +28,11 @@ function blocker(error: unknown) {
 
 export async function POST(request: Request) {
   const refused = refuse(request); if (refused) return refused;
-  try { return NextResponse.json(await bootstrapSupervisor<{ authUrl?: string; loginId?: string }>("POST", "/v1/codex/login", { type: "chatgpt" })); }
+  const body = await request.json().catch(() => ({})) as { action?: unknown };
+  try {
+    if (body.action === "logout") return NextResponse.json(await bootstrapSupervisor("POST", "/v1/codex/logout"));
+    return NextResponse.json(await bootstrapSupervisor<{ authUrl?: string; loginId?: string }>("POST", "/v1/codex/login", { type: "chatgpt" }));
+  }
   catch (error) { return blocker(error); }
 }
 

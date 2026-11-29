@@ -64,6 +64,7 @@ const supervisor = createServer(async (request, response) => {
     : { account: null, requiresOpenaiAuth: true });
   else if (route === "POST /v1/codex/login") send(200, { loginId: "preview", authUrl: "https://auth.openai.com/oauth/authorize?preview=1" });
   else if (route === "POST /v1/codex/login/cancel") send(200, {});
+  else if (route === "POST /v1/codex/logout") send(200, { ok: true });
   else if (route === "GET /v1/codex/status") send(200, { state: "ready", supervisorBootId: "install-preview" });
   else if (route.includes("/v1/sources/folders")) { try { send(200, (await folders(route, request)) ?? { blocker: { code: "PREVIEW_UNKNOWN" } }); } catch { send(502, {}); } }
   else send(503, { blocker: { code: "PREVIEW_NO_MODEL", message: "预览环境不运行模型" } });

@@ -12,14 +12,14 @@ import { safeNext } from "../../lib/safe-next";
 import { invitesAvailable } from "../../lib/invites";
 import { GuestInvite } from "./guest-invite";
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ verified?: string; reset?: string; deleted?: string; error?: string; next?: string }> }) {
-  const { verified, reset, deleted, error, next } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ verified?: string; reset?: string; deleted?: string; error?: string; next?: string; signedOut?: string }> }) {
+  const { verified, reset, deleted, error, next, signedOut } = await searchParams;
   // Nobody is signed in yet: the language is the browser's cookie (docs/i18n.md).
   const locale = await getLocale();
   const t = tFor(locale);
   // An installed copy signs in only through the machine's own Codex (docs/local-installer.md); what the page looks like is
   // docs/onboarding-v3.md: the product drawn on the left, the one way in on the right.
-  if (isLocalInstall()) return <AuthLayout title={LOGIN_SERIF.panel} locale={locale}><LocalLogin /></AuthLayout>;
+  if (isLocalInstall()) return <AuthLayout title={LOGIN_SERIF.panel} locale={locale}><LocalLogin signedOut={signedOut === "1"} /></AuthLayout>;
   // OpenAI's open-source flow calls back only to 127.0.0.1, and the state cookie must be set on that same host: offered only there.
   const host = (await headers()).get("host") ?? "";
   const chatgpt = isChatgptSignInConfigured() && /^127\.0\.0\.1(:\d+)?$/.test(host);

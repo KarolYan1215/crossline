@@ -1510,6 +1510,14 @@ export async function startCodexSupervisor(options: {
         sendJson(response, 200, result);
         return;
       }
+      // 「换一个 ChatGPT 账号」 on an installed copy's sign-in page (docs/local-installer.md, 登录): only the pre-session bootstrap, which
+      // signs for the empty workspace (`bootstrapSupervisor`), may sign the machine's own Codex out; a signed-in owner's request cannot.
+      if (request.method === "POST" && pathname === "/v1/codex/logout" && !callerWorkspaceId) {
+        await sidecar.client.request("account/logout", {});
+        login = null;
+        sendJson(response, 200, { ok: true });
+        return;
+      }
       sendJson(response, 404, { blocker: { code: "CODEX_SUPERVISOR_ROUTE_NOT_FOUND", message: "Route not found" } });
     } catch {
       sendJson(response, 503, {

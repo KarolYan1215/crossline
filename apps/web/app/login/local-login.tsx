@@ -7,7 +7,9 @@ import { useT } from "../locale-context";
  * Signing in on an installed copy (docs/local-installer.md, 登录; look and copy in docs/onboarding-v3.md): one button, one OpenAI page.
  * The button starts the machine's own Codex ChatGPT sign-in and opens its page in a new tab; this page keeps asking whether Codex now
  * holds an account and, the moment it does, takes the session it stands for. A Codex that is already signed in (a reinstall that kept
- * its data) needs no click. The three steps below the button are the whole way in, and the current one moves while it waits.
+ * its data) needs no click — except right after 退出登录 (`signedOut`): then the page waits for the button, which enters on the account
+ * Codex holds, or for 「换一个 ChatGPT 账号」, which signs Codex out and starts a new sign-in. The three steps below the button are the
+ * whole way in, and the current one moves while it waits.
  */
 type Phase = "checking" | "idle" | "waiting" | "starting-codex" | "entering";
 
@@ -20,9 +22,11 @@ async function trySession(): Promise<{ ok: boolean; code?: string }> {
   return { ok: false, ...(body.code ? { code: body.code } : {}) };
 }
 
-export function LocalLogin() {
+export function LocalLogin({ signedOut = false }: { signedOut?: boolean }) {
   const t = useT();
-  const [phase, setPhase] = useState<Phase>("checking");
+  const [phase, setPhase] = useState<Phase>(signedOut ? "idle" : "checking");
+  // Signed out on purpose: nothing enters until the person presses a button.
+  const [held, setHeld] = useState(signedOut);
   const [message, setMessage] = useState("");
   const [waited, setWaited] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -37,7 +41,7 @@ export function LocalLogin() {
     if (keepWaiting || result.code === "CODEX_UNAVAILABLE" || result.code === "NETWORK") timer.current = setTimeout(() => void poll(keepWaiting), 2000);
   }, [t]);
 
-  useEffect(() => { void poll(false); return () => clearTimeout(timer.current); }, [poll]);
+  useEffect(() => { if (!signedOut) void poll(false); return () => clearTimeout(timer.current); }, [poll, signedOut]);
   // How long Codex has been starting, said in seconds rather than a bar that would only pretend to know.
   useEffect(() => {
     if (phase !== "starting-codex") return;
@@ -55,6 +59,26 @@ export function LocalLogin() {
     setPhase("waiting");
     clearTimeout(timer.current);
     void poll(true);
+  };
+
+  // After signing out: the account Codex still holds, if it holds one; otherwise the usual sign-in.
+  const enter = async () => {
+    setHeld(false);
+    setMessage("");
+    const result = await trySession();
+    if (result.ok) { setPhase("entering"); location.href = "/"; return; }
+    if (result.code === "CODEX_NOT_SIGNED_IN") { await start(); return; }
+    setPhase("checking");
+    void poll(false);
+  };
+
+  const switchAccount = async () => {
+    setMessage("");
+    const response = await fetch("/api/local-auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "logout" }) })
+      .catch(() => undefined);
+    if (!response?.ok) { setMessage(t("Codex 尚未就绪，几秒后再试。")); return; }
+    setHeld(false);
+    await start();
   };
 
   const cancel = async () => {
@@ -75,7 +99,7 @@ export function LocalLogin() {
   return <div className="login-panel-body" aria-live="polite">
     {phase === "waiting"
       ? <button type="button" className="login-cta" onClick={() => void start()}>{t("重新打开 ChatGPT 登录页")}</button>
-      : <button type="button" className="login-cta" disabled={!ready} onClick={() => void start()}>
+      : <button type="button" className="login-cta" disabled={!ready} onClick={() => void (held ? enter() : start())}>
           {phase === "starting-codex" ? t("正在启动 Codex · {{seconds}} 秒", { seconds: waited }) : phase === "checking" ? t("正在检查登录状态") : phase === "entering" ? t("正在进入") : "Continue with ChatGPT"}
         </button>}
     {phase === "starting-codex" && <small className="login-privacy">{t("第一次启动约需半分钟，之后打开即可使用。")}</small>}
@@ -85,6 +109,7 @@ export function LocalLogin() {
         <span><b>{step.title}</b><small>{step.detail}</small></span>
       </li>)}</ol>
     {phase === "waiting" && <button type="button" className="login-secondary" onClick={() => void cancel()}>{t("取消登录")}</button>}
+    {held && phase === "idle" && <button type="button" className="login-secondary" onClick={() => void switchAccount()}>{t("换一个 ChatGPT 账号")}</button>}
     {message && <p role="alert" className="login-error">{message}</p>}
     <p className="login-privacy">
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="6" width="10" height="7" fill="none" stroke="currentColor" strokeWidth="1.4" />
