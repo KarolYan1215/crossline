@@ -135,7 +135,9 @@ const CONFIG_ALLOWED: Array<[RegExp, (value: unknown) => boolean]> = [
   [/^plugins\.[A-Za-z0-9_-]+@[A-Za-z0-9_-]+\.enabled$/, bool],
   [/^model_providers\.[A-Za-z0-9_-]+$/, providerDefinition],
   [/^(model_context_window|model_auto_compact_token_limit)$/, count],
-  [/^skills\.include_instructions$/, bool]
+  [/^skills\.include_instructions$/, bool],
+  // The interview's long thread tells the runtime's compaction what to keep (onboarding-session.ts, 2026-11-22): text for the model only.
+  [/^compact_prompt$/, (value) => typeof value === "string" && value.length <= 20_000]
 ];
 const configAllowed = (key: string, value: unknown) => CONFIG_ALLOWED.some(([pattern, check]) => pattern.test(key) && check(value));
 

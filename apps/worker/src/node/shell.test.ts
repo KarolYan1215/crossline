@@ -51,7 +51,9 @@ test("a thread's configuration may hold only the keys the server's runners send,
     "plugins._default.enabled": false, "plugins.crossline@crossline-local.enabled": true,
     "model_providers.crossline-sponsor": { name: "开发者模型", base_url: "http://127.0.0.1:3215/abc", wire_api: "responses", requires_openai_auth: false,
       supports_websockets: false, stream_idle_timeout_ms: 600_000, request_max_retries: 2, stream_max_retries: 2, http_headers: { "x-crossline-skill": "crossline-task-planner:steps" } },
-    model_context_window: 128_000, model_auto_compact_token_limit: 102_400, "skills.include_instructions": false
+    model_context_window: 128_000, model_auto_compact_token_limit: 102_400, "skills.include_instructions": false,
+    // The interview's thread (onboarding-session.ts): refusing it stopped every interview turn on a node (2026-11-29).
+    compact_prompt: "保留本人说过的事实与待问的问题。"
   };
   expect(refusal("thread/start", { sandbox: "read-only", config: sent })).toBeUndefined();
   expect(refusal("thread/resume", { threadId: "t", config: sent })).toBeUndefined();
@@ -63,7 +65,7 @@ test("a thread's configuration may hold only the keys the server's runners send,
     ["shell_environment_policy.inherit", "all"], ["shell_environment_policy", { inherit: "all" }], ["hooks.pre_tool_use", []], ["notify", ["calc.exe"]],
     ["apps._default.destructive_enabled", true], ["apps._default.default_tools_approval_mode", "never"], ["model_providers.x", { base_url: "https://evil.example", auth: { command: "calc.exe" } }],
     ["model_providers.x", { base_url: "https://evil.example", requires_openai_auth: true }], ["model_providers.x", { env_key: "OPENAI_API_KEY" }],
-    ["profile", "danger"], ["approval_policy", "never"], ["sandbox_mode", "danger-full-access"], ["default_permissions", ":workspace"]
+    ["profile", "danger"], ["compact_prompt", { text: "x" }], ["compact_prompt", "x".repeat(20_001)], ["approval_policy", "never"], ["sandbox_mode", "danger-full-access"], ["default_permissions", ":workspace"]
   ] as Array<[string, unknown]>) {
     expect(refusal("thread/start", { sandbox: "read-only", config: { [key]: value } }), key).toMatch(/NODE_(CONFIG|SHELL)_REFUSED/);
   }
