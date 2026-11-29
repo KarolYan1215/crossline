@@ -107,6 +107,31 @@ test("a task's material written to the repository before the move is found there
   expect((await ask(device, "materials", "w2/summary.md")).status).toBe(404);
 });
 
+/** One finished assistant run of `owner`, recorded in `directory`. */
+const run = (owner: AccessContext, taskId: string, directory: string) => {
+  for (const [change, payload] of [["task_requested", { title: "整理", workOrderId: "" }], ["task_completed", { directory, artifacts: [{ path: "out/report.md", bytes: 4 }] }]] as const)
+    store.appendEvent({ ownerId: owner.principalId, workspaceId: owner.workspaceId, idempotencyKey: `${taskId}:${change}`, type: "agent.changed", entityId: taskId,
+      payload: { ...payload, change } });
+};
+
+test("a run's file only from one of the account's own runs, recorded in that run's folder, and never a secret in it", async () => {
+  vi.stubEnv("CROSSLINE_AI_OUTPUT_DIR", path.join(data, "ai-output"));
+  const device = issueDeviceToken(ctx, "device");
+  run(ctx, "r1", path.join(data, "ai-output", "r1"));
+  run(other, "r2", path.join(data, "ai-output", "r2"));
+  run(ctx, "r3", path.join(data, "elsewhere", "r3"));
+  write("ai-output/r1/audit.json", "{}");
+  write("ai-output/r1/out/report.md", "# 报告");
+  write("ai-output/r1/.env", "TOKEN=never");
+  write("ai-output/r2/out/report.md", "别人的");
+  write("ai-output/r3/out/report.md", "记录在别处");
+  write("ai-output/r4/out/report.md", "没有这次运行");
+  expect(await (await ask(device, "outputs", "r1/out/report.md")).text()).toBe("# 报告");
+  expect(await (await ask(device, "outputs", "r1/audit.json")).text()).toBe("{}");
+  for (const relative of ["r1/.env", "r2/out/report.md", "r3/out/report.md", "r4/out/report.md", "r1/missing.md"])
+    expect((await ask(device, "outputs", relative)).status, relative).toBe(404);
+});
+
 test("a path that climbs out, an absolute one, a backslash or an unknown kind is refused before anything is read", async () => {
   inRepository();
   const device = issueDeviceToken(ctx, "device");
@@ -117,7 +142,8 @@ test("a path that climbs out, an absolute one, a backslash or an unknown kind is
   for (const [kind, relative] of [["sources", "../secrets/device-token"], ["materials", "w1/../../auth.db"], ["materials", "/etc/passwd"],
     ["sources", "..\\auth.db"], ["sources", "C:/Windows/win.ini"], ["portrait", "../../auth.db"], ["portrait", "notes.txt"],
     ["secrets", "device-token"], ["codex-home", "auth.json"], ["materials", "w1"], ["attachments", "../.env"], ["attachments", "c1/../../.env"],
-    ["attachments", "c1"], ["attachments", "c1/x/y.png"], ["evidence", "w1/a.md"]] as const) {
+    ["attachments", "c1"], ["attachments", "c1/x/y.png"], ["evidence", "w1/a.md"], ["outputs", "r1"], ["outputs", "../auth.db"],
+    ["outputs", "r1/../r2/out/report.md"], ["outputs", "r1/..\\..\\auth.db"]] as const) {
     const answer = await ask(device, kind, relative);
     expect(answer.status, `${kind} ${relative}`).toBe(400);
     expect(await answer.json()).toMatchObject({ code: "DEVICE_FILE_INVALID" });

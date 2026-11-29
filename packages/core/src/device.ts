@@ -221,10 +221,11 @@ export function primaryOrigin(raw: string): string | undefined {
  * then fetches it with the device token into the same place under its own data directory. Only these folders: the person's figures (the
  * workspace's own folder), their uploaded and folder-read documents (`sources`), what tasks prepared (`materials/<task>`, on the site
  * also the repository's legacy `.crossline-materials/<task>`), and the files attached to a capture (`attachments/<capture>`, on the site
- * the repository's `.crossline-attachments/<capture>`). Never anything else under the data directory (secrets, sign-ins, Codex home,
- * browser profiles, telemetry).
+ * the repository's `.crossline-attachments/<capture>`), and what the assistant's runs handed over (`outputs/<run>`, on the site the run's
+ * folder under its output directory, `CROSSLINE_AI_OUTPUT_DIR`). Never anything else under the data directory (secrets, sign-ins, Codex
+ * home, browser profiles, telemetry).
  */
-export const DEVICE_FILE_KINDS = ["portrait", "sources", "materials", "attachments"] as const;
+export const DEVICE_FILE_KINDS = ["portrait", "sources", "materials", "attachments", "outputs"] as const;
 export type DeviceFileKind = (typeof DEVICE_FILE_KINDS)[number];
 /** The largest file sent this way (a drawn figure is about 1.3 MB; a kept paper rarely passes 20 MB). */
 export const DEVICE_FILE_MAX_BYTES = 64 * 1024 * 1024;
@@ -237,6 +238,7 @@ export function deviceFilePath(kind: unknown, relative: unknown): { kind: Device
   if (kind === "portrait" && (segments.length !== 1 || !FIGURE_FILE.test(segments[0]!))) return undefined;
   if (kind === "materials" && segments.length < 2) return undefined;
   if (kind === "attachments" && segments.length !== 2) return undefined;
+  if (kind === "outputs" && segments.length < 2) return undefined;
   return { kind: kind as DeviceFileKind, path: relative, segments };
 }
 
@@ -246,7 +248,7 @@ export function deviceFileFolder(kind: DeviceFileKind, workspaceId: string): str
 }
 
 /** The folder names a kind's files sit under in a ledger URI: the repository's legacy folder is looked for before the data directory's. */
-const URI_MARKERS: Record<Exclude<DeviceFileKind, "portrait">, string[]> = {
+const URI_MARKERS: Record<Exclude<DeviceFileKind, "portrait" | "outputs">, string[]> = {
   sources: ["/sources/"], materials: ["/.crossline-materials/", "/materials/"], attachments: ["/.crossline-attachments/"]
 };
 
@@ -255,7 +257,7 @@ const URI_MARKERS: Record<Exclude<DeviceFileKind, "portrait">, string[]> = {
  * wherever the folder was on the computer that wrote it: a replica's rows carry the site's paths (`file:///srv/…/data/sources/<sha>.pdf`),
  * which mean nothing on this computer.
  */
-export function deviceFileRelative(uri: string, kind: Exclude<DeviceFileKind, "portrait">): string | undefined {
+export function deviceFileRelative(uri: string, kind: Exclude<DeviceFileKind, "portrait" | "outputs">): string | undefined {
   let pathname: string;
   try {
     const url = new URL(uri);

@@ -25,6 +25,9 @@ import { forgetMissingFiles, replicaFile } from "./replica-files";
 import { GET as figureImage } from "../app/api/portrait/image/[slot]/route";
 import { GET as captureAttachment } from "../app/api/captures/[id]/attachments/route";
 import { GET as material } from "../app/api/work-orders/[id]/materials/route";
+import { GET as outputsList } from "../app/api/outputs/route";
+import { GET as outputsZip } from "../app/api/outputs/zip/route";
+import { GET as runFile } from "../app/api/agent/tasks/[id]/file/route";
 
 let data: string;
 let store: CrosslineStore;
@@ -101,6 +104,54 @@ test("on a linked computer a material the site wrote to the repository's legacy 
   expect(answer.status).toBe(200);
   expect(await answer.text()).toBe("bytes");
   expect(worker.calls).toEqual([{ path: "/v1/device/file", body: { kind: "materials", path: "w1/summary.md" } }]);
+});
+
+/** A run the site finished, recorded in the site's own output folder. */
+const siteRun = (taskId: string) => {
+  for (const [change, payload] of [["task_requested", { title: "整理资料", workOrderId: "" }],
+    ["task_completed", { directory: `/data/ai-output/${taskId}`, reviewRequired: false, artifacts: [{ path: "report.md", bytes: 5 }] }]] as const)
+    store.appendEvent({ ownerId: ctx.principalId, workspaceId: ctx.workspaceId, idempotencyKey: `${taskId}:${change}`, type: "agent.changed", entityId: taskId,
+      payload: { ...payload, change } });
+};
+
+test("off a linked computer a run whose folder is elsewhere is counted, not listed, and nothing is asked", async () => {
+  session.ctx = ctx;
+  siteRun("r1");
+  const folder = await (await outputsList(new Request("http://localhost:3210/api/outputs"))).json() as { lines: unknown[]; elsewhere: number };
+  expect(folder).toMatchObject({ lines: [], elsewhere: 1 });
+  expect(worker.calls).toEqual([]);
+});
+
+test("on a linked computer a run on the site is listed once its record is here, and its files are fetched when opened or zipped", async () => {
+  linked.url = "https://app.crossline.lol";
+  session.ctx = ctx;
+  worker.answer = delivers;
+  siteRun("r1");
+  const folder = await (await outputsList(new Request("http://localhost:3210/api/outputs"))).json() as { lines: Array<{ tasks: Array<{ taskId: string }> }>; elsewhere: number };
+  expect(folder.elsewhere).toBe(0);
+  expect(folder.lines.flatMap((line) => line.tasks.map((task) => task.taskId))).toEqual(["r1"]);
+  expect(worker.calls).toEqual([{ path: "/v1/device/file", body: { kind: "outputs", path: "r1/audit.json" } }]);
+  const file = await runFile(new Request("http://localhost:3210/api/agent/tasks/r1/file?path=report.md&download=1"), { params: Promise.resolve({ id: "r1" }) });
+  expect(file.status).toBe(200);
+  expect(await file.text()).toBe("bytes");
+  expect(worker.calls.at(-1)).toEqual({ path: "/v1/device/file", body: { kind: "outputs", path: "r1/report.md" } });
+  // A file the site has not got is not served, and a path that is not plain is never asked for.
+  worker.answer = () => { throw new Error("DEVICE_FILE_HTTP_404"); };
+  expect((await runFile(new Request("http://localhost:3210/api/agent/tasks/r1/file?path=gone.md"), { params: Promise.resolve({ id: "r1" }) })).status).toBe(404);
+  const asked = worker.calls.length;
+  expect((await runFile(new Request(`http://localhost:3210/api/agent/tasks/r1/file?path=${encodeURIComponent("../r2/x.md")}`), { params: Promise.resolve({ id: "r1" }) })).status).toBe(404);
+  expect(worker.calls).toHaveLength(asked);
+});
+
+test("on a linked computer a zip fetches every file it carries before it streams", async () => {
+  linked.url = "https://app.crossline.lol";
+  session.ctx = ctx;
+  worker.answer = delivers;
+  siteRun("r1");
+  const zip = await outputsZip(new Request("http://localhost:3210/api/outputs/zip?task=r1"));
+  expect(zip.status).toBe(200);
+  expect(worker.calls.map((call) => call.body.path)).toEqual(["r1/audit.json", "r1/report.md"]);
+  expect((await zip.arrayBuffer()).byteLength).toBeGreaterThan(0);
 });
 
 test("on a linked computer the chosen figure holds before its file arrives, and the image route then fetches it", async () => {

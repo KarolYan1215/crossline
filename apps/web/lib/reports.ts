@@ -26,7 +26,7 @@ const TOPIC = /^话题-.+\.md$/; // i18n-ignore: the file names the run writes
 
 /** A grown workflow's run is named `flow-<workflow id without flow->-<time>`: the longest workflow id that prefixes it owns it. */
 const runPrefix = (id: string) => `flow-${id.replace(/^flow-/, "")}-`;
-const isReportRun = (row: AgentTaskRow) => row.taskId.startsWith("flow-") && (row.status === "accepted" || row.status === "needs_review") && runFilesHere(row.directory);
+const isReportRun = (row: AgentTaskRow) => row.taskId.startsWith("flow-") && (row.status === "accepted" || row.status === "needs_review") && runFilesHere(row.directory, row.taskId);
 
 /** The Markdown a run left, two folders deep at most, never its read-only inputs or hidden folders: overview first, then topics, then the rest. */
 export function reportFiles(directory: string): string[] {

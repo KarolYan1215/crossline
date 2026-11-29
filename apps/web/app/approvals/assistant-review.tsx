@@ -1,7 +1,8 @@
 import { AGENT_CATEGORIES } from "@crossline/core";
 import type { AccessContext } from "@crossline/core";
 import type { ReactNode } from "react";
-import { loadAssistant, loadTaskAudit, outputNames, readTaskFile, type AssistantView, type TaskAudit } from "../../lib/agent";
+import { fetchRunFiles, loadAssistant, loadTaskAudit, namedFiles, outputNames, readTaskFile, type AssistantView, type TaskAudit } from "../../lib/agent";
+import { replicaLinked } from "../../lib/replica-files";
 import { ApprovalButtons, CategoryDecision, QuestionAnswer, RetryCheckButton, ReviewButtons, SendBackItem } from "./assistant-controls";
 import { csvHead, groupOutputs, markdownHead, workflowSteps, type OutputItem } from "./assistant-outputs";
 import { Markdown } from "../ui/markdown";
@@ -143,6 +144,20 @@ function RunRecord({ audit, t, locale }: { audit: TaskAudit["audit"]; t: Transla
       {declined.map((item, index) => <li key={index}>{t("拦下一次：{{reason}}", { reason: item.reason || t("超出允许范围") })}</li>)}
     </ul>
   </details>;
+}
+
+/**
+ * On a linked computer, a result whose run is still on the site (docs/device-mode.md 「文件」): its record, then the files its body reads
+ * here (the previews, the texts its names come from, a workflow's manifest). Images and downloads are fetched by the file route.
+ */
+export async function fetchResultAhead(ctx: AccessContext, taskId: string): Promise<void> {
+  if (!replicaLinked()) return;
+  await fetchRunFiles(ctx, taskId);
+  const audit = loadTaskAudit(ctx, taskId);
+  if (!audit) return;
+  const outputs = groupOutputs(audit.artifacts);
+  await fetchRunFiles(ctx, taskId, [...new Set([...namedFiles(audit), ...outputs.groups.flatMap((entry) => entry.items.flatMap((item) => item.previewPath ? [item.previewPath] : [])),
+    ...(outputs.workflow?.manifestPath ? [outputs.workflow.manifestPath] : [])])]);
 }
 
 /** The assistant's part of 待确认: kinds of work it asks to start, questions it put mid-run, and results waiting for review. */

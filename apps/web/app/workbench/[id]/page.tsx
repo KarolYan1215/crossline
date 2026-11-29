@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { SubpageShell } from "../../subpage-shell";
+import { fetchTaskRunsAhead } from "../../../lib/agent";
 import { loadTaskDetail } from "../../../lib/task-detail";
 import { loadCurrentPlan, planToday } from "../../../lib/crossline";
 import { nextSlots } from "../../../lib/steps";
@@ -19,6 +20,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
   const ctx = await requireSessionContext();
   gateUntilReady(ctx);
   const { id } = await params;
+  await fetchTaskRunsAhead(ctx, id);
   const detail = loadTaskDetail(ctx, id);
   if (!detail) notFound();
   const today = planToday(ctx);
