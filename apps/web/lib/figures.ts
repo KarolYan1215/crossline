@@ -5,6 +5,7 @@ import { FIGURE_FILE, figureVersionOf, nextUploadedFigureFile, PORTRAIT_FIGURE_S
 import { dataDirectory, getStore } from "./crossline";
 import { withUndo } from "./undo";
 import { isLocalInstall } from "./install-mode";
+import { replicaLinked } from "./replica-files";
 import { tOf } from "./locale";
 
 /**
@@ -32,10 +33,14 @@ export function latestFigure(ctx: AccessContext): Figure | null {
   return character?.file ? { file: character.file, at: character.at ?? character.file } : null;
 }
 
-/** The figure the person picked, while its file is still there. */
+/**
+ * The figure the person picked, while its file is still there. On a linked computer the file is on the site until the image route fetches
+ * it (`replicaFile`), so there the choice holds whether or not it has arrived yet.
+ */
 export function chosenFigure(ctx: AccessContext): Figure | null {
   const chosen = readJson<Partial<Figure>>(getStore().getSetting(ctx.workspaceId, PORTRAIT_FIGURE_SETTING));
-  if (!chosen?.file || !FIGURE_FILE.test(chosen.file) || !existsSync(path.join(figureFolder(ctx.workspaceId), chosen.file))) return null;
+  if (!chosen?.file || !FIGURE_FILE.test(chosen.file)) return null;
+  if (!replicaLinked() && !existsSync(path.join(figureFolder(ctx.workspaceId), chosen.file))) return null;
   return { file: chosen.file, at: chosen.at ?? chosen.file };
 }
 

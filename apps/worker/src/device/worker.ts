@@ -20,6 +20,7 @@ import { loginNodeWithApiKey, readNodeAccount, type NodeAccount } from "../node/
 import { createDeviceLinkService, nodeEnabled, nodeLevel, type DeviceLink } from "./link";
 import { REMOTE_READ_MAX_BYTES } from "@crossline/core/remote-control";
 import type { RemoteHooks } from "../node/remote";
+import { fetchDeviceFile } from "./files";
 import { forwardToSite, validForward } from "./forward";
 import { mirrorPass, nextMirrorDelay } from "./mirror";
 import { createOfflineQueue, createReachability, isUnreachable } from "./offline";
@@ -271,6 +272,10 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
       if (reach.ok()) void replay();
       return answer;
     },
+    // A file the owner's page shows that only the site's disk holds yet (docs/device-mode.md 「文件」), kept here once fetched.
+    file: async (workspaceId, body) => !owner || workspaceId !== owner
+      ? { status: 403, body: { blocker: { code: "REPLICA_OTHER_ACCOUNT", message: "only the linked account's files are fetched" } } }
+      : fetchDeviceFile({ url: link.url, token: link.token, dataDir, workspaceId: owner, request: body, fetch: fetchImpl, label }),
     transcription: {
       status: () => transcriber.status(),
       download: async () => {

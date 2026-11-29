@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { deviceFileRelative } from "@crossline/core";
 import { dataDirectory, getStore } from "../../../../../lib/crossline";
 import { resolveAccessContext } from "../../../../../lib/access-guard";
+import { materialsBuiltAt, replicaFile, replicaLinked } from "../../../../../lib/replica-files";
 import { contentDisposition } from "../../../../materials/file-response";
 import { buildPreview, htmlPageText } from "../../../../materials/preview";
 
@@ -31,8 +33,12 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   // The data directory is where manualbooks live now; the repository folder is where earlier ones were written, and
   // stays readable so nothing prepared before the move disappears.
   const roots = [path.resolve(dataDirectory(), "materials", id), path.resolve(PROJECT_ROOT, ".crossline-materials", id)];
-  let file: string;
-  try { file = fileURLToPath(material.uri); } catch { return new Response("MATERIAL_NOT_FOUND", { status: 404 }); }
+  let file: string | undefined;
+  try { file = fileURLToPath(material.uri); } catch { file = undefined; }
+  // On a linked computer the row names the site's path: the same file under this task's folder here, fetched from the site if need be.
+  const relativeOnSite = replicaLinked() ? deviceFileRelative(material.uri, "materials") : undefined;
+  if (relativeOnSite?.startsWith(`${id}/`)) file = await replicaFile(access.ctx, "materials", relativeOnSite, materialsBuiltAt(access.ctx, id)) ?? file;
+  if (!file) return new Response("MATERIAL_NOT_FOUND", { status: 404 });
   if (!roots.some((root) => { const relative = path.relative(root, file); return relative && !relative.startsWith("..") && !path.isAbsolute(relative); })) {
     return new Response("MATERIAL_PATH_OUTSIDE_ROOT", { status: 403 });
   }

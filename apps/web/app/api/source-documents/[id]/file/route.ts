@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { tOf } from "../../../../../lib/locale";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { deviceFileRelative } from "@crossline/core";
 import { dataDirectory, getStore } from "../../../../../lib/crossline";
 import { resolveAccessContext } from "../../../../../lib/access-guard";
+import { replicaFile, replicaLinked } from "../../../../../lib/replica-files";
 import { fileResponse } from "../../../../materials/file-response";
 
 /**
@@ -23,8 +25,12 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if (new URL(request.url).searchParams.get("view") === "text") {
     return new Response(doc.extractedText || tOf(access.ctx)("（这份文件没有可读取的文字）"), { headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" } });
   }
-  let file: string;
-  try { file = fileURLToPath(doc.uri); } catch { return new Response("NOT_FOUND", { status: 404 }); }
+  let file: string | undefined;
+  try { file = fileURLToPath(doc.uri); } catch { file = undefined; }
+  // On a linked computer the row names the site's path: the same file under this computer's `sources`, fetched from the site if need be.
+  const relativeOnSite = replicaLinked() ? deviceFileRelative(doc.uri, "sources") : undefined;
+  if (relativeOnSite) file = await replicaFile(access.ctx, "sources", relativeOnSite) ?? file;
+  if (!file) return new Response("NOT_FOUND", { status: 404 });
   const root = path.resolve(dataDirectory(), "sources");
   const relative = path.relative(root, file);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return new Response("FORBIDDEN", { status: 403 });

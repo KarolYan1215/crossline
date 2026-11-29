@@ -1,5 +1,6 @@
 import { ACTIVITY_CATEGORIES, type ActivityHour, type InputRhythmBucket } from "./activity-state";
 import type { AgentHistorySummary } from "./agent-history";
+import { FIGURE_FILE } from "./portrait-figure";
 
 /**
  * Device mode (docs/device-mode.md, the owner's decision of 2026-10-22): the hosted site is the one primary ledger, and a local install
@@ -212,4 +213,49 @@ export function primaryOrigin(raw: string): string | undefined {
   const loopback = url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]";
   if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) return undefined;
   return url.origin;
+}
+
+/**
+ * Files that follow a live replica on demand (docs/device-mode.md 「文件」, docs/plans/realtime-sync-1128.md §2.1): the ledger reaches the
+ * computer through the change feed, the files its pages show stay on the site's disk until a page asks for one, and the computer's worker
+ * then fetches it with the device token into the same place under its own data directory. Only these folders: the person's figures (the
+ * workspace's own folder), their uploaded and folder-read documents (`sources`), and what tasks prepared (`materials/<task>`). Never
+ * anything else under the data directory (secrets, sign-ins, Codex home, browser profiles, telemetry).
+ */
+export const DEVICE_FILE_KINDS = ["portrait", "sources", "materials"] as const;
+export type DeviceFileKind = (typeof DEVICE_FILE_KINDS)[number];
+/** The largest file sent this way (a drawn figure is about 1.3 MB; a kept paper rarely passes 20 MB). */
+export const DEVICE_FILE_MAX_BYTES = 64 * 1024 * 1024;
+
+/** A file a device may ask for: a known kind and a relative path of plain segments (no `..`, no drive, no backslash); a figure by its name only. */
+export function deviceFilePath(kind: unknown, relative: unknown): { kind: DeviceFileKind; path: string; segments: string[] } | undefined {
+  if (typeof kind !== "string" || !(DEVICE_FILE_KINDS as readonly string[]).includes(kind) || typeof relative !== "string" || relative.length > 500) return undefined;
+  const segments = relative.split("/");
+  if (!segments.every((segment) => /^[^\\/:*?"<>|\u0000-\u001f]{1,200}$/.test(segment) && segment !== "." && segment !== "..")) return undefined;
+  if (kind === "portrait" && (segments.length !== 1 || !FIGURE_FILE.test(segments[0]!))) return undefined;
+  if (kind === "materials" && segments.length < 2) return undefined;
+  return { kind: kind as DeviceFileKind, path: relative, segments };
+}
+
+/** A kind's folder under the data directory, as segments: the figures are in the workspace's own folder, named after its id. */
+export function deviceFileFolder(kind: DeviceFileKind, workspaceId: string): string[] {
+  return kind === "portrait" ? ["portrait", workspaceId.replace(/[^a-zA-Z0-9_-]/g, "_")] : [kind];
+}
+
+/**
+ * The path under `sources/` or `materials/` that a ledger `file:` URI names, wherever the data directory was on the computer that wrote
+ * it: a replica's rows carry the site's paths (`file:///srv/…/data/sources/<sha>.pdf`), which mean nothing on this computer.
+ */
+export function deviceFileRelative(uri: string, kind: "sources" | "materials"): string | undefined {
+  let pathname: string;
+  try {
+    const url = new URL(uri);
+    if (url.protocol !== "file:") return undefined;
+    pathname = decodeURIComponent(url.pathname);
+  } catch { return undefined; }
+  const marker = `/${kind}/`;
+  const at = pathname.indexOf(marker);
+  if (at < 0) return undefined;
+  const relative = pathname.slice(at + marker.length);
+  return deviceFilePath(kind, relative) ? relative : undefined;
 }
