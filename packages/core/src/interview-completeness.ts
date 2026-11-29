@@ -47,7 +47,11 @@ export type CompletenessInput = {
 };
 
 export function interviewCompleteness(input: CompletenessInput): InterviewCompleteness {
-  const seen = new Set(input.stagesSeen);
+  // `orientation` is the start standard's own checklist (each line's description, the weekly hours, the fixed schedule, current projects,
+  // long-term goals). The Skill asks those facts inside the other parts and never gives them a round of their own, so no round is marked
+  // `orientation`: 「还没谈到「日程」」 stayed in `missing` for 24 rounds of the owner's interview after the week was checked (2026-11-28).
+  // The part is walked once the start standard stands.
+  const seen = new Set([...input.stagesSeen, ...(input.lowerBound ? ["orientation"] : [])]);
   const partsLeft = COMPLETENESS_PARTS.filter((part) => !seen.has(part));
   const evidenced = new Set((input.dimensions ?? []).filter((note) => note.evidenced).map((note) => note.id));
   const dimensionsLeft = DIMENSIONS.filter((id) => !evidenced.has(id));

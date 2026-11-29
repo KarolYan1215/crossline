@@ -125,7 +125,7 @@ describe.each(ROUTES)("the interview on the %s route", (route) => {
     await run({ sessionId: "s", text: "先看一遍入门视频。" });
     expect(store.questionByKey(workspaceId, "iq:s:4:main-1")).toMatchObject({ status: "answered", answer: "先看一遍入门视频。" });
     const third = runtime.prompts().at(-1)!;
-    expect(third.startsWith("〔账本快照 · 第 3 轮开始前")).toBe(true);
+    expect(third.startsWith("〔账本增量 · 第 3 轮开始前")).toBe(true);
     expect(third).toContain("- portrait:method｜做事方法｜answered ← reply-3「先做往年题」");
     for (const start of runtime.threadStarts()) expect(start.modelProvider).toBe(onProvider ? "crossline-sf" : undefined);
   });

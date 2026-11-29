@@ -445,7 +445,12 @@ export type OnboardingExtractContext = {
   stage: OnboardingStage;
   focusLine: { id: string; label: string } | null;
   /** The person's replies not yet extracted, oldest first, each with the questions it answers and its numbered sentences. */
-  replies: Array<{ id: string; asked: string[]; sentences: string }>;
+  replies: Array<{ id: string; asked: string[]; sentences: string;
+    /**
+     * What the dialogue wrote just before this reply, which the person was answering (2026-11-28): a 「确认」 to an inference the reply put
+     * in words settled nothing while the extraction saw only the cards' questions. Absent for a note and after a safety round.
+     */
+    said?: string }>;
   /** Files not yet extracted, as numbered sentences within the run's reading budget. */
   sources: Array<{ id: string; fileName: string; kind: string; projectId: string; sentences: string }>;
   /** Files that did not fit this run; the next run takes them. */
