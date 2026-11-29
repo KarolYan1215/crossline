@@ -119,7 +119,8 @@ function taskExtras(store: CrosslineStore, workspaceId: string, orders: StoredWo
           // Step dates move with a deadline that moved later (W-155): no 「10/22 → 10/23」 on a task now due 10/31.
           return stepDatesFollowingDue(finishedSteps(order.state, plan.steps), dueBy, today)
             .map((step) => step.provides && states.get(step.provides) ? { ...step, needState: states.get(step.provides)! } : step); })(),
-        questions: plan.questions.map((question) => { const answer = answerOf(order.projectId, question.text); return { ...question, ...(answer ? { answer } : {}) }; }) } } : {}),
+        questions: plan.questions.map((question) => { const answer = answerOf(order.projectId, question.text); return { ...question, ...(answer ? { answer } : {}) }; }),
+        ...(stepsOutdated(store, workspaceId, order.id, plan.plannedAt) ? { outdated: true as const } : {}) } } : {}),
       ...(() => { const familiarity = familiarityFor(book, order, plan?.archetypeId);
         return { preparation: preparationOf(order, plan, done, familiarity), familiarity: { level: familiarity.level, by: familiarity.by } }; })(),
       supports, workedMinutes: worked, ...(artifactLinks.length ? { artifactLinks } : {}),
@@ -240,7 +241,9 @@ export type TaskExtras = {
   /** The report this task was put into practice from (「加入任务」 on a report, docs/skills-library.md 「报告」). */
   fromReport?: { id: string; title: string };
   stepPlan?: { archetypeLabel: string; quantity: { basis: string; amount: number; unit: string }; rationale: string; progress: number;
-    steps: Array<StoredTaskStep & { needState?: "checking" | "ask" }>; units: StoredStepPlan["units"]; questions: StepQuestionView[] };
+    steps: Array<StoredTaskStep & { needState?: "checking" | "ask" }>; units: StoredStepPlan["units"]; questions: StepQuestionView[];
+    /** The due day or the whole task's estimate changed after the steps were planned (`stepsOutdated`): the dialog offers 更新步骤. */
+    outdated?: true };
   /** How the card is prepared before its work starts (docs/task-preparation.md): nothing, its steps, or a full tutorial, and why. */
   preparation?: Preparation;
   /** How close the work is to what the person knows (`familiarityOf`, W-154), and whether the person set it; they can change it on the task. */
@@ -604,4 +607,18 @@ function groupBy<T>(items: T[], keyOf: (item: T) => string): Map<string, T[]> {
     if (group) group.push(item); else groups.set(key, [item]);
   }
   return groups;
+}
+
+/**
+ * The steps were planned before the task's due day or its whole estimate last changed, and no replan was asked for since (2026-11-29).
+ * Replanning runs a model, so it is not started on its own: the task's step list says so and offers 更新步骤.
+ */
+export function stepsOutdated(store: CrosslineStore, workspaceId: string, orderId: string, plannedAt: string): boolean {
+  const after = (items: Array<{ createdAt: string }>) => items.some((item) => item.createdAt > plannedAt);
+  if (after(store.listEvents(workspaceId, { type: "task.changed", change: "steps_replan_requested", entityId: orderId }))) return false;
+  return after(store.listEvents(workspaceId, { type: "work_order.changed", change: "due_changed", entityId: orderId }))
+    || after(store.listEvents(workspaceId, { type: "person.decided", entityId: orderId }).filter((event) => {
+      const payload = event.payload as { subject?: string; stepId?: string | null };
+      return payload.subject === "estimate" && !payload.stepId;
+    }));
 }

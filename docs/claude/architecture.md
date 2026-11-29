@@ -224,3 +224,58 @@ A contract item is `{ kind, description, why, required }` in both `materialContr
   - **Belonging**: the course-code parser and the 「course part」 word list in `belonging.ts` are gone; code files a file only when one project's name or id is written in its name or opening. Everything else goes once per file to `crossline-folder-classifier` (`crossline.file-projects.v1`, `createFileProjectReader` in `apps/worker/src/source-filing.ts`, `sources.projectsAsked`); what it leaves unfiled is the `source_project` ask as before.
   - **Archetypes**: the eighteen stay as non-binding hints (sizing, the tutorial's parts, lessons); `STEP_ROLE_OUTSIDE_ARCHETYPE` is removed.
   - Still in code: `withinTerm`'s course words in `date-schema.ts`, the homework-file matching in `date-pairs.ts`, `profile-gaps.ts` `COURSE_KINDS`/`GRADED_KINDS` (still the legacy kinds; new general kinds do not match them).
+
+**Everything current while it is open (2026-11-29, the owner: 「所有地方的响应都应该是实时的……要么放个 button 让我更新（对于耗额度较大的东西），要么自动更新」).** The trigger: a week painted on the plan page (`/plan#time`) never saved. Painting only previewed (`POST /api/plan/impact` without `apply`); saving needed 「预览影响」 in the toolbar and then 「应用」 on a card drawn below the grid, legend and advice, often below the fold. A week painted without both clicks was dropped on leaving the page, with nothing saying it was unsaved, so the ledger held no `schedule.availability` and no `person.decided` {subject: "availability"}. What changed:
+- **The painted week saves itself.** A moment after the last stroke (`SAVE_AFTER_MS`, 1.2 s) `TimeEnergy` sends `{change, apply: true, report: true}`. The route compares against the plan just before (`previewChange`), applies it inside `withUndo`, and returns the impact with the operation. The card then reads 「已保存 · 排程已重排」 with 撤销 and 知道了. The toolbar says 保存中… / 稍后自动保存 / 已保存, and an empty week is not saved. Approving this week's energy advice is an ordinary edit of the grid, so it saves the same way. The other plan controls (shares, packing numbers, a task's estimate or due day) keep preview-then-apply, but their card's header now says 「尚未保存，点「应用」才生效」.
+- **Re-planning needs no wake.** The schedule is derived on read (`loadCurrentPlan`, memoised by the ledger's change token), so the next read after any save is the new plan; the route test proves it. The worker plays no part in it. What lagged was the calendars: they were written only on the 10-minute `autoPublishPass`, or when an optimal plan landed, which never happens on the hosted beta. Now `withUndo` and `undoOp` call `planInputsChanged` (`apps/web/lib/plan-inputs.ts`, an in-process signal with no ledger write), and so do the planner inputs saved outside them:
+  - travel settings;
+  - a changed device zone;
+  - adding or removing a calendar subscription;
+  - 立即同步日历;
+  - choosing Graph calendars, which now also reads them at once;
+  - confirming imported dates, which also wakes the worker's task pass (`requestTaskPass`), where `materializeDatePairs` turns them into tasks.
+
+  `instrumentation.ts` registers `publishSoon` on that signal, debounced 5 s per workspace, never on a linked device, and off under `CROSSLINE_AUTO_PUBLISH=off`, vitest and e2e.
+- **Open pages redraw themselves.** One general mechanism in the frame of every signed-in page: `PlanRefresh` in `AppShell`. Every 15 s while the page is visible it reads `GET /api/live` (`liveToken`). On the hosted site that is this workspace's last change-feed number, so other accounts' writes move nothing; elsewhere it is the store's `changeToken`. When the value moved, the page is drawn again with `router.refresh()` inside a transition, `crossline:pending-changed` re-counts the badge and 待确认, and `crossline:ledger-changed` re-reads the bell. The token is read again once the redraw has finished and taken as the new baseline, so a write the render makes itself never triggers another redraw (`createLiveSync`). A change made on the page (`crossline:plan-changed`, now also fired by the painted week) goes through the same path. The poll is off under a pinned clock (`CROSSLINE_FIXED_NOW`), so visual baselines stay stable. Client state survives a redraw. The plan grid follows the saved week only while untouched, and the portrait view takes the new reading.
+- **What runs a model is offered, not run.** Each item below shows a note where the output lives, saying what changed since and what updating costs, beside an existing entry point:
+  - **The portrait report.** `loadPortrait().factsSince` counts facts updated after the report's `at`. The 「更新画像」 button calls `POST /api/portrait`, the same run as 重新生成.
+  - **Today's written plan explanation.** `loadPlanExplanation().stale` is true when an `op.applied` or `reality_changed` event is later than the explanation. The note sits beside 「更新文字说明」 (`POST /api/plan/explain`).
+  - **A task's steps.** `stepsOutdated` is true when a `due_changed` event, or a whole-task `estimate` decision, is later than `plannedAt` and no replan has been asked for since. 「更新步骤」 is the steps editor's own replan (`POST /api/work-orders/:id/steps`, `action: "replan"`).
+
+  None is a push, badge or Today line.
+
+What was checked, its verdict, and where:
+- **Already live on read**, now also redrawn while open:
+  - the schedule (`lib/crossline/schedule.ts`) and Today;
+  - the milestone forecast and the rule risks when the model review's fingerprint differs (`lib/crossline/forecast.ts`, `lib/milestone-board.ts`);
+  - shares, packing numbers, importance, estimates, due days and blocks moved on the day panel (`lib/impact.ts`);
+  - travel time on the plan (`travelBlocks`);
+  - mail events on the schedule (`mailEventsOnSchedule`);
+  - removed subscriptions (`calendar-subscriptions.ts`);
+  - 待确认 and the header badge (`/api/pending`);
+  - the bell (`/api/notices`);
+  - line cards (`lib/line-cards.ts`);
+  - a linked computer's replica pages, whose mirror writes move the local token.
+- **Auto** (changed in this pass):
+  - availability (`plan-controls.tsx`, `api/plan/impact`);
+  - the calendars after any undoable change or planner input (`plan-inputs.ts`, `auto-publish.ts` `publishSoon`, `instrumentation.ts`);
+  - Graph calendar choice (`api/calendar/sources`);
+  - confirmed dates (`api/onboarding/dates/decide`);
+  - every open page (`plan-refresh.tsx`, `api/live`, `lib/live.ts`).
+- **Answering asks:** auto. Every answer goes through `withUndo` (`lib/asks.ts`), so the plan reflects it on read and the calendars follow.
+- **Button:**
+  - the portrait report (`portrait/portrait-view.tsx`, `lib/portrait.ts`);
+  - the plan explanation (`plan/plan-explain-button.tsx`, `lib/crossline/schedule-notes.ts`);
+  - a task's steps after a due-day or estimate change (`task/task-dialog.tsx`, `lib/task-detail.ts`).
+- **Existing button, unchanged:**
+  - mail arrives at most 15 minutes late (no IMAP IDLE), with 立即检查 at `POST /api/mail/check`;
+  - a calendar read happens on the tick, with 立即同步日历;
+  - a line's milestone drafts after its goal changed (`redraftDue`, 重算草稿);
+  - the weekly insight (`review/weekly-insight-button.tsx`).
+- **Left as designed, no button:**
+  - energy advice is weekly by design (`energyAdvicePass`), and its overlay is recomputed against the grid on screen;
+  - opportunity watches are re-derived by the worker when `lineBasis` changes;
+  - the morning brief is a once-a-day push snapshot and has no page.
+- **Not done:**
+  - a 更新 for a line's description (written by the interview or goal splitter; there is no run entry point);
+  - a backplan or risk review re-run after an approved milestone's deadline or importance changes (`milestonesAwaitingBackplan` keys on the milestone version; there is no entry point beyond approval).

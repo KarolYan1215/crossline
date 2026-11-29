@@ -44,7 +44,6 @@
   "{{count}} 个任务在任务库_one": "{{count}} with work in the library",
   "{{count}} 个任务在任务库_other": "{{count}} with work in the library",
   "里程碑时间轴在「主线」→": "The milestone timeline is on Tracks →",
-  "按住拖动刷涂；改完先预览影响，点「应用」才生效": "Drag to paint; preview the impact first, nothing changes until you press “Apply”",
   "把{{day}}的时段复制到周一至周五（周末不变）": "Copy {{day}}'s hours to Monday–Friday (the weekend stays as it is)",
   "复制到工作日": "Copy to weekdays",
   "截止优先，其余按份额分配": "Deadlines first, the rest by share",

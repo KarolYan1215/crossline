@@ -101,7 +101,6 @@ body:has(.plan-page) .running-head{background:var(--ds-bg)}
 .pl-tool{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 10px;border:1px solid var(--ds-line);background:var(--ds-card);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
 .pl-tool:hover:not(:disabled){background:var(--ds-chalk)}
 .pl-tool:disabled{opacity:.55;cursor:default}
-.pl-preview-button{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
 .pl-card-foot{margin:0;padding-top:8px;border-top:1px solid var(--ds-line);font-size:13px}
 .pl-card-foot a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 
@@ -174,6 +173,7 @@ body:has(.plan-page) .running-head{background:var(--ds-bg)}
 
 /* 时段与精力 */
 .pl-time-hint{font-size:12px;color:var(--graphite)}
+.pl-save-state{margin-left:auto;font-size:12px;color:var(--graphite)}
 .plan-page .pl-grid td{border-radius:3px}
 
 /* 主线份额 and 高级, side by side */

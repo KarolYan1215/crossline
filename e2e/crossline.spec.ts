@@ -180,13 +180,10 @@ test("editing availability re-runs the scheduler instead of only storing a prefe
   }
   await page.getByRole("radio", { name: "高精力" }).click();
   await grid.locator("tbody tr").last().locator("td").nth(12).click();
-  await page.locator("#time").getByRole("button", { name: "预览影响" }).click();
+  // Saved as painted (2026-11-29): no preview and no 「应用」; the page's data is drawn again without a reload.
+  await expect(page.locator("#time .pl-save-state")).toHaveText("已保存", { timeout: 15_000 });
   await expect(page.getByRole("dialog", { name: "改动影响" })).toBeVisible();
-  // While the preview is open the charts above draw the change, with the current values as ghosts.
-  await expect(capacity.locator(".pl-preview-note")).toBeVisible();
-  await expect(capacity.locator(".pl-usable-ghost")).toHaveCount(1);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.getByRole("button", { name: "应用", exact: true }).click()]);
-  expect(await scheduledMinutes()).toBeLessThan(before);
+  await expect.poll(scheduledMinutes, { timeout: 15_000 }).toBeLessThan(before);
 
   // Put it back: these tests share one ledger, and a crippled week would silently change what every
   // later assertion is looking at.

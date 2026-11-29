@@ -1,6 +1,7 @@
 import { requestCodexSupervisor, CodexSupervisorRequestError } from "../../../../lib/codex-runtime";
 import { isCrossSiteWrite } from "../../../../lib/same-origin";
 import { resolveAccessContext } from "../../../../lib/access-guard";
+import { planInputsChanged } from "../../../../lib/plan-inputs";
 
 /**
  * Pulls the calendar now instead of at the next tick.
@@ -18,6 +19,8 @@ export async function POST(request: Request) {
       method: "POST", headers: { "content-type": "application/json" },
       signal: AbortSignal.timeout(60_000)
     });
+    // What the read brought in is on the plan at once; the calendars written from the plan follow.
+    planInputsChanged(access.ctx.workspaceId);
     return Response.json({ ok: true, ...result });
   } catch (error) {
     if (error instanceof CodexSupervisorRequestError) {

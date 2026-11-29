@@ -7,6 +7,7 @@ import { calendarItems, imipFrom, imipPass, recordPathFailure, writePaths, type 
 import { CodexSupervisorRequestError, requestCodexSupervisor } from "./codex-runtime";
 import { publishFixedEvents } from "./fixed-events";
 import { onOptimalWritten } from "./optimal-schedule";
+import { perWorkspaceDebounce } from "./plan-inputs";
 import { yieldToRequests } from "./yield";
 
 const LAST_HASH = "calendar.autopublish.hash";
@@ -154,3 +155,12 @@ export function publishNow(workspaceId: string): Promise<string | undefined> {
   return publishWorkspace(workspaceId).catch(() => "failed");
 }
 onOptimalWritten((workspaceId) => { if (process.env.CROSSLINE_AUTO_PUBLISH !== "off") void publishNow(workspaceId); });
+
+/** How long after the last change to the plan's inputs the calendars are written (`publishSoon`). */
+export const PUBLISH_SOON_MS = 5_000;
+/**
+ * The calendars follow a change the person made within seconds, not at the next ten-minute pass (2026-11-29). Debounced per workspace,
+ * so a week painted stroke by stroke is one write; a publish with nothing new sends nothing (the hash), so a change that did not move the
+ * plan costs one plan read.
+ */
+export const publishSoon = perWorkspaceDebounce((workspaceId) => { void publishNow(workspaceId); }, PUBLISH_SOON_MS);

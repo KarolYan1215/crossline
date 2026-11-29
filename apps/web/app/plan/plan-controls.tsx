@@ -13,9 +13,13 @@ import { usePlanImpact } from "./preview-context";
 import { RhythmMini } from "./plan-stats-charts";
 import { copyToWeekdays, gridFromWindows, gridHours, windowsFromGrid, SLOTS, type WeekGrid } from "./week-grid";
 import { useLocale, useT } from "../locale-context";
+import { useAppRouter } from "../ui/use-app-router";
+import { PLAN_CHANGED } from "../plan-refresh";
 import { tFor, weekdayShort, type Locale, type Translate } from "../../lib/i18n";
 
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
+/** How long after the last stroke the painted week is saved. */
+export const SAVE_AFTER_MS = 1_200;
 /** The labels below are keys, translated where shown. */
 const BRUSH = [{ value: "3", label: "高精力" }, { value: "2", label: "中精力" }, { value: "1", label: "低精力" }, { value: "0", label: "擦除" }] as const;
 const ENERGY_LABEL = ["不可用", "低精力", "中精力", "高精力"];
@@ -29,28 +33,47 @@ const REVIEW_LABEL: Record<string, string> = { agreed: "研究复核：支持", 
  * medium or low in three shades of one hue that no line uses — painted directly, beside eight weeks of timed work drawn under the same
  * pattern; while the grid differs from what is saved the rhythm is drawn twice, 「调整前」 and 「调整后」. This week's energy advice
  * (worker, weekly) is laid over the grid as a strip in the advised level's colour on every half hour it would change, with its reason
- * and sources; 批准 previews it across the schedule like any other change, 忽略 sets this advice aside.
+ * and sources; 批准 applies it like any other change, 忽略 sets this advice aside.
+ *
+ * Saved as it is painted (the owner, 2026-11-29: 「所有地方的响应都应该是实时的」): a moment after the last stroke the week is written,
+ * the schedule re-planned, and what the change did shown with 撤销 (`withUndo`). It used to wait for 「预览影响」 and then 「应用」 in a card
+ * below the grid; a week painted without both clicks was dropped on leaving the page, with nothing saying it had not been kept.
  */
 export function TimeEnergy({ windows, suggested, proposed, busy, statedWeekly, worked, advice }: {
   windows: AvailabilityWindow[]; suggested: AvailabilityWindow[]; proposed: { windows: AvailabilityWindow[]; why: string } | null; busy: number[][];
   statedWeekly: number | null; worked: number[][]; advice: { value: EnergyAdvice | null; dismissed: boolean };
 }) {
   const saved = useMemo(() => gridFromWindows(windows), [windows]);
+  // The week last saved (or being saved); the grid differs from it while there is something to save. After 撤销 the page's data is
+  // drawn again and the untouched grid follows the week put back (the effect below).
   const initial = useRef(JSON.stringify(saved));
   const t = useT();
   const locale = useLocale();
+  const router = useAppRouter();
   const [grid, setGrid] = useState<WeekGrid>(saved);
+  const gridRef = useRef(grid);
+  gridRef.current = grid;
   const [brush, setBrush] = useState<(typeof BRUSH)[number]["value"]>("3");
   const [setAside, setSetAside] = useState(advice.dismissed);
   const painting = useRef(false);
+  // Counts finished strokes, so the save waits for the pointer to lift and then runs.
+  const [strokes, setStrokes] = useState(0);
   // The day last painted, which 「复制到工作日」 copies (Monday until something is painted).
   const [lastDay, setLastDay] = useState(1);
-  const impact = usePlanImpact();
+  // Redrawn through `PlanRefresh`, which then takes the account's change token afresh, so the save is not redrawn a second time.
+  const impact = usePlanImpact({ onSaved: () => { if (router) window.dispatchEvent(new Event(PLAN_CHANGED)); else location.reload(); } });
+  const endStroke = () => { if (painting.current) { painting.current = false; setStrokes((count) => count + 1); } };
   useEffect(() => {
-    const stop = () => { painting.current = false; };
-    window.addEventListener("pointerup", stop);
-    return () => window.removeEventListener("pointerup", stop);
-  }, []);
+    window.addEventListener("pointerup", endStroke);
+    return () => window.removeEventListener("pointerup", endStroke);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The saved week changed under an untouched grid (another device, an answer, an undo elsewhere): the grid follows it.
+  useEffect(() => {
+    const next = JSON.stringify(saved);
+    if (next === initial.current || JSON.stringify(gridRef.current) !== initial.current) return;
+    initial.current = next;
+    setGrid(saved);
+  }, [saved]);
   const paint = (day: number, slot: number) => { setLastDay(day); setGrid((current) => {
     if (current[day]![slot] === Number(brush)) return current;
     const next = current.map((row) => [...row]);
@@ -65,7 +88,20 @@ export function TimeEnergy({ windows, suggested, proposed, busy, statedWeekly, w
   const changes = live ? adviceChanges(live.levels, grid) : null;
   const overlay = Boolean(live && !setAside && changes && changes.cells > 0);
   const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const propose = (next: WeekGrid) => void impact.propose({ kind: "availability", windows: windowsFromGrid(next), timeZone: zone() });
+  const commit = async (next: WeekGrid) => {
+    const before = initial.current;
+    const text = JSON.stringify(next);
+    if (text === before) return;
+    // Taken as saved before the answer, so the effect below does not send the same week twice.
+    initial.current = text;
+    if (!(await impact.save({ kind: "availability", windows: windowsFromGrid(next), timeZone: zone() }))) initial.current = before;
+  };
+  useEffect(() => {
+    if (!dirty || empty || impact.busy || painting.current) return;
+    const timer = setTimeout(() => void commit(gridRef.current), SAVE_AFTER_MS);
+    return () => clearTimeout(timer);
+    // `commit` reads the refs; the grid, a finished stroke and the end of a save are what start it.
+  }, [grid, strokes, impact.busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const dismiss = async () => {
     if (!live) return;
     setSetAside(true);
@@ -76,7 +112,7 @@ export function TimeEnergy({ windows, suggested, proposed, busy, statedWeekly, w
   return <section className="pl-card pl-time" id="time" aria-label={t("时段与精力")}>
     <header><h2 className="ds-serif">{t("时段与精力")}</h2>
       <span className="pl-hours mono" title={t("刷涂的可用时段每周小时数，对比访谈中所述的每周投入")}>{t("每周 {{n}} h", { n: hours })}{statedWeekly !== null ? ` · ${t("所述 {{n}} h", { n: statedWeekly })}` : ""}</span>
-      <small className="pl-time-hint">{t("按住拖动刷涂；改完先预览影响，点「应用」才生效")}</small></header>
+      <small className="pl-time-hint">{t("按住拖动刷涂；松手后自动保存并重排，可撤销")}</small></header>
     <div className="pl-time-body">
       <div className="pl-week-editor">
         <div className="pl-toolbar">
@@ -87,11 +123,10 @@ export function TimeEnergy({ windows, suggested, proposed, busy, statedWeekly, w
             <Undo2 {...ICON} />{t("采用访谈提议")}</button>}
           {suggested.length > 0 && <button type="button" className="pl-tool" onClick={() => setGrid(gridFromWindows(suggested))} title={t("按近两周屏幕活动推断的在场时段")}>{t("采用活动建议")}</button>}
           {dirty && <button type="button" className="pl-tool" onClick={() => setGrid(JSON.parse(initial.current) as WeekGrid)}>{t("还原")}</button>}
-          <button type="button" className="primary-button pl-preview-button" disabled={!dirty || empty || impact.busy} onClick={() => propose(grid)}>
-            <Eye {...ICON} />{impact.busy ? t("计算中…") : t("预览影响")}</button>
+          <small className="pl-save-state" role="status">{impact.busy ? t("保存中…") : dirty ? empty ? t("整周为空，不会保存") : t("稍后自动保存") : t("已保存")}</small>
         </div>
         <div className="pl-grid-scroll">
-          <table className="pl-grid" aria-label={t("每周可用时段")} onPointerLeave={() => { painting.current = false; }}>
+          <table className="pl-grid" aria-label={t("每周可用时段")} onPointerLeave={endStroke}>
             <thead><tr><th /><th colSpan={SLOTS} className="pl-axis-cell" scope="colgroup">
               <div className="pl-hour-axis" aria-hidden="true">{Array.from({ length: 13 }, (_, index) => index * 2).map((hour) =>
                 <span key={hour} style={{ left: `${(hour / 24) * 100}%` }} data-edge={hour === 0 ? "start" : hour === 24 ? "end" : undefined}>{hour}</span>)}</div>
@@ -111,10 +146,12 @@ export function TimeEnergy({ windows, suggested, proposed, busy, statedWeekly, w
           <span><span className="pl-key" data-k="l1" />{t("低精力")}</span><span><span className="pl-key" data-k="l0" />{t("不可用")}</span><span><span className="pl-key" data-k="busy" />{t("未来两周日历占用")}</span>
           {overlay && <span><span className="pl-key" data-k="advice" />{t("底部色条：本周建议的精力")}</span>}</div>
         {live && !setAside && <Advice advice={live} changes={changes!} busy={impact.busy}
-          onApprove={() => { const next = applyAdvice(grid, live.levels); setGrid(next); propose(next); }} onDismiss={() => void dismiss()} />}
+          onApprove={() => setGrid(applyAdvice(grid, live.levels))} onDismiss={() => void dismiss()} />}
         {advice.value && "insufficient" in advice.value && <p className="pl-chart-foot">{t("本周精力建议：{{text}}。", { text: advice.value.insufficient })}</p>}
         {impact.error && <p role="status">{impact.error}</p>}
-        {impact.pending && <ImpactCard impact={impact.pending.impact} busy={impact.busy} onApply={() => void impact.apply()} onCancel={impact.cancel} />}
+        {impact.saved && (impact.saved.impact ? <ImpactCard impact={impact.saved.impact} busy={impact.busy} onCancel={impact.dismissSaved}
+          saved={impact.saved.opId ? { onUndo: () => void impact.undo() } : {}} />
+          : <p role="status">{t("已保存，排程已按新时段重排")}</p>)}
       </div>
       <div className="pl-compare" aria-label={t("近 8 周实际节律")}>
         <h3>{t("近 8 周实际节律")}</h3>

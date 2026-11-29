@@ -30,8 +30,9 @@ export function AppShell({ active, children, className = "page", focus = false, 
     <ReturnPoint />
     {/* A pinned clock (tests, visual baselines) keeps the zone it was set up with. */}
     {!process.env.CROSSLINE_FIXED_NOW && <TimeZoneSync />}
-    {/* What the input box carried out shows on the page at once, not after a reload (W-142). */}
-    <PlanRefresh />
+    {/* What the input box carried out shows on the page at once, not after a reload (W-142); a change made anywhere else within
+        seconds (2026-11-29). Not under a pinned clock: a redraw in the middle of a visual baseline would make it flaky. */}
+    <PlanRefresh live={!process.env.CROSSLINE_FIXED_NOW} />
     {/* On a wide screen the side bar navigates and the running head keeps only its top-right cluster (shell.css). */}
     {!focus && <SideNav active={active} />}
     <RunningHead active={active} focus={focus} />

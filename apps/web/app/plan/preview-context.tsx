@@ -26,10 +26,10 @@ export function PlanPreviewProvider({ horizonDays, children }: { horizonDays: nu
 export const usePlanPreview = () => useContext(Context).preview;
 
 /** `useImpact` for the plan page: it asks for the charts too, and hands an open preview to them. */
-export function usePlanImpact() {
+export function usePlanImpact(options: { onSaved?: () => void } = {}) {
   const { horizonDays, setPreview } = useContext(Context);
   const owner = useId();
-  const impact = useImpact({ charts: horizonDays });
+  const impact = useImpact({ charts: horizonDays, ...options });
   const charts = impact.pending?.impact.charts;
   useEffect(() => {
     setPreview(owner, charts ? { owner, before: charts.before, after: charts.after } : null);
