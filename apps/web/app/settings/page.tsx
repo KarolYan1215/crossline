@@ -14,6 +14,8 @@ import { DeviceCard } from "./device-card";
 import { McpCard } from "./mcp-card";
 import { autostartAvailable, readAutostart } from "../../lib/autostart";
 import { isLocalInstall } from "../../lib/install-mode";
+import { devicePrimaryUrl } from "../../lib/device-mode";
+import { MachineTag } from "../ui/tag";
 import { isHostedBeta } from "../../lib/hosting";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -159,7 +161,7 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
   // The index, one module at a time (2026-10-28 redesign): each module with its icon, the cards of a long one under it, and how many of its
   // connections need the person. Connections come second: they are what the person most often comes here for.
   const sections: SettingsSection[] = [
-    { id: "general", label: t("通用"), alerts: alertsIn(["#phone"]), parts: [{ id: "phone", label: t("手机访问与推送") }, ...(hosted ? [{ id: "device", label: t("这台电脑") }] : [])] },
+    { id: "general", label: t("通用"), alerts: alertsIn(["#phone"]), parts: [{ id: "phone", label: t("手机访问与推送") }, ...(hosted || isLocalInstall() ? [{ id: "device", label: t("这台电脑") }] : [])] },
     { id: "calendar", label: t("日历与连接"), alerts: alertsIn(["#calendar", "#calendar-subscriptions", "#mail", "#model"]),
       parts: [{ id: "calendar-subscriptions", label: t("订阅日历") }, { id: "mail", label: t("邮箱") }, { id: "import", label: t("从其他工具导入") }, { id: "mcp", label: t("在其他 AI 里用 Crossline") }, { id: "model", label: t("模型连接") }, { id: "model-choice", label: t("模型与思考强度") }] },
     { id: "notify", label: t("时间与提醒"), parts: [{ id: "travel", label: t("出行") }] },
@@ -178,7 +180,7 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
   return <AppShell active="设置" className="subpage settings-page"><div className="subpage-inner">
     {/* Workflows, line skills, the opportunity agent and what the assistant may do moved to 自动化 (2026-11-10); old links follow. */}
     <MovedToAutomation />
-    <SettingsBrowser title={t("设置")} sub={t("每项改动即时保存，保存失败会还原")} sections={sections} status={<SettingsStatus rows={connections} />}
+    <SettingsBrowser title={t("设置")} sub={isLocalInstall() ? t("每项改动即时保存，保存失败会还原。标「这台电脑」的只管这台电脑，其余设置属于账号，网页版和这里一样") : t("每项改动即时保存，保存失败会还原")} sections={sections} status={<SettingsStatus rows={connections} />}
       tools={<SetupWizard steps={steps} />}>
         <section id="general" className="st-section" aria-labelledby="st-general"><h2 id="st-general" className="ds-serif">{t("通用")}</h2>
           <ModuleSteps steps={stepsIn("general")} />
@@ -204,6 +206,14 @@ export default async function SettingsPage({ searchParams }: { searchParams?: Pr
               </> : <p className="muted">{t("手机访问未开启。")}</p>}
             </section>
             {hosted && <DeviceCard siteUrl={process.env.CROSSLINE_WEB_BASE_URL?.trim() || null} />}
+            {/* The installed copy's way to the link page (owner, 2026-11-29: 「在本地版里找不到地方输入设备令牌」): inside the app, no address to type. */}
+            {isLocalInstall() && <section className="st-card" aria-label={t("这台电脑")} id="device">
+              <header><h3>{t("这台电脑")}</h3><MachineTag /><small>{devicePrimaryUrl()
+                ? t("已连接网页版 {{site}}：这里显示和网页版同一本账，改动直接写到网页版", { site: devicePrimaryUrl()!.replace(/^https?:\/\//, "") })
+                : t("把这台电脑连上网页版账号：两边用同一本账，这台电脑另外负责读屏幕活动、文件夹、录音和本机浏览器")}</small></header>
+              <div className="st-row"><span className="st-row-label">{t("连接、令牌与本机开关")}<small>{t("设备令牌在网页版「设置 → 通用 → 这台电脑」生成")}</small></span>
+                <a className="primary-button" href="/device">{devicePrimaryUrl() ? t("打开设备页") : t("连接网页版")}</a></div>
+            </section>}
             {autostart !== undefined && <AutostartCard on={autostart} />}
             {accountEmail && <ResetAccountCard email={accountEmail} />}
             {deletable && <DeleteAccountCard email={deletable} />}

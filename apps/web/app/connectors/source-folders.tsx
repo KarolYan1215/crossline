@@ -5,6 +5,7 @@ import { useLocale, useT } from "../locale-context";
 import { SetupGuide } from "../ui/setup-guide";
 import { SOURCE_FOLDER_GUIDE } from "../../lib/setup-guides";
 import { FOLDERS_CHANGED_EVENT, useDesktopShell } from "../../lib/desktop-bridge";
+import { MachineTag } from "../ui/tag";
 
 /** Windows' 「复制为路径」 wraps the path in quotes; the worker takes the path as typed, so they are taken off here. */
 export const withoutQuotes = (value: string) => value.replace(/^\s*["'“”]|["'“”]\s*$/g, "");
@@ -168,7 +169,7 @@ export function SourceFolders({ onChanged }: { onChanged?: () => void }) {
 
   if (!available || !local) return null;
   return <section className="st-card source-folders" aria-label={t("授权文件夹")}>
-    <header><h3>{t("授权文件夹")}</h3><small>{t("读取文件夹里能读的文件（PDF、Word、文本），之后有新文件或改动会自动重读")}</small></header>
+    <header><h3>{t("授权文件夹")}</h3><MachineTag /><small>{t("读取文件夹里能读的文件（PDF、Word、文本），之后有新文件或改动会自动重读")}</small></header>
     {folders?.map((folder) => <div className="source-folder" key={folder.id}>
       <div className="st-row">
         <span className="st-row-label">{folder.label}

@@ -59,6 +59,9 @@ export function CalendarWritePaths({ initial, feedUrl, recipient: initialRecipie
           <button type="button" onClick={() => { void navigator.clipboard?.writeText(feed); setNote(t("已复制。")); }}>{t("复制")}</button>
           <a href={feed.replace(/^https?:/, "webcal:")}>{t("在日历应用中打开")}</a>
           <button type="button" disabled={busy} onClick={() => void reset()}>{t("换新链接")}</button></span>}
+        {/* An install not linked to the hosted site has only its own loopback address: no phone or calendar service can reach it. */}
+        {item.on && item.path === "ics" && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//.test(feed) &&
+          <small className="st-warn">{t("这个链接只在这台电脑上能打开，手机和日历服务读不到。在「设置 → 通用 → 这台电脑」连上网页版后，这里换成网页版的链接。")}</small>}
         {item.path === "imip" && <span className="st-feed">
           <input type="email" value={recipient} placeholder={t("收邀请的邮箱")} aria-label={t("收邀请的邮箱")} onChange={(event) => setRecipient(event.currentTarget.value)} />
           <button type="button" disabled={busy || !recipient.trim()} onClick={() => void post({ recipient })}>{t("保存邮箱")}</button></span>}

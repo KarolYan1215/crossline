@@ -16,6 +16,7 @@ import { writePathStatuses } from "../../lib/calendar-write";
 import { Tag } from "../ui/tag";
 import { graphConfigured, isHostedBeta } from "../../lib/hosting";
 import { tOf } from "../../lib/locale";
+import { publicBaseUrl } from "../../lib/public-url";
 
 /**
  * The calendar as one module (it was two cards that did not mention each other): which calendars are read, the last sync, and
@@ -33,7 +34,7 @@ export function CalendarModule({ ctx }: { ctx: AccessContext }) {
   const graph = graphConfigured() || !isHostedBeta();
   const store = getStore();
   const token = store.getSetting(ctx.workspaceId, CALENDAR_FEED_TOKEN_SETTING);
-  const base = (process.env.CROSSLINE_WEB_BASE_URL || "http://127.0.0.1:3210").replace(/\/+$/, "");
+  const base = publicBaseUrl();
   return <div className="st-modules">
     <div id="calendar-write"><CalendarWritePaths initial={writePathStatuses(ctx)} feedUrl={token ? `${base}/api/calendar/feed/${token}.ics` : ""}
       recipient={store.getSetting(ctx.workspaceId, CALENDAR_IMIP_RECIPIENT_SETTING) ?? ""} graphAvailable={graph} /></div>

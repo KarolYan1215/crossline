@@ -866,12 +866,9 @@
   "连接后，电脑上的 Crossline 只读本机的屏幕活动、作息、键鼠节律、授权文件夹和录音，结果立即发到网页版；计划、任务、访谈和所有模型工作只在网页版进行，额度不再花两遍。": "Once linked, Crossline on the computer only reads its own screen activity, sleep pattern, input rhythm, authorized folders and recordings, and sends the results to the web version at once; the plan, tasks, interview and all model work happen only on the web version, so quota is not spent twice.",
   "Windows 上的 Crossline": "Crossline on Windows",
   "在网页版打开 设置 → 通用 →「这台电脑」，点「生成设备令牌」。令牌只显示一次，复制下来。": "On the web version open Settings → General → \"This computer\" and press \"Create device token\". The token is shown once; copy it.",
-  "在那台电脑的浏览器打开下方的设备页地址（要先登录电脑上的 Crossline）。": "On that computer, open the device page address below in a browser (sign in to Crossline on the computer first).",
   "「网页版地址」填网页版的地址，「设备令牌」粘贴刚才复制的令牌，点「连接」。电脑先用令牌问一次网页版，通过才保存。": "Enter the web version's address under \"Web address\", paste the token under \"Device token\", and press \"Link\". The computer checks the token with the web version once and saves it only if that passes.",
-  "几秒后后台服务以设备模式重启，设备页显示待发送和上次送达的时间；电脑上的其他页面从此打开网页版。": "A few seconds later the background service restarts in device mode and the device page shows what waits to be sent and when it last arrived; from then on the computer's other pages open the web version.",
   "在设备页确认屏幕活动、作息、键鼠节律、录音转写和文件夹的开关；它们留在电脑上，连接不会改。": "Check the switches for screen activity, sleep pattern, input rhythm, recording transcription and folders on the device page; they stay on the computer and linking does not change them.",
   "（可选）让这台电脑替网页版跑本账号的模型工作：网页版「这台电脑」和设备页的「作为算力节点」都选「开启」。电脑关机或断网时自动回到服务器。": "(Optional) Let this computer run the account's model work for the web version: choose On for \"Use as a compute node\" both on the web version's \"This computer\" and on the device page. When the computer is off or offline, work returns to the server automatically.",
-  "设备页": "Device page",
   "令牌用 Windows 自带的数据保护加密保存，只有当前 Windows 用户能读取，不进账本、不进备份。": "The token is kept encrypted with Windows' own data protection, readable only by the current Windows user, and never goes into the ledger or backups.",
   "提示令牌无效或已撤销": "Says the token is invalid or revoked",
   "在网页版「这台电脑」重新生成令牌：再生成一次，旧令牌立即失效。": "Create the token again under \"This computer\" on the web version: creating a new one makes the old one stop working at once.",
@@ -1114,5 +1111,7 @@
   "验收发现缺：{{gap}}": "The check found it missing: {{gap}}",
   "本人说「{{title}}」验收时「{{gap}}」这一条不适用：同类任务以后不按它判。": "The person said that for \"{{title}}\" the point \"{{gap}}\" does not apply: do not judge similar tasks by it.",
   "交付文件「{{file}}」被删除或清空": "The deliverable \"{{file}}\" was deleted or emptied",
-  "「{{file}}」被删除或清空，「{{title}}」已改回未完成。若只是移走了，按一下完成即可。": "\"{{file}}\" was deleted or emptied, so \"{{title}}\" is open again. If it was only moved, press Done."
+  "「{{file}}」被删除或清空，「{{title}}」已改回未完成。若只是移走了，按一下完成即可。": "\"{{file}}\" was deleted or emptied, so \"{{title}}\" is open again. If it was only moved, press Done.",
+  "在那台电脑上的 Crossline 里打开 设置 → 通用 →「这台电脑」，点「连接网页版」。": "On that computer, open Settings → General → \"This computer\" in Crossline and press \"Link to the web version\".",
+  "几秒后后台服务以设备模式重启，设备页显示待发送和上次送达的时间；电脑上的页面从此显示网页版同一本账，改动直接写到网页版。": "A few seconds later the background service restarts in device mode and the device page shows what is waiting and when it last went through; from then on the computer's pages show the web version's ledger, and changes go straight to it."
 }

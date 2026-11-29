@@ -4,6 +4,7 @@ import { readLocale } from "@crossline/db";
 import { appMailSender } from "./auth";
 import { getStore } from "./crossline";
 import { yieldToRequests } from "./yield";
+import { publicBaseUrl } from "./public-url";
 
 /**
  * The portrait report by mail (the owner's decision of 2026-11-27): writing it took 745 s on the sponsor model's replay, 16 minutes after
@@ -58,7 +59,7 @@ export async function portraitMailPass(now = new Date()): Promise<Array<{ worksp
   const send = appMailSender();
   if (!send) return [];
   const store = getStore();
-  const link = `${(process.env.CROSSLINE_WEB_BASE_URL || "http://127.0.0.1:3210").replace(/\/+$/, "")}/portrait`;
+  const link = `${publicBaseUrl()}/portrait`;
   const outcomes: Array<{ workspaceId: string; state: "sent" | "failed" | "expired" }> = [];
   for (const workspace of store.listWorkspaces()) {
     const pending = readPending(store.getSetting(workspace.id, PORTRAIT_MAIL_SETTING));

@@ -7,6 +7,7 @@ import { SetupGuide } from "../ui/setup-guide";
 import { LOCAL_RECORDING_GUIDE } from "../../lib/setup-guides";
 import type { TranscriptionStatus } from "../onboarding/transcription-card";
 import { useT } from "../locale-context";
+import { MachineTag } from "../ui/tag";
 
 /**
  * 录音自动转写 (docs/phone-recording.md): whether recordings a phone syncs into an authorized folder are transcribed on this computer.
@@ -52,7 +53,7 @@ export function RecordingCard({ overview }: { overview: RecordingOverview }) {
   };
 
   return <section className="st-card" aria-label={t("录音自动转写")}>
-    <header><h3>{t("录音自动转写")}</h3><small>{t("手机录音同步到已授权的文件夹后，在这台电脑上转写成文字放进材料；录音不上传，也不留副本")}</small></header>
+    <header><h3>{t("录音自动转写")}</h3><MachineTag /><small>{t("手机录音同步到已授权的文件夹后，在这台电脑上转写成文字放进材料；录音不上传，也不留副本")}</small></header>
     <div className="st-row"><span className="st-row-label">{t("转写")}<small>{on ? t("开启", { context: "state" }) : t("关闭", { context: "state" })}</small></span>
       <SegmentedControl label={t("录音自动转写")} value={on ? "on" : "off"} onChange={(next) => { if (next === "on") void save(true); else if (on) setAsking(true); }}
         options={[{ value: "off", label: t("关闭", { context: "state" }) }, { value: "on", label: t("开启", { context: "state" }) }]} /></div>

@@ -13,10 +13,13 @@ test("the hosted side leaves out machine settings, token hashes and identity tab
   const server = new CrosslineStore(":memory:");
   const ws = server.createPrincipalWithWorkspace("hosted", "个人").workspace.id;
   server.setSetting(ws, "schedule.lineShares", "{}");
-  for (const key of ["device.token.sha256", "capture.token.sha256", "deployment.runtimeOwner", "mail.accounts", "device.recent", "node.status"]) server.setSetting(ws, key, "x");
+  for (const key of ["device.token.sha256", "capture.token.sha256", "deployment.runtimeOwner", "sources.folders", "device.recent", "node.status"]) server.setSetting(ws, key, "x");
+  // The account's settings travel to a linked computer (2026-11-29), though a whole-ledger move keeps the target's.
+  for (const key of ["mail.accounts", "calendar.subscriptions", "calendar.published.google", "model.budget.monthly"]) server.setSetting(ws, key, "x");
   const mirror = mirrorSnapshot(server, ws);
   expect(isWorkspaceMirror(mirror)).toBe(true);
-  expect(mirror.tables.settings!.map((row) => row.key)).toEqual(["schedule.lineShares"]);
+  expect(mirror.tables.settings!.map((row) => row.key).sort())
+    .toEqual(["calendar.published.google", "calendar.subscriptions", "mail.accounts", "model.budget.monthly", "schedule.lineShares"]);
   expect(mirror.tables.principals).toBeUndefined();
   expect(mirror.tables.workspace_members).toBeUndefined();
   expect(mirrorLocalSetting("recording.token.sha256")).toBe(true);

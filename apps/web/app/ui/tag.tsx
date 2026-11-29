@@ -33,3 +33,12 @@ export function SupportsTag({ line, lineLabel, target, artifact }: { line: strin
     {t("→ 支持 {{line}}·{{target}}", { line: lineLabel, target })}
   </span>;
 }
+
+/**
+ * A setting of this computer, not of the account (owner, 2026-11-29: 「设置页每张卡标出归属」): folders, consents for its own screen and
+ * microphone, its autostart, its Codex sign-in. Every untagged setting is the account's and the same on the hosted site and here.
+ */
+export function MachineTag() {
+  const t = useT();
+  return <Tag title={t("只对这台电脑生效；没有这个标记的设置属于账号，网页版和本机一样")}>{t("这台电脑")}</Tag>;
+}

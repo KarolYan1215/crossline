@@ -85,7 +85,7 @@
   - 整份镜像带上取它那一刻的 `seq`（ETag 不算它），本机从这个数接着取改动流；同一行在两者之间改了会再发一遍，按主键再写一次无害。
   - 本机在一个事务里按主键写入或删除（`applyMirrorChanges` → `applyRows`，INSERT OR REPLACE），保留本机自己的行、改写工作区 id 和本人 id、记住同一文件的孪生 id（`twins`，存在 `state.json`），表或列不认识时与整份镜像一样报「需要更新这台电脑上的 Crossline」。
 - **托管站：** `GET /api/device/snapshot`，设备令牌（与其他 `/api/device/*` 同一个 `deviceAccess`），返回该账号工作区的 `mirrorSnapshot`（`packages/db/src/mirror.ts`）gzip 压缩，`content-type: application/gzip`。
-  - 不发：身份表（principals、workspaces、成员、设备租约、Tailscale 绑定、审计）；机器专属设置 `MACHINE_SETTINGS`（与 `migrate-workspace.ts --keep-settings` 同一份，现在从 `@crossline/db` 导出）；所有 `*.token.sha256`；托管站自己的 `device.*`、`node.*` 记账。
+  - 不发：身份表（principals、workspaces、成员、设备租约、Tailscale 绑定、审计）；机器专属设置 `MACHINE_SETTINGS`（与 `migrate-workspace.ts --keep-settings` 同一份，现在从 `@crossline/db` 导出），但其中属于账号的 `ACCOUNT_SETTINGS`（订阅日历 `calendar.subscriptions`、发布记录 `calendar.published*`、邮箱 `mail.*`、月预算 `model.budget.monthly`）照发（本人 2026-11-29：「改成账号级，两边同步」；整本账搬家时仍留目标自己的，因为它们的密钥在运行它们的那台服务器的密钥库里，本机连上后由托管 worker 读日历和邮件）；所有 `*.token.sha256`；托管站自己的 `device.*`、`node.*` 记账。
   - ETag 是返回内容的哈希，带 `If-None-Match` 且没变时回 304。没用 `changeToken()`：它随整个文件的任何一次写入都变，连这次请求自己写的 `device.recent` 也算，永远对不上。
   - 每个工作区每分钟最多发一次完整内容，多了回 429；304 不受限。
 - **本机：** 拿到 200 就在一个事务里清掉本机这个工作区（`runtimeOwner` 指的那个，也就是 `/device` 页面所属的工作区）的行，再导入镜像（`replaceWorkspaceFrom`）。工作区 id 和本人 id 换成本机的；由 SQLite 编号的 id 重新编号。同一个文件里的其他工作区不动。
@@ -164,6 +164,12 @@
 - `POST /v1/device/forward`（worker，能力令牌）：把本机页面的一条写入发给托管站（上一节）。
 
 托管站另有 `GET /api/device/seq`：设备令牌，读己之写用的改动号。GET，不在 CSRF 发现式测试的范围里。
+
+### 设置页的归属与对外链接（2026-11-29）
+
+- 本机设置页「通用」里有「这台电脑」卡片，点「连接网页版」/「打开设备页」进 `/device`，不用在浏览器里输入本机地址；教程（`DEVICE_LINK_GUIDE`）也改成这条路。
+- 只对这台电脑生效的卡片带「这台电脑」标记（`MachineTag`：开机自启、屏幕活动记录级别、Codex 与 Claude Code 使用记录、使用记录回传、录音自动转写、授权文件夹、本机的「这台电脑」）；没有标记的设置属于账号，网页版和本机一样。
+- 给人带走的链接（订阅日历、邀请、画像邮件）都用 `publicBaseUrl()`（`apps/web/lib/public-url.ts`）：连上网页版时是托管站地址，否则是本机的公开地址。没连上的本地版的订阅链接只有本机回环地址，卡片上说明它只在这台电脑上能打开。
 
 ## 给本人的步骤
 

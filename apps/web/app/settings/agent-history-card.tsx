@@ -5,6 +5,7 @@ import type { AgentHistorySummary } from "@crossline/core";
 import { SegmentedControl } from "../ui/controls";
 import { BarChart } from "../ui/charts";
 import { useT } from "../locale-context";
+import { MachineTag } from "../ui/tag";
 
 /**
  * Codex and Claude Code history, time only: whether it may be read, and what was read — hours per folder and when in the day. It informs
@@ -21,7 +22,7 @@ export function AgentHistoryCard({ on, summary }: { on: boolean; summary: AgentH
   };
   const top = Math.max(1, ...(summary?.byHour ?? [0]));
   return <section className="st-card" aria-label={t("编程助手使用记录")}>
-    <header><h3>{t("Codex 与 Claude Code 使用记录")}</h3><small>{t("只读每条记录的时间和所在文件夹，不读对话内容；用于了解习惯与进度，不用于排程")}</small></header>
+    <header><h3>{t("Codex 与 Claude Code 使用记录")}</h3><MachineTag /><small>{t("只读每条记录的时间和所在文件夹，不读对话内容；用于了解习惯与进度，不用于排程")}</small></header>
     <div className="st-row"><span className="st-row-label">{t("读取")}<small>{value ? t("开启", { context: "state" }) : t("关闭", { context: "state" })}</small></span>
       <SegmentedControl label={t("编程助手使用记录")} value={value ? "on" : "off"} onChange={(next) => void change(next === "on")}
         options={[{ value: "off", label: t("关闭", { context: "state" }) }, { value: "on", label: t("开启", { context: "state" }) }]} /></div>

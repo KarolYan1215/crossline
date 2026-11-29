@@ -4,6 +4,7 @@ import { useState } from "react";
 import { SegmentedControl } from "../ui/controls";
 import { useT } from "../locale-context";
 import { VoiceField } from "../ui/voice/voice-input";
+import { MachineTag } from "../ui/tag";
 
 type Preview = { id: string; summary: { tables: Array<{ name: string; rows: number }>; bytes: number; gzipBytes: number }; json: string };
 
@@ -48,7 +49,7 @@ export function TelemetryCard({ on }: { on: boolean }) {
   };
 
   return <section className="st-card" aria-label={t("使用记录回传")}>
-    <header><h3>{t("使用记录回传")}</h3><small>{t("内测期间发给开发者，用于改进；不含任何文字内容")}</small></header>
+    <header><h3>{t("使用记录回传")}</h3><MachineTag /><small>{t("内测期间发给开发者，用于改进；不含任何文字内容")}</small></header>
     <div className="st-row"><span className="st-row-label">{t("自动回传")}<small>{t("每 15 分钟：哪些页面被打开、任务和访谈走到哪一步、模型运行的耗时与报错码。不含标题、对话、文件、日历与窗口内容")}</small></span>
       <SegmentedControl label={t("自动回传")} value={value ? "on" : "off"} onChange={(next) => void change(next === "on")}
         options={[{ value: "off", label: t("关闭", { context: "state" }) }, { value: "on", label: t("开启", { context: "state" }) }]} /></div>

@@ -5,6 +5,7 @@ import { applyAsGuest, applyForInvite, decideInvite, readLocale, redeemInvite, s
 import { tFor } from "./i18n";
 import { appMailSender } from "./auth";
 import { getStore } from "./crossline";
+import { publicBaseUrl } from "./public-url";
 
 /**
  * Beta invite codes on the web side (2026-10-18; storage and codes in `packages/db/src/invites.ts`). An account applies here, the owner
@@ -15,7 +16,7 @@ import { getStore } from "./crossline";
 const LINK_DAYS = 14;
 
 const approvers = () => (process.env.CROSSLINE_INVITE_APPROVER ?? "").split(",").map((item) => item.trim()).filter((item) => item.includes("@"));
-const baseUrl = () => (process.env.CROSSLINE_WEB_BASE_URL || "http://127.0.0.1:3210").replace(/\/+$/, "");
+const baseUrl = publicBaseUrl;
 const secret = () => {
   const root = process.env.CROSSLINE_INVITE_SECRET || process.env.BETTER_AUTH_SECRET;
   return root ? createHmac("sha256", root).update("crossline-invite-decision").digest() : undefined;

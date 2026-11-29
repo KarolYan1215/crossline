@@ -12,11 +12,20 @@ export const MACHINE_SETTINGS = ["deployment.runtimeOwner", "calendar.graph.owne
   "git."];
 
 /**
- * The device mirror's line (docs/device-mode.md): the machine's settings above, the hosted side's own device and node bookkeeping, every
- * token hash, and the consents and records of what this computer reads itself (coding-agent time, local transcription), and the PDK terms
- * this computer masks with before anything leaves it. The hosted site never sends these; the device keeps its own.
+ * The person's among those (owner, 2026-11-29: 「日历订阅、邮箱、预算、发布记录改成账号级，两边同步」): their secrets sit in the store of
+ * the server that runs them, so a whole-ledger move still keeps the target's, but a linked computer mirrors them like any setting — it
+ * shows the hosted values and forwards changes, and the hosted worker reads the calendars and mail.
  */
-const MIRROR_LOCAL = [...MACHINE_SETTINGS, "device.", "node.", "history.agentLogs", "recordings.autoTranscribe", "recordings.modelNoticeAt", "privacy.pdkTerms"];
+export const ACCOUNT_SETTINGS = ["calendar.subscriptions", "calendar.published", "mail.", "model.budget.monthly"];
+
+/**
+ * The device mirror's line (docs/device-mode.md): the machine's settings above but the account's, the hosted side's own device and node
+ * bookkeeping, every token hash, and the consents and records of what this computer reads itself (coding-agent time, local
+ * transcription), and the PDK terms this computer masks with before anything leaves it. The hosted site never sends these; the device keeps
+ * its own.
+ */
+const MIRROR_LOCAL = [...MACHINE_SETTINGS.filter((prefix) => !ACCOUNT_SETTINGS.includes(prefix)),
+  "device.", "node.", "history.agentLogs", "recordings.autoTranscribe", "recordings.modelNoticeAt", "privacy.pdkTerms"];
 export const mirrorLocalSetting = (key: string) => key.endsWith(".token.sha256") || MIRROR_LOCAL.some((prefix) => key.startsWith(prefix));
 
 /** Never mirrored: who the account is, its members and sessions belong to each ledger. */

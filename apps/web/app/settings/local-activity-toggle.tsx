@@ -6,6 +6,7 @@ import { BarChart } from "../ui/charts";
 import { useLocale, useT } from "../locale-context";
 import { intlLocale } from "../../lib/i18n";
 import { VoiceField } from "../ui/voice/voice-input";
+import { MachineTag } from "../ui/tag";
 
 type Level = "granted" | "denied" | "unasked";
 type Entry = { start: string; end: string; app: string; title: string; category: string; idle: boolean };
@@ -57,7 +58,7 @@ export function LocalActivityToggle({ consent, detail, pausedUntil, blacklist, h
 
   return <div className="st-modules">
     <section className="st-card" aria-label={t("记录级别")}>
-      <header><h3>{t("记录级别")}</h3><small>{t("不记录按键、不截屏、不上传；银行、密码管理器、无痕窗口不记录")}</small></header>
+      <header><h3>{t("记录级别")}</h3><MachineTag /><small>{t("不记录按键、不截屏、不上传；银行、密码管理器、无痕窗口不记录")}</small></header>
       <div className="st-row"><span className="st-row-label">{t("屏幕活动")}<small>{t(PRIVACY[level].title)}</small></span>
         <SegmentedControl label={t("屏幕活动记录级别")} value={level} onChange={(value) => void changeLevel(value)}
           options={(Object.keys(PRIVACY) as Privacy[]).map((key) => ({ value: key, label: t(PRIVACY[key].label, { context: "state" }), title: t(PRIVACY[key].title) }))} /></div>
