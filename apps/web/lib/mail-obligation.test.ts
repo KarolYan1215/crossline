@@ -82,6 +82,17 @@ test("a syllabus exam with only a day is asked 「几点到几点」; the answer
   expect(collectAsks(TEST_CTX, NOW).filter((ask) => ask.kind === "exam_time")).toEqual([]);
 });
 
+test("an exam the plan already holds at a time (another file's block of the same title that day) is not asked 「几点到几点」 (2026-11-30)", async () => {
+  const store = setup();
+  syllabus(store);
+  await loadCurrentPlan(TEST_CTX);
+  const plan = store.listPlanVersions(ws)[0]!;
+  const blocks = (plan.payload as { blocks?: unknown[] }).blocks ?? [];
+  store.savePlanVersion({ ...plan, payload: { ...(plan.payload as object), blocks: [...blocks,
+    { id: "import:older:exam", lane: "human", title: "ECE 548 Midterm-2", day: "2026-11-24", start: "13:00", end: "14:15", source: "文件导入", readOnly: true }] } });
+  expect(collectAsks(TEST_CTX, NOW).filter((ask) => ask.kind === "exam_time")).toEqual([]);
+});
+
 test("「没有固定时间」 is not asked again and writes no block", async () => {
   const store = setup();
   syllabus(store);

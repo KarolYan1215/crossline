@@ -119,7 +119,7 @@ export function CalendarPanel({ items, deadlines, today, nowIso, timeZone, label
       nextId={selected ? undefined : nextBlock(items, anchor, today, anchor === today ? nowMinute : undefined)?.id}
       nowMinute={anchor === today ? nowMinute : undefined} quiet={quietByWeekday?.[weekdayOf(anchor)]}
       aside={<DayQuickActions day={anchor} today={today} items={items} proposals={proposals ?? []} nowMinute={anchor === today ? nowMinute : undefined}
-        selected={selected} onDeselect={() => setSelected(undefined)} labels={labels} details={taskDetails}
+        quiet={quietByWeekday?.[weekdayOf(anchor)]} selected={selected} onDeselect={() => setSelected(undefined)} labels={labels} details={taskDetails}
         suggestions={anchor === today ? suggestions : undefined} emptyNote={anchor === today ? emptyNote : undefined} />}
       onResize={(item, deltaMinutes) => {
         // `scheduled:<task>[:<step>][:<n>]` — a step id is `v<version>s<n>`, which tells it from a block index.

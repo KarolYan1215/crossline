@@ -5,6 +5,7 @@ import { getStore } from "./crossline";
 import { blocksToPublish } from "./calendar-publish";
 import { calendarItems, imipFrom, imipPass, recordPathFailure, writePaths, type CalendarItem } from "./calendar-write";
 import { CodexSupervisorRequestError, requestCodexSupervisor } from "./codex-runtime";
+import { devicePrimaryUrl } from "./device-mode";
 import { publishFixedEvents } from "./fixed-events";
 import { onOptimalWritten } from "./optimal-schedule";
 import { perWorkspaceDebounce } from "./plan-inputs";
@@ -75,6 +76,10 @@ async function publishOnce(workspaceId: string, now: Date): Promise<string | und
   const store = getStore();
   const ownerId = store.getWorkspaceOwnerId(workspaceId);
   const paths = writePaths(workspaceId);
+  const graphOn = paths.graph && Boolean(store.getSetting(workspaceId, "calendar.write.account"));
+  // A failure of the Microsoft path stays only while that path runs: turned off, nothing is left to retry, and its last failure had stood
+  // as 「Crossline 日历没同步上」 since 11-29 with Google and the feed the only paths on.
+  if (!graphOn && store.getSetting(workspaceId, CALENDAR_PUBLISH_FAILURE)) recordFailure(workspaceId, undefined, now);
   if (!ownerId || !anyWritePathOn(paths)) return undefined;
   const ctx = systemContext(workspaceId, ownerId, now);
   const states: string[] = [];
@@ -86,7 +91,7 @@ async function publishOnce(workspaceId: string, now: Date): Promise<string | und
       if (paths.google) states.push(await googlePath(ctx, items, now));
     }
   }
-  const graph = paths.graph && store.getSetting(workspaceId, "calendar.write.account") ? await graphPath(ctx, now) : undefined;
+  const graph = graphOn ? await graphPath(ctx, now) : undefined;
   return graph ?? states[0] ?? "unchanged";
 }
 
@@ -154,7 +159,9 @@ export function publishNow(workspaceId: string): Promise<string | undefined> {
   if (requiredApproval("write_focus_block") !== "automatic") return Promise.resolve(undefined);
   return publishWorkspace(workspaceId).catch(() => "failed");
 }
-onOptimalWritten((workspaceId) => { if (process.env.CROSSLINE_AUTO_PUBLISH !== "off") void publishNow(workspaceId); });
+// A linked computer does not publish (instrumentation's `unlessDevice`): the hosted site does. Its replica solves the plan too, and this
+// listener had sent that plan to the computer's own worker, which answers every such call DEVICE_MODE — written as a publish failure.
+onOptimalWritten((workspaceId) => { if (process.env.CROSSLINE_AUTO_PUBLISH !== "off" && !devicePrimaryUrl()) void publishNow(workspaceId); });
 
 /** How long after the last change to the plan's inputs the calendars are written (`publishSoon`). */
 export const PUBLISH_SOON_MS = 5_000;

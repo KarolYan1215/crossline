@@ -6,7 +6,7 @@ import type { TaskDetail } from "../../lib/task-detail";
 import type { TimelineItem } from "./model";
 import type { LineLabels } from "./views";
 import { BlockOverview } from "./block-overview";
-import { dayLoad, hoursLabel, nextBlock } from "./panel-model";
+import { dayHours, dayLoad, hoursLabel, nextBlock } from "./panel-model";
 import { useLocale, useT } from "../locale-context";
 import "./day-panel.css";
 
@@ -26,8 +26,10 @@ const post = async (url: string, body: unknown) => {
  * scenarios.md §4.1). Under it, today's recommended work that has no block of its own. At the bottom, one row of ways out: the waiting
  * proposals (with 全部批准), the decisions waiting, the wrap-up, the week's commitment, the hours.
  */
-export function DayQuickActions({ day, today, items, proposals, nowMinute, selected, onDeselect, labels = {}, details, suggestions = [], emptyNote }: {
+export function DayQuickActions({ day, today, items, proposals, nowMinute, quiet, selected, onDeselect, labels = {}, details, suggestions = [], emptyNote }: {
   day: string; today: string; items: TimelineItem[]; proposals: QuickProposal[]; nowMinute: number | undefined;
+  /** The day's unavailable stretches: the load bar is drawn on the scale of the hours outside them. */
+  quiet?: Array<[string, string]> | undefined;
   /** The block picked on the timeline; without one the panel shows the next block. */
   selected?: TimelineItem | undefined; onDeselect?: (() => void) | undefined;
   labels?: LineLabels;
@@ -44,7 +46,8 @@ export function DayQuickActions({ day, today, items, proposals, nowMinute, selec
   const [busy, setBusy] = useState(false);
   const isToday = day === today && nowMinute !== undefined;
   const load = dayLoad(items, day, isToday ? nowMinute : undefined);
-  const total = Math.max(1, load.planned + load.pencilled + load.fixed);
+  // On the scale of the day's own hours (what is still ahead, today), so a near-empty day reads as near-empty.
+  const total = Math.max(1, load.planned + load.pencilled + load.fixed, quiet ? dayHours(quiet, isToday ? nowMinute : undefined) : 0);
   const next = nextBlock(items, day, today, nowMinute);
   const others = suggestions.filter((item) => item.id !== next?.workOrderId);
 

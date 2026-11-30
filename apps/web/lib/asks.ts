@@ -31,7 +31,7 @@ import { decideEvent, eventProposals } from "./fixed-events";
 import { answerMailEvent, mailEventCards } from "./mail-events";
 import { answerExamTime, examTimeAsks } from "./exam-times";
 import { answerSkillQuestion, skillQuestionAsks } from "./skill-questions";
-import { calendarWriteOn } from "./calendar-write";
+import { calendarWriteOn, writePaths } from "./calendar-write";
 import { placesToAsk, setPlaceMinutes } from "./travel";
 import { decidePair, mergePairs, readMerges, timedItemOf } from "./event-merges";
 import { identityLines } from "./lines";
@@ -918,7 +918,8 @@ function readFailure(store: Source["store"], workspaceId: string, key: string) {
 
 function calendarAsks({ store, ctx, t, locale }: Source): Ask[] {
   const asks: Ask[] = [];
-  const publish = readFailure(store, ctx.workspaceId, CALENDAR_PUBLISH_FAILURE);
+  // The Microsoft path's failure, only while that path is on: one from before it was turned off has nothing to retry (2026-11-30).
+  const publish = writePaths(ctx.workspaceId).graph ? readFailure(store, ctx.workspaceId, CALENDAR_PUBLISH_FAILURE) : null;
   // A worker that is down is its own ask (below); the same cause is not asked twice.
   if (publish && publish.code !== "CODEX_SUPERVISOR_UNAVAILABLE") asks.push({ id: `publish:${publish.code}`, kind: "calendar_publish_failed",
     entityId: "calendar", urgency: "soon", raisedAt: publish.at, fingerprint: publish.code, title: t("Crossline 日历没同步上"),

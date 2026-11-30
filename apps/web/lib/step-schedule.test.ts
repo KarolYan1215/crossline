@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { CrosslineStore } from "@crossline/db";
+import { normalizeStepPlan, type StepPlan } from "@crossline/core";
 vi.mock("server-only", () => ({}));
 import { loadCurrentPlan, planRanking, plannerIdOfBlock, saveAvailability, saveSchedulePreferences, scheduledBlockId } from "./crossline";
 import { TEST_CTX } from "./test-support";
@@ -72,6 +73,26 @@ test("work after an unfinished wait takes no calendar time until the wait is don
   store.updateStepProgress(TEST_CTX.workspaceId, order.id, saved.steps[0]!.id, { status: "done" }, "o", "test");
   store.updateStepProgress(TEST_CTX.workspaceId, order.id, saved.steps[1]!.id, { status: "done" }, "o", "test");
   expect(await placed()).toEqual(new Set(["v1s3", "v1s4"]));
+});
+
+test("the person's own material does not hold their own steps off the calendar; reference material still does (2026-11-30)", async () => {
+  vi.stubEnv("CROSSLINE_FIXED_NOW", "2026-09-18T13:00:00.000Z");
+  const store = globalThis.crosslineStore = new CrosslineStore(":memory:");
+  saveSchedulePreferences(TEST_CTX, { timeZone: "America/Chicago", mode: "buffered", windows: ALWAYS, importance: {} });
+  await loadCurrentPlan(TEST_CTX);
+  const order = store.listWorkOrders(TEST_CTX.workspaceId).find((item) => item.identityId === "research")!;
+  store.saveWorkOrder({ ...order, state: "approved" });
+  // The owner's paper: every writing step used 「论文当前稿件」, which had not been uploaded, so the task due in two weeks got no block.
+  const raw = { archetypeId: "paper", quantity: { basis: "", amount: 0, unit: "" }, rationale: "", units: [], questions: [],
+    needs: [{ id: "n1", what: "论文当前稿件", why: "补写正文", basis: "本人在写", kind: "personal" as const },
+      { id: "n2", what: "期刊作者指南", why: "格式", basis: "目标期刊", kind: "reference" as const }],
+    steps: [{ ...step("a", "draft", 60), uses: ["n1"], covers: [], why: "" }, { ...step("b", "draft", 30), uses: ["n2"], covers: [], why: "" }] };
+  store.saveStepPlan(TEST_CTX.workspaceId, order.id, normalizeStepPlan(raw as unknown as StepPlan).plan, "o", "t");
+  const plan = store.getStepPlan(TEST_CTX.workspaceId, order.id)!;
+  const id = (title: string) => plan.steps.find((item) => item.title === title)!.id;
+  const placed = new Set((await loadCurrentPlan(TEST_CTX)).blocks.filter((block) => block.id.startsWith(`scheduled:${order.id}`))
+    .map((block) => plannerIdOfBlock(block.id).split("#")[1]));
+  expect(placed).toEqual(new Set([id("步骤a")]));
 });
 
 test("a task whose open steps all wait is listed as waiting, not as 「可用时段内没有空位」 (W-152)", async () => {
