@@ -51,6 +51,7 @@ import { createGoalBackplanner } from "./goal-backplanner";
 import { createPlanExplainer } from "./plan-explainer-runner";
 import { createWeeklyInsight } from "./weekly-insight-runner";
 import { createOnboardingSessionRunner, enqueueInterview, finishInterview, steerInterview } from "./onboarding-session";
+import { withdrawRound } from "./onboarding-withdraw";
 import { researchRunnerFor } from "./onboarding-research";
 import { reextractForLayout } from "./extract";
 import { readSourceText } from "./source-intake";
@@ -1040,6 +1041,8 @@ if (!capabilitySecret) {
           // The interview just finished: the first drafts, and the search for the lines' skills (lineSetupDue), start now, not at the next tick.
           if (outcome.state === "ready") { void firstDraftsPass(workspaceId).catch(() => undefined); void publicSkillPass(workspaceId, new Date().toISOString()).catch(() => undefined); }
           return outcome; }),
+    // The person's 「撤回」 (2026-11-29): the dialogue's thread is reverted on the account's own runtime.
+    onboardingWithdraw: (client, sessionId, fromSeq, workspaceId) => withdrawRound(analysisStore, workspaceId, sessionId, fromSeq, client ? accountClient(workspaceId) : undefined),
     onboardingFinish: async (_client, sessionId, workspaceId) => {
       const { outcome, complete } = finishInterview(analysisStore, workspaceId, repoRoot, () => accountClient(workspaceId), sessionId);
       if (outcome.state !== "finished") return outcome;

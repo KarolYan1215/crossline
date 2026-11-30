@@ -573,6 +573,11 @@ export async function startCodexSupervisor(options: {
    * into the running round (Codex `turn/steer`). Answered at once; the running round's request carries the queued ones on.
    */
   onboardingInsert?: (sessionId: string, text: string, mode: "queue" | "steer", workspaceId: string) => Promise<unknown>;
+  /**
+   * The person's 「撤回」 of their last interview message (2026-11-29): the round from `fromSeq` on is taken back from the ledger and the
+   * dialogue's thread. Refused while a round runs; holds the next round back while it works.
+   */
+  onboardingWithdraw?: (client: CodexRpcBoundary | undefined, sessionId: string, fromSeq: number, workspaceId: string) => Promise<unknown>;
   /** The person's 「结束并出报告」 (2026-11-12): the interview ends, the extraction finishes and the portrait is written in the background. */
   onboardingFinish?: (client: CodexRpcBoundary, sessionId: string, workspaceId: string) => Promise<unknown>;
   /** The person's answer to, or follow-up in, one of the interview's research threads: goes to that thread alone. */
@@ -1313,6 +1318,29 @@ export async function startCodexSupervisor(options: {
         await sendJsonWhenReady(response, () => pathname === "/v1/onboarding/finish"
           ? options.onboardingFinish!(rt, sessionId, callerWorkspaceId)
           : options.onboardingResearch!(rt, sessionId, threadId, String(body?.text ?? "").slice(0, 12_000), callerWorkspaceId));
+        return;
+      }
+      if (request.method === "POST" && pathname === "/v1/onboarding/withdraw" && options.onboardingWithdraw) {
+        if (request.headers.origin || !request.headers["content-type"]?.startsWith("application/json")) {
+          sendJson(response, 403, { blocker: { code: "ONBOARDING_REQUEST_FORBIDDEN", message: "Use the local Web API" } });
+          return;
+        }
+        // Without the account's Codex the ledger is still taken back; the thread is then rebuilt by the next round.
+        const rt = await quietModelClient(callerWorkspaceId);
+        const body = await readJsonBody(request);
+        const sessionId = String(body?.sessionId ?? "");
+        const fromSeq = Number(body?.fromSeq);
+        if (!/^[a-zA-Z0-9_-]{1,128}$/.test(sessionId) || !Number.isInteger(fromSeq) || fromSeq < 1) {
+          sendJson(response, 400, { blocker: { code: "ONBOARDING_TURN_INVALID", message: say("缺少会话 id") } });
+          return;
+        }
+        if (profileTurns.has(callerWorkspaceId)) {
+          sendJson(response, 409, { blocker: { code: "ONBOARDING_ALREADY_RUNNING", message: say("上一轮还在处理，请稍等。") } });
+          return;
+        }
+        profileTurns.add(callerWorkspaceId);
+        try { await sendJsonWhenReady(response, () => options.onboardingWithdraw!(rt, sessionId, fromSeq, callerWorkspaceId)); }
+        finally { profileTurns.delete(callerWorkspaceId); }
         return;
       }
       if (request.method === "POST" && pathname === "/v1/onboarding/turn" && options.onboardingTurn) {

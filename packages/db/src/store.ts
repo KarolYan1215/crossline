@@ -990,6 +990,12 @@ export class CrosslineStore {
     this.#prepare("UPDATE conversation_messages SET text = ? WHERE workspace_id = ? AND id = ? AND role = 'assistant'").run(text, workspaceId, messageId);
   }
 
+  /** The person's 「撤回」 of a line and its reply (apps/web/lib/conversation-withdraw.ts): the only messages ever removed. */
+  deleteConversationMessages(workspaceId: string, ids: string[]): number {
+    if (!ids.length) return 0;
+    return this.#prepare(`DELETE FROM conversation_messages WHERE workspace_id = ? AND id IN (${ids.map(() => "?").join(",")})`).run(workspaceId, ...ids).changes;
+  }
+
   getConversationMessage(workspaceId: string, id: string): StoredConversationMessage | undefined {
     const row = this.#prepare("SELECT * FROM conversation_messages WHERE workspace_id = ? AND id = ?").get(workspaceId, id) as Record<string, string> | undefined;
     return row ? this.#message(row) : undefined;
@@ -1385,6 +1391,17 @@ export class CrosslineStore {
       .run(at, workspaceId, id);
   }
 
+  /**
+   * The one exception to 「answers are never undone」: answers given in replies the person withdrew (`withdrawOnboardingMessages`) are taken
+   * back, and the question waits again — the app's own (`gap:`) as pending, the rest as open.
+   */
+  reopenQuestions(workspaceId: string, ids: number[], at: string): void {
+    if (!ids.length) return;
+    this.#prepare(`UPDATE question_ledger SET status = CASE WHEN key LIKE 'gap:%' THEN 'pending' ELSE 'open' END, answer = '', answer_sentences = '[]',
+      answered_at = NULL, updated_at = ? WHERE workspace_id = ? AND status IN ('answered','assumed') AND id IN (${ids.map(() => "?").join(",")})`)
+      .run(at, workspaceId, ...ids);
+  }
+
   listQuestions(workspaceId: string, options: { kind?: LedgerQuestion["kind"]; statuses?: LedgerQuestion["status"][]; keyPrefix?: string } = {}): LedgerQuestion[] {
     const rows = this.#prepare("SELECT * FROM question_ledger WHERE workspace_id = ? ORDER BY id").all(workspaceId) as Array<Record<string, string | number | null>>;
     return rows.map(questionRow).filter((question) => (!options.kind || question.kind === options.kind)
@@ -1429,13 +1446,47 @@ export class CrosslineStore {
     })();
   }
 
+  /** The conversation in order; a withdrawn message (`withdrawOnboardingMessages`) is not listed. */
   listOnboardingMessages(workspaceId: string, sessionId: string): StoredOnboardingMessage[] {
     const rows = this.#prepare(
-      "SELECT * FROM onboarding_messages WHERE workspace_id = ? AND session_id = ? ORDER BY seq"
+      "SELECT * FROM onboarding_messages WHERE workspace_id = ? AND session_id = ? AND json_extract(content_json, '$.withdrawn') IS NULL ORDER BY seq"
     ).all(workspaceId, sessionId) as Array<Record<string, string | number>>;
     return rows.map((row) => ({ sessionId: String(row.session_id), workspaceId: String(row.workspace_id),
       seq: Number(row.seq), role: row.role as StoredOnboardingMessage["role"],
       content: JSON.parse(String(row.content_json)), createdAt: String(row.created_at) }));
+  }
+
+  /**
+   * The person's 「撤回」 of the end of an interview (2026-11-29): every message from `fromSeq` on loses its words and stays only as a
+   * numbered placeholder (`{"withdrawn":true}`) that no reader lists. The row is kept so its number stays spent: `appendOnboardingMessage`
+   * takes MAX(seq)+1, and a deleted tail would hand the next message a number a reply id (`reply-N`), an evidence source (`<session>#<seq>`)
+   * or a question key (`iq:<session>:<seq>:…`) already used. The replies' sentences are retired and blanked as a removed file's are, and no
+   * fact points at them any more. `toSeq` stops before the end (one note of the extraction's notes, the helper's 「撤回」). Returns the
+   * messages as they were and the retired sentence ids.
+   */
+  withdrawOnboardingMessages(workspaceId: string, sessionId: string, fromSeq: number, at: string, toSeq = Number.MAX_SAFE_INTEGER): { messages: StoredOnboardingMessage[]; sentences: number[] } {
+    return this.#db.transaction(() => {
+      const messages = this.listOnboardingMessages(workspaceId, sessionId).filter((message) => message.seq >= fromSeq && message.seq <= toSeq);
+      if (!messages.length) return { messages, sentences: [] };
+      this.#prepare("UPDATE onboarding_messages SET content_json = ? WHERE workspace_id = ? AND session_id = ? AND seq >= ? AND seq <= ? AND json_extract(content_json, '$.withdrawn') IS NULL")
+        .run(JSON.stringify({ withdrawn: true, at }), workspaceId, sessionId, fromSeq, toSeq);
+      const sources = messages.filter((message) => message.role === "user").map((message) => `${sessionId}#${message.seq}`);
+      const sentences = sources.length ? (this.#prepare(`SELECT id FROM evidence_sentences WHERE workspace_id = ? AND source_kind = 'reply' AND source_id IN (${sources.map(() => "?").join(",")})`)
+        .all(workspaceId, ...sources) as Array<{ id: number }>).map((row) => row.id) : [];
+      if (sentences.length) {
+        const gone = new Set(sentences);
+        this.#prepare(`UPDATE evidence_sentences SET retired = 1, text = '' WHERE workspace_id = ? AND source_kind = 'reply' AND source_id IN (${sources.map(() => "?").join(",")})`)
+          .run(workspaceId, ...sources);
+        const facts = this.#prepare("SELECT identity_id, project_id, slot, source_sentences FROM profile_facts WHERE workspace_id = ? AND source_sentences <> '[]'")
+          .all(workspaceId) as Array<{ identity_id: string; project_id: string; slot: string; source_sentences: string }>;
+        for (const fact of facts) {
+          const ids = sentenceIds(fact.source_sentences);
+          if (ids.some((id) => gone.has(id))) this.setProfileFactSentences(workspaceId,
+            { identityId: fact.identity_id, projectId: fact.project_id, slot: fact.slot }, ids.filter((id) => !gone.has(id)));
+        }
+      }
+      return { messages, sentences };
+    }).immediate();
   }
 
   /**

@@ -61,8 +61,10 @@ function useNarrow(query: string): boolean {
   return narrow;
 }
 
-export function Composer({ mode, placeholder, shortPlaceholder, onSubmit, busy = false, children, name = "title", takeShare = false }: {
+export function Composer({ mode, placeholder, shortPlaceholder, onSubmit, busy = false, children, name = "title", takeShare = false, refill }: {
   mode: "capture" | "chat"; placeholder: string; busy?: boolean; name?: string;
+  /** A withdrawn line put back into the box; a new `key` fills it again. */
+  refill?: { text: string; key: number };
   /** A shorter hint for a phone; the long one stays the box's accessible name. */
   shortPlaceholder?: string;
   /** Fill the box from a share-sheet arrival (`share_title`/`share_text`/`share_url` on the address, see the manifest). */
@@ -115,6 +117,11 @@ export function Composer({ mode, placeholder, shortPlaceholder, onSubmit, busy =
     history.replaceState(null, "", location.pathname);
     textRef.current?.focus();
   }, [takeShare]);
+  useEffect(() => {
+    if (!refill) return;
+    setText(refill.text);
+    textRef.current?.focus();
+  }, [refill?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!picker) return;

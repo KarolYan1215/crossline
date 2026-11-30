@@ -1685,6 +1685,29 @@ export async function steerTurn(client: CodexRpcBoundary, threadId: string, turn
   } catch { return false; }
 }
 
+/**
+ * Drops a turn and every later one from a thread (Codex `thread/revert`, 2026-11-29: the person's 「撤回」 of their last interview message).
+ * Waits in the thread's own line, so it never runs beside a turn or a compaction, and goes to the runtime the thread lives on. A thread the
+ * runtime unloaded is loaded from its rollout first. Resolves false when the runtime refused (no such turn, an ephemeral or unpaginated
+ * thread, a thread it no longer has, a runtime without the method): the caller then rebuilds the thread from the ledger.
+ */
+export function revertThread(client: CodexRpcBoundary, threadId: string, beforeTurnId: string): Promise<boolean> {
+  return inLane(threadLanes, threadId, async () => {
+    const bound = bindForRun(client, { threadId });
+    const revert = () => bound.client.request("thread/revert", { threadId, beforeTurnId });
+    try {
+      try { await revert(); } catch {
+        await bound.client.request("thread/resume", { threadId, excludeTurns: true });
+        await revert();
+      }
+      // The context the last turn reported is gone with it: the next turn's own report says how full the thread is.
+      contextsOf(bound.client).delete(threadId);
+      contextsOf(client).delete(threadId);
+      return true;
+    } catch { return false; } finally { bound.release(); }
+  });
+}
+
 /** Turns whatever ended a run into the blocker the person sees, and stops the turn if one is still going. */
 function failureResult<T>(client: CodexRpcBoundary, error: unknown, audit: AnalysisAudit, locale?: Locale): SkillRunResult<T> {
   const t = said(locale);

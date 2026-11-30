@@ -102,7 +102,9 @@ type Announced = { announcedSources?: string[]; calendarSent?: string; heardAt?:
   /** Whether the person was asked, and agreed, to talk about what a hard time taught them (`LESSON_QUESTION`). */
   lesson?: LessonConsent;
   /** The stage whose checklist (`stageGuide`) the thread holds: another stage's is sent when the round starts in it (2026-11-15). */
-  guide?: string };
+  guide?: string;
+  /** A thread the person's 「撤回」 could not take the round back from (onboarding-withdraw.ts): while it is the session's, the next round rebuilds. */
+  rebuildFrom?: string };
 
 /**
  * What of the dialogue's last round the person did not see, and what the app put beside it (2026-10-31). Since the 2026-11-14 audit the
@@ -723,8 +725,10 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     };
     /** The thread and the turn running now, for the person's 「插入本轮」 (`steerInterview`). */
     const activeKey = `${workspaceId}:${sessionId}`;
+    const firstTurns = new Map<string, string>();
     function onAudit(audit: { threadId?: string; turnId?: string }) {
       if (audit.threadId) threadId = audit.threadId;
+      if (audit.threadId && audit.turnId && !firstTurns.has(audit.threadId)) firstTurns.set(audit.threadId, audit.turnId);
       if (audit.threadId && audit.turnId && client && cardMode === "tools") activeTurns.set(activeKey, { client, threadId: audit.threadId, turnId: audit.turnId });
     }
     /** Everything a later round's input carried as JSON, now read through `read_interview_state` (and sent whole on a fallback route). */
@@ -808,7 +812,7 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     try {
       if (!session.codexThreadId) {
         result = await startThread(fresh);
-      } else if (unredacted) {
+      } else if (unredacted || coverage.rebuildFrom === session.codexThreadId) {
         result = await rebuild();
       } else {
         // Later turns carry only what is new: the reply, any file that arrived since the last turn, and what the extraction recorded.
@@ -899,8 +903,11 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     }
     const progress = readTurnProgress(result.output.progress);
     const { insights: _raw, progress: _rawProgress, openItems: _items, ...rest } = output;
+    // The round's first turn on a thread it continued (not one it started, and not after an earlier attempt at this reply, which left its own
+    // turn on the thread): what the person's 「撤回」 reverts the thread to (onboarding-withdraw.ts).
+    const codexTurn = !retrying && threadId && threadId === session.codexThreadId && firstTurns.get(threadId) ? { threadId, turnId: firstTurns.get(threadId)! } : undefined;
     const stored = { ...rest, ...(observed.length ? { insight: observed[0]!, ...(observed.length > 1 ? { moreInsights: observed.slice(1) } : {}) } : {}),
-      ...(progress ? { progress } : {}) };
+      ...(progress ? { progress } : {}), ...(codexTurn ? { codexTurn } : {}) };
     const roundSeq = store.appendOnboardingMessage({ sessionId, workspaceId, role: "assistant", content: stored, createdAt: new Date().toISOString() });
     // The hypothesis a card shows is asked from now on, answered or not: `cardKey` keeps it out of the next observed' candidates.
     if (observed.some((card) => card.hypothesisId)) {
@@ -981,6 +988,8 @@ const activeTurns = new Map<string, { client: CodexRpcBoundary; threadId: string
  * worker restart) or was compacted since, and the delta otherwise (`renderSnapshotDelta`).
  */
 const snapshotsSent = new Map<string, { text: string; compactions: number }>();
+/** After a revert the thread no longer holds the snapshot it was last sent: the next round sends it whole. */
+export const forgetSentSnapshot = (threadId: string): void => { snapshotsSent.delete(threadId); };
 /** Where the person's queued messages wait (D17): the worker's own queue, taken whole when the running round ends. */
 export const interviewQueueKey = (sessionId: string) => `onboarding.queue:${sessionId}`;
 export function readQueued(store: CrosslineStore, workspaceId: string, sessionId: string): Array<{ text: string; at: string }> {
