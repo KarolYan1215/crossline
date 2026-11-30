@@ -6,7 +6,7 @@ import {
   CONCIERGE_SCHEMA, CONCIERGE_TOOL_SPECS, answerFromPack, queryLedger, conciergeRefs, keepUsable, validateConciergeTurn,
   instructionsText, tFor, type ConciergePack, type ConciergeTurn
 } from "@crossline/core";
-import { continueSkillTurn, runCodexSkill, type CodexRpcBoundary, type SkillTools } from "@crossline/codex";
+import { continueSkillTurn, runCodexSkill, threadCompactions, type CodexRpcBoundary, type SkillTools } from "@crossline/codex";
 import { currentInstructionsOf, type CrosslineStore } from "@crossline/db";
 import { localeOf } from "./locale";
 
@@ -130,6 +130,13 @@ export function createConcierge(store: CrosslineStore, workspaceId: string, cwd:
     const words = currentInstructionsOf(store, workspaceId);
     const tell = words.version !== conversation.instructionsSeen ? { instructions: words.text ? instructionsText(words.text) : "（本人已清空「给 Crossline 的话」）" } : {}; // i18n-ignore: model context
     const message = { snapshot: request.snapshot, text: request.text.slice(0, 4000), mentions: request.mentions.slice(0, 20) };
+    // A kept thread holds the snapshots it was sent (2026-11-29, the owner: the whole snapshot every turn was most of a turn's input and
+    // stayed in the thread until a compaction): it gets the whole one once per stretch of context, then what changed since.
+    const snapshotFor = (thread: string) => {
+      const before = snapshotsSent.get(thread);
+      return before && before.compactions === threadCompactions(thread) ? snapshotDelta(before.text, request.snapshot) : request.snapshot;
+    };
+    const sent = (thread: string | undefined) => { if (thread) snapshotsSent.set(thread, { text: request.snapshot, compactions: threadCompactions(thread) }); };
     const tier = request.review || request.corrected ? "mid" as const : undefined;
     // Only image files that exist, at most three: the web names stored uploads, nothing else. Uploads are stored as `.img`, so each is
     // handed to the runtime as a copy named by the format its first bytes show; anything that is not an image is left out.
@@ -144,8 +151,9 @@ export function createConcierge(store: CrosslineStore, workspaceId: string, cwd:
     if (request.review) {
       // Only the thread that gave the first answer can look at it again; without it the first card stands.
       if (!threadId) return { state: "blocked", code: "CONCIERGE_REVIEW_NO_THREAD", message: t("没有可复核的回答。") };
-      const reviewed = await continueSkillTurn<ConciergeTurn>(client, threadId, JSON.stringify({ review: true, snapshot: request.snapshot, text: REVIEW }),
+      const reviewed = await continueSkillTurn<ConciergeTurn>(client, threadId, JSON.stringify({ review: true, snapshot: snapshotFor(threadId), text: REVIEW }),
         { ...shared, onAudit: () => {} });
+      if (reviewed.ok) sent(threadId);
       return reviewed.ok ? { state: "replied", turn: reviewed.output, warnings: (reviewed.audit.warnings ?? []).map((warning) => warning.code) }
         : { state: "blocked", code: reviewed.blocker.code, message: reviewed.blocker.message };
     }
@@ -155,14 +163,56 @@ export function createConcierge(store: CrosslineStore, workspaceId: string, cwd:
         history: request.history.slice(-30).map((item) => ({ role: item.role, text: item.text.slice(0, 1500) })), ...message })
     });
     let result = threadId
-      ? await continueSkillTurn<ConciergeTurn>(client, threadId, JSON.stringify({ ...message, ...tell }), { ...shared, ...(images.length ? { images } : {}), onAudit: () => {} })
+      ? await continueSkillTurn<ConciergeTurn>(client, threadId, JSON.stringify({ ...message, snapshot: snapshotFor(threadId), ...tell }),
+        { ...shared, ...(images.length ? { images } : {}), onAudit: () => {} })
       : await fresh();
     if (!result.ok && result.blocker.code === "SKILL_THREAD_LOST") { threadId = undefined; result = await fresh(); }
+    if (result.ok) sent(threadId);
     if (threadId !== conversation.codexThreadId) store.setConversationThread(workspaceId, conversation.id, threadId ?? null);
     if (result.ok && words.version !== conversation.instructionsSeen) store.setConversationInstructionsSeen(workspaceId, conversation.id, words.version);
     if (!result.ok) return { state: "blocked", code: result.blocker.code, message: result.blocker.message };
     return { state: "replied", turn: result.output, warnings: (result.audit.warnings ?? []).map((warning) => warning.code) };
   };
+}
+
+/**
+ * The snapshot each kept thread of 小帮手 last received in this process, and how many compactions the thread had then (`threadCompactions`).
+ * A turn sends the whole snapshot when the thread has none on record here (a new thread, a worker restart) or was compacted since.
+ */
+const snapshotsSent = new Map<string, { text: string; compactions: number }>();
+
+/**
+ * What changed in the snapshot since the thread was last sent it, line by line: a list item (「- …」) is keyed with the list it is under,
+ * and printed under that list's heading. The thread holds the whole snapshot from the head of its context, so a line not named is as it was.
+ */
+export function snapshotDelta(before: string, now: string): string {
+  const keyed = (text: string) => {
+    let heading = "";
+    return text.split("\n").map((line) => {
+      if (!line.startsWith("- ")) { heading = line.endsWith("：") ? line : ""; return { heading: "", line }; }
+      return { heading, line };
+    });
+  };
+  const key = (entry: { heading: string; line: string }) => `${entry.heading}\n${entry.line}`;
+  const old = keyed(before), current = keyed(now);
+  const had = new Set(old.map(key)), has = new Set(current.map(key));
+  const listed = (entries: Array<{ heading: string; line: string }>) => {
+    const out: string[] = [];
+    let under = "";
+    for (const entry of entries) {
+      if (entry.heading && entry.heading !== under) out.push(entry.heading);
+      under = entry.heading;
+      out.push(entry.line);
+    }
+    return out;
+  };
+  const added = listed(current.filter((entry) => !had.has(key(entry))));
+  const gone = listed(old.filter((entry) => !has.has(key(entry))));
+  // i18n-ignore-start: model context
+  return ["〔快照增量：上次快照之后的变化。完整快照在这段对话的开头，没列出的行照旧〕",
+    ...(added.length ? ["新增或改动的行：", ...added] : []), ...(gone.length ? ["已不在快照里的行：", ...gone] : []),
+    ...(added.length || gone.length ? [] : ["（没有变化）"])].join("\n");
+  // i18n-ignore-end
 }
 
 /** A copy of a stored upload named by its real image format (PNG, JPEG, GIF, WebP), or undefined when the file is not one of them. */

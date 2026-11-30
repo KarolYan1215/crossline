@@ -16,7 +16,10 @@ export type OnboardingResearchContext = {
   question: string; why: string; dimension: DimensionId;
   /** The working portrait in brief: lines, the hypotheses that bear on the question, facts the question needs. */
   profile: string[];
-  /** The thread so far, oldest first; the last `person` message is what the person just answered or asked. */
+  /**
+   * The thread so far, oldest first, on a new thread; on a continued one only the person's messages since its last run (the thread holds
+   * the rest). The last `person` message is what the person just answered or asked.
+   */
   messages: ResearchThread["messages"];
   /** The step's last run: the thread closes after it, so it concludes with what it has. */
   lastRun?: true;

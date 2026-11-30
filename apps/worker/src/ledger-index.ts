@@ -64,6 +64,23 @@ export function ledgerLookup(entries: LedgerEntry[], budget: number = LEDGER_REA
   return { tools, stats: () => ({ readCalls: calls, readChars: chars, readIds: read.size }) };
 }
 
+/** Characters of a fact's value an index of facts carries (`factsByIndex`). */
+export const FACT_LINE = 120;
+
+/**
+ * The person's facts as an index for a route that calls functions (2026-11-29, the owner: read as Codex reads a repository, never pasted
+ * whole and never capped): each value cut to its first `FACT_LINE` characters, 「…」 marking a cut one, and every fact readable whole by its
+ * id through `read_ledger`, with no reading budget. `where` names the field in the run's input, for the instructions.
+ */
+export function factsByIndex<T extends { id: string; slot: string; value: string; projectId: string; identityId?: string }>(facts: T[], where: string) {
+  const lookup = ledgerLookup(facts.map((fact) => ({ id: fact.id, label: `${fact.identityId ?? ""}${fact.projectId ? `/${fact.projectId}` : ""} · ${fact.slot}`, text: fact.value })),
+    Number.POSITIVE_INFINITY);
+  return { index: facts.map((fact) => ({ ...fact, value: ledgerSummary(fact.value, FACT_LINE) })), tools: lookup.tools,
+    instructions: `${where} is an index: each value is its first ${FACT_LINE} characters, and one ending in 「…」 is longer. When a cut fact could `
+      + "change the answer (a date, a target, a constraint, what rules something in or out), read it whole with read_ledger(ids) by its fact id, "
+      + "several ids in one call. Facts that are already whole need no reading." };
+}
+
 /** Two sets of tools offered as one (a run's optional lookups are one `SkillTools`). */
 export function mergeTools(...sets: SkillTools[]): SkillTools {
   const owner = new Map<string, SkillTools>();

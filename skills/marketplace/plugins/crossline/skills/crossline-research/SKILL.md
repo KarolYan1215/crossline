@@ -19,7 +19,7 @@ Accept `{version: "crossline.diligence.v1", today, timeZone, identity, topic, pr
 
 - `identity`: the line (`id`, `label`, and `noTradeCalls: true` for the investment line and any wealth line). `topic`: `kind` and `question`, what to research for this line.
 - `projects`: the line's projects (`id`, `name`, `summary`).
-- `facts`: what is on record about this line and about the person (`id`, `projectId`, `slot`, `value`, `status`). The person's own status, place and stage are here: read them before deciding what applies. A fact with `status: "inferred"` is the interviewer's guess, not the person's word.
+- `facts`: what is on record about this line and about the person (`id`, `projectId`, `slot`, `value`, `status`). Where `read_ledger` is offered it is an index: each `value` is its first 120 characters and one ending in 「…」 is longer; read whole with `read_ledger(ids)` every cut fact that could rule something in or out. The person's own status, place and stage are here: read them before deciding what applies. A fact with `status: "inferred"` is the interviewer's guess, not the person's word.
 - `constraints`: facts recorded as constraints. They are not all the limits: read every fact in `facts` and treat any that rules something out as a constraint too (「不能花钱买课」「I can't work on weekends」「不做直播」), in whatever words or language. `alreadyDecided`: proposals the person already accepted or rejected.
 
 Return exactly `{question, sources[], findings[], proposals[], gaps[], blockers[]}` as raw JSON, with no code fence and no prose around it.
@@ -78,7 +78,7 @@ Every human-readable field: Simplified Chinese, concise, standard academic or wo
 
 - `question`：要查的问题；`why`：访谈为什么要查它（它要验证或推翻哪条推断，或职业方向需要什么）；`dimension`：它关于哪个维度（D0–D9，见本运行说明末尾附的「画像框架」）。
 - `profile[]`：画像摘要，每行一条：本人的主线、和这个问题有关的假设、问题需要的事实。只把它当背景，不在里面找新结论。
-- `messages[]`：线程到目前为止的消息，旧的在前，每条 `{role: agent|person, text, at, sources?}`。最后一条 `person` 消息是本人刚回答或刚问的。第一轮时 `messages` 为空。
+- `messages[]`：旧的在前，每条 `{role: agent|person, text, at, sources?}`。新线程收到到目前为止的全部消息；接着的轮次只收到本人在你上一轮之后说的话（之前的消息和你自己的回答都在线程里，不再重发），没有新话时为空。最后一条 `person` 消息是本人刚回答或刚问的。第一轮时 `messages` 为空。
 
 返回 JSON：`{message, ask, conclusion, sources}`。
 

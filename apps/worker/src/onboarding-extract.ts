@@ -114,7 +114,8 @@ export function readLaneState(store: CrosslineStore, workspaceId: string, sessio
 /** The fact index shown to a run: enough to update rather than repeat, short enough not to crowd out the new sentences. */
 const FACTS_SHOWN = 200;
 const FACTS_STEP = 100;const SEARCH_RESULTS = 12;
-const READ_MAX = 40;
+/** Sentences one `read_sentences` call returns at most. */
+export const READ_MAX = 40;
 
 // The scenario in brief, and nothing more: every rule and example is in the Skill (a copy of them here drifted, and said 「in Chinese」
 // under an English interview). Nobody reads this run's answer as conversation: it becomes the ledger every later plan rests on.

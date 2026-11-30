@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  DIGEST_CAPTURES_PER_RECORDING, DIGEST_MIN_CHARS, DIGEST_WAIT_DEFAULT_DAYS, DIGEST_WAITS_PER_RECORDING, DISCARDED_KINDS, RECORDING_CAPTURE_PREFIX, RECORDING_DIGEST_SCHEMA, digestDocument, digestOmitted, digestText, spokenText, validateRecordingDigest,
+  DIGEST_CAPTURES_PER_RECORDING, DIGEST_MIN_CHARS, DIGEST_TEXT_LIMIT, DIGEST_WAIT_DEFAULT_DAYS, DIGEST_WAITS_PER_RECORDING, DISCARDED_KINDS, RECORDING_CAPTURE_PREFIX, RECORDING_DIGEST_SCHEMA, digestDocument, digestOmitted, digestText, spokenText, validateRecordingDigest,
   type RecordingDigestAnswer, type RecordingTranscribed
 } from "@crossline/core";
 import { runCodexSkill, type CodexRpcBoundary } from "@crossline/codex";
@@ -14,6 +14,7 @@ import { supersededDocumentIds } from "./source-versions";
 import { chatDigestedIds } from "./chat-digest";
 import { sayToPerson } from "./workflow-smith";
 import { tOfWorkspace } from "./locale";
+import { evidenceTools, READ_MAX } from "./onboarding-extract";
 
 export const RECORDING_DIGESTER = "crossline:crossline-capture-digest:recording";
 /** Recordings one run reads at most, and the text of them together; a pass makes at most `RUNS_PER_PASS` runs. */
@@ -51,6 +52,30 @@ export function transcriptsAwaitingDigest(store: CrosslineStore, workspaceId: st
 export function transcriptDocumentIds(store: CrosslineStore, workspaceId: string): Set<string> {
   return new Set([...store.listEvents(workspaceId, { type: "recording.changed", change: "transcribed" }).map((event) => String((event.payload as RecordingTranscribed).documentId ?? "")),
     ...supersededDocumentIds(store, workspaceId), ...chatDigestedIds(store, workspaceId)]);
+}
+
+const SEGMENT_INSTRUCTIONS = "A recording with `segments` instead of `text` is longer than one input: each segment gives the sentence numbers it "
+  + "spans (`from`–`to`), the time it starts at (`at`) and how it opens. Read the segments you need with read_sentences (their numbers, around 0; "
+  + "up to 40 a call) and find what was said about something with search_evidence. Read enough of it to judge what kind of recording it is, and "
+  + "read every segment of one you keep, so that no commitment, day or fact in the middle is missed; every quote must be the transcript's own words.";
+
+/**
+ * A long transcript as an index (2026-11-29): its sentences in runs of `READ_MAX` (one `read_sentences` call each), with the line time the
+ * run starts at and its opening words. Every sentence is in some segment; none is left out.
+ */
+export function transcriptSegments(text: string, sentences: Array<{ id: number; start: number; text: string }>, size = READ_MAX) {
+  const stamps = [...text.matchAll(/\[(\d{1,2}(?::\d{2}){1,2})\]/g)].map((match) => ({ at: match.index, time: match[1]! }));
+  let seen = 0;
+  let time = "";
+  const segments: Array<{ from: number; to: number; at: string; opens: string }> = [];
+  for (let index = 0; index < sentences.length; index += size) {
+    const part = sentences.slice(index, index + size);
+    const first = part[0]!;
+    // The latest line time at or before the segment's first sentence (a sentence may start just after its line's stamp).
+    while (seen < stamps.length && stamps[seen]!.at <= first.start + 1) time = stamps[seen++]!.time;
+    segments.push({ from: first.id, to: part.at(-1)!.id, at: time, opens: first.text.replace(/^\s*\[[\d:]+\]\s*/, "").trim().slice(0, 80) });
+  }
+  return segments;
 }
 
 const startedAtOf = (doc: StoredSourceDocument) => /约 (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) 开始/.exec(doc.extractedText)?.[1] ?? doc.createdAt.slice(0, 16).replace("T", " ");
@@ -93,12 +118,22 @@ export function createRecordingDigester(store: CrosslineStore, workspaceId: stri
       }
       pending = pending.slice(batch.length);
       const transcripts = new Map(batch.map((item) => [item.doc.id, item.doc.extractedText]));
+      const head = (item: typeof batch[number]) => ({ id: item.doc.id, fileName: item.recording.fileName, startedAt: startedAtOf(item.doc),
+        minutes: Math.max(1, Math.round(item.recording.seconds / 60)) });
       const context = { version: "crossline.recording-digest.v1", today: now().toISOString().slice(0, 10), timeZone: options.timeZone, lines, projects, facts,
-        recordings: batch.map((item) => ({ id: item.doc.id, fileName: item.recording.fileName, startedAt: startedAtOf(item.doc),
-          minutes: Math.max(1, Math.round(item.recording.seconds / 60)), text: digestText(item.doc.extractedText) })) };
-      const result = await runCodexSkill<RecordingDigestAnswer>(client, context, { skillName: RECORDING_DIGESTER, cwd,
+        recordings: batch.map((item) => ({ ...head(item), text: digestText(item.doc.extractedText) })) };
+      // A route with tools reads a long transcript as Codex reads a repository (2026-11-29, the owner): a segment index — where each stretch
+      // starts and how it opens — and every sentence through `search_evidence` / `read_sentences`, so nothing is cut out of the middle.
+      // A route that calls no functions keeps the cut text, and its digest says how many minutes it did not read.
+      const sentencesOf = (item: typeof batch[number]) => store.ensureEvidence(workspaceId, "document", item.doc.id, item.doc.extractedText);
+      const indexed = { ...context, recordings: batch.map((item) => item.doc.extractedText.length <= DIGEST_TEXT_LIMIT ? { ...head(item), text: item.doc.extractedText }
+        : { ...head(item), chars: item.doc.extractedText.length, segments: transcriptSegments(item.doc.extractedText, sentencesOf(item)) }) };
+      const corpus = () => batch.flatMap((item) => sentencesOf(item).map((sentence) => ({ ...sentence, ref: item.doc.id, label: item.recording.fileName })));
+      let mode: "tools" | "fallback" = "fallback";
+      const result = await runCodexSkill<RecordingDigestAnswer>(client, indexed, { skillName: RECORDING_DIGESTER, cwd,
         developerInstructions: "Digest the person's recordings as the Skill describes. Return raw JSON only.", outputSchema: RECORDING_DIGEST_SCHEMA,
-        prepareInput: () => context,
+        prepareInput: (input) => input,
+        optionalTools: { tools: evidenceTools(corpus, () => {}), instructions: SEGMENT_INSTRUCTIONS, withoutTools: () => context, onMode: (chosen) => { mode = chosen; } },
         validateOutput: (output) => validateRecordingDigest(output, { transcripts, lineIds: lines.map((line) => line.id), projectIds: projects.map((project) => project.id) }),
         onAudit: () => {}, timeoutMs: 60 * 60_000 });
       if (!result.ok) return outcome.digested ? outcome : { blocked: result.blocker.code };
@@ -113,7 +148,8 @@ export function createRecordingDigester(store: CrosslineStore, workspaceId: stri
         }
         // The summary as a document beside the transcript, filed under the same project.
         const minutes = Math.max(1, Math.round(source.recording.seconds / 60));
-        const omitted = digestOmitted(source.doc.extractedText);
+        // Only the route without tools was shown a cut transcript; the other could read every sentence.
+        const omitted = mode === "fallback" ? digestOmitted(source.doc.extractedText) : 0;
         const omittedMinutes = omitted ? Math.max(1, Math.round(minutes * omitted / source.doc.extractedText.length)) : 0;
         const body = digestDocument(item, { fileName: source.recording.fileName, startedAt: startedAtOf(source.doc), minutes, omittedMinutes });
         const bytes = Buffer.from(body, "utf8");

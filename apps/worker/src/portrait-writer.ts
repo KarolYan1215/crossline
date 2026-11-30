@@ -9,7 +9,7 @@ import { ownerOf } from "./owner";
 import { readResearch, researchFindings } from "./onboarding-research";
 import { localeOf } from "./locale";
 import { readProfileModel } from "./onboarding-persist";
-import { interviewReadTools } from "./onboarding-read-tools";
+import { DOCUMENT_OPENING, documentIndex, interviewReadTools } from "./onboarding-read-tools";
 import { evidenceTools } from "./onboarding-extract";
 import { mergeTools } from "./ledger-index";
 
@@ -217,19 +217,8 @@ export function createPortraitWriter(store: CrosslineStore, workspaceId: string,
   };
 }
 
-/** Characters of each file's opening the portrait's input carries; the rest is read through `read_file` and `search_evidence`. */
-export const DOCUMENT_OPENING = 1_500;
-
-/**
- * The person's files as the portrait sees them up front (2026-11-29): an index — id, name, length and how each opens — and the whole text on
- * demand, as Codex reads a repository (the read tools below), never pasted in whole. Sixty unfiled papers, notes and a CSV pasted whole made
- * the input 4.4 million characters and both runs failed (`input_too_large`, the runtime's limit is 1,048,576 per input) before the model read
- * a word; a cap would have dropped what the person handed over. Nothing is left out: every file is listed and every page can be read.
- */
-export function documentIndex(documents: Array<{ id: string; fileName: string; text: string }>) {
-  return documents.map((doc) => ({ id: doc.id, fileName: doc.fileName, chars: doc.text.length,
-    ...(doc.text.length <= DOCUMENT_OPENING ? { text: doc.text } : { opening: doc.text.slice(0, DOCUMENT_OPENING) }) }));
-}
+// The files as an index (`documentIndex`, shared with the interview since 2026-11-29); kept exported from here for its callers.
+export { DOCUMENT_OPENING, documentIndex };
 
 /* i18n-ignore-start: instructions to the model */
 export const PORTRAIT_READ_INSTRUCTIONS = "documents 只列出每个文件的 id、名字、总字数和开头（短文件给全文 text）。要读全文，用 read_file（文件 id，从 offset 字起，每次 14000 字，按提示翻页）；"

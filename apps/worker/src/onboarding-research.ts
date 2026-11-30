@@ -17,7 +17,7 @@ export const researchKey = (sessionId: string) => `${RESEARCH_SETTING}:${session
 
 // i18n-ignore-start: instructions to the research Skill (model-facing)
 const INSTRUCTIONS = "你是 Crossline 访谈的调研子任务。Skill crossline-research:onboarding 写了全部规则，照它做。"
-  + "输入给你一个问题、为什么要查、它属于画像的哪个维度、画像摘要和线程到目前为止的消息。联网查证，只写有来源的结论。"
+  + "输入给你一个问题、为什么要查、它属于画像的哪个维度、画像摘要和消息：新线程给到目前为止的全部消息，接着的轮次只给本人在你上一轮之后说的话（之前的你都看过）。联网查证，只写有来源的结论。"
   + "只在确实需要本人补充时写 ask；结论写在 conclusion，没查完就留空字符串，下一轮接着查；输入带 lastRun 时没有下一轮，写出阶段性结论。"
   + "查询只放主题，不放本人的姓名、学校、邮箱或其他能认出本人的信息。";
 // i18n-ignore-end
@@ -77,7 +77,7 @@ export function newResearchQuestions(threads: ResearchThread[], asked: Array<{ q
 export function createResearchRunner(store: CrosslineStore, workspaceId: string, cwd: string, getClient: () => CodexRpcBoundary | undefined) {
   const running = new Set<string>();
 
-  /** The run's input (`OnboardingResearchContext`): the question, the portrait in brief, and the whole thread, sent on every run. */
+  /** The run's input (`OnboardingResearchContext`): the question, the portrait in brief, and the whole thread (a continued run sends less). */
   // The step's last run is told so (`lastRun`): the thread closes after it, so it gives what it has as a provisional conclusion
   // rather than leaving it for a next run that never comes (docs/onboarding-agent-session.md C25).
   const contextFor = (thread: ResearchThread, lastRun: boolean): OnboardingResearchContext => ({
@@ -113,10 +113,13 @@ export function createResearchRunner(store: CrosslineStore, workspaceId: string,
       for (;;) {
         const current: ResearchThread = readResearch(store, workspaceId, sessionId).find((item) => item.id === threadId) ?? thread;
         const input = contextFor(current, lastRun);
+        // A continued thread holds what it was sent and its own answers (2026-11-29: every run re-sent the whole thread into it): it gets
+        // the person's messages since its last run. A new thread, or one the runtime lost, gets them all.
+        const since = { ...input, messages: current.messages.slice(current.sent ?? 0).filter((message) => message.role === "person") };
         const fresh = () => runCodexSkill<ResearchTurn>(client, input, { ...common, developerInstructions: withProfileFramework(INSTRUCTIONS),
           keepThread: true, prepareInput: (value) => value, onAudit: (audit) => { if (audit.threadId) codexThread = audit.threadId; } });
         let result = codexThread
-          ? await continueSkillTurn<ResearchTurn>(client, codexThread, JSON.stringify(input), { ...common, onAudit: () => {} })
+          ? await continueSkillTurn<ResearchTurn>(client, codexThread, JSON.stringify(since), { ...common, onAudit: () => {} })
           : await fresh();
         if (!result.ok && result.blocker.code === "SKILL_THREAD_LOST") { codexThread = undefined; result = await fresh(); }
         const latest = readResearch(store, workspaceId, sessionId).find((item) => item.id === threadId) ?? current;
@@ -131,7 +134,7 @@ export function createResearchRunner(store: CrosslineStore, workspaceId: string,
         const last = lastRun;
         // Neither a conclusion nor a question: the thread runs again while it finds something new; the run after one that found nothing
         // closes it with what it found.
-        const next: ResearchThread = { ...latest, ...(codexThread ? { threadId: codexThread } : {}), updatedAt: now(), sources,
+        const next: ResearchThread = { ...latest, ...(codexThread ? { threadId: codexThread } : {}), sent: current.messages.length, updatedAt: now(), sources,
           messages: [...latest.messages, { role: "agent", text: output.message, at: now(), ...(output.sources.length ? { sources: output.sources } : {}) }],
           status: output.conclusion ? "done" : output.ask ? "asking" : last ? "done" : "running",
           ...(output.ask && !output.conclusion ? { ask: output.ask } : {}),

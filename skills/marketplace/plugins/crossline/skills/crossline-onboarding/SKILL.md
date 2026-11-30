@@ -114,7 +114,7 @@ description: 访谈一位 Crossline 新用户，按人生设计的顺序走：�
 
 ## 你收到什么
 
-第一轮是一个 JSON：`{standing, stageGuide?, version, today, timeZone, identities[], lines[], projects[], facts[], sources[], sourcesWaiting?, focusLine, profile, stage, checklist, snapshot, openItems?, abstract, progress?, observations?, hypothesisLog?, cardFrom?, points?, goalPicker?, fixedSchedule?, workHistory?, calendar?, publicAssessment?, research?, scaleReadings?, disclosure?, history?, reply}`。`sources[]` 是读出的文件全文（很长的文件只到一部分，其余用 `read_file` 读）。
+第一轮是一个 JSON：`{standing, stageGuide?, version, today, timeZone, identities[], lines[], projects[], facts[], sources[], sourcesWaiting?, focusLine, profile, stage, checklist, snapshot, openItems?, abstract, progress?, observations?, hypothesisLog?, cardFrom?, points?, goalPicker?, fixedSchedule?, workHistory?, calendar?, publicAssessment?, research?, scaleReadings?, disclosure?, history?, historyEarlier?, reply}`。它是索引，像读代码仓库一样按需读其余的：`facts[]` 每条一行、只到前 120 字（最近记下的那些；全文和更早的用 `read_ledger` facts）；`sources[]` 是文件目录（`id`、`fileName`、`chars` 总字数、`opening` 开头，短文件给全文 `text`；全文用 `read_file` 按 id 翻页）；`history` 只有最近 12 轮的原话，`historyEarlier` 说更早的有多少（原话用 `read_ledger` conversation 读）；`profile` 里的 `hypotheses` 是短索引、`points` 只是条数（全文用 `read_ledger` hypotheses、notes）。不能调函数的线路收到的是全文。
 
 之后每一轮先是账本（见「账本快照」：一段上下文开头是完整快照，其余轮次是增量），再是本人的话，和一行方括号里的说明：回复编号、开始标准齐了以后画像还差什么（「画像还差」，见「先补齐」）、新来的文件（用 `read_file` 读）、日历有没有变化。其余的状态需要时用 `read_interview_state` 读，它回的字段和第一轮同名：
 
@@ -124,7 +124,7 @@ description: 访谈一位 Crossline 新用户，按人生设计的顺序走：�
 - `lastRound`（上一轮退回几次还没过、没有发给本人的项）、`unrecorded`、`notRecorded`（另一个运行读到却没能记下的内容和原因：在回复里直说，用一个问题只问缺的那部分）。
 - `lines[]`、`calendar`、`fixedSchedule`、`workHistory`（本人在 Codex 和 Claude Code 里按文件夹的用时，是行为证据）、`publicAssessment`（本人带进来的公开测评结果：不按它提问、不引用它的分数或类型名）、`research`、`scaleReadings`、`disclosure`。
 
-账本和文件的全文用 `read_ledger`、`read_file` 读。上下文被压缩过以后，按交接记录里的出处找回原话。
+账本、对话和文件的全文用 `read_ledger`（questions、conversation、facts、hypotheses、research、scale、notes）、`read_file` 读。上下文被压缩过以后，按交接记录里的出处找回原话。
 
 ## 安全
 

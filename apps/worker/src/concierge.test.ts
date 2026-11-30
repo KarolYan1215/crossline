@@ -113,6 +113,23 @@ test("每一次查询都写进回答消息的 steps（小帮手的工具调用�
   expect(store.getConversationMessage("w", "reply-1")!.payload.working).toBe(true);
 });
 
+test("a kept thread gets the whole snapshot once, then only what changed, under its list's heading (2026-11-29)", async () => {
+  const { store, conversation } = setup();
+  const fake = fakeRuntime([answer([], "一"), answer([], "二")], CONCIERGE_SKILL);
+  const run = createConcierge(store, "w", "C:\repo", () => fake.rpc);
+  const snapshot = (now: string, tasks: string[]) => [`现在：${now}`, "每周可用时段：周一至周五 9–17", "打开的任务（id | 标题 | 截止）：", ...tasks].join("\n");
+  await run({ conversationId: conversation.id, text: "早", mentions: [], snapshot: snapshot("09:00", ["- wo-1 | 作业 1 | 10-12"]), pack: pack(), history: [] });
+  expect(fake.prompts()[0]).toContain("每周可用时段：周一至周五 9–17");
+  await run({ conversationId: conversation.id, text: "加一个", mentions: [], snapshot: snapshot("09:05", ["- wo-1 | 作业 1 | 10-12", "- wo-2 | 作业 2 | 10-16"]), pack: pack(), history: [] });
+  const second = fake.prompts().at(-1)!;
+  expect(second).toContain("快照增量");
+  expect(second).toContain("现在：09:05");
+  expect(second).toContain("打开的任务（id | 标题 | 截止）：\\n- wo-2 | 作业 2 | 10-16");
+  expect(second).toContain("现在：09:00");
+  expect(second).not.toContain("每周可用时段");
+  expect(second).not.toContain("wo-1");
+});
+
 test("「给 Crossline 的话」: a continued thread is told a version it has not seen, once, wrapped as preferences", async () => {
   const { setInstructions } = await import("@crossline/db");
   const { store, conversation } = setup();
