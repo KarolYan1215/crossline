@@ -4,10 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CrosslineStore } from "@crossline/db";
-import { SOURCE_FOLDERS_SETTING, sourceFolderIndexSetting } from "@crossline/core";
+import { SOURCE_FOLDERS_SETTING, SOURCE_SIZE_LIMIT, sourceFolderIndexSetting } from "@crossline/core";
 vi.mock("server-only", () => ({}));
 vi.mock("./codex-runtime", () => ({ requestCodexSupervisor: vi.fn(async () => ({})), CodexSupervisorRequestError: class extends Error {} }));
-import { removeUploadedSource, restoreUploadedSource, saveSourceFiles, UNDO_WINDOW_MS } from "./sources";
+import { formFiles, removeUploadedSource, restoreUploadedSource, saveSourceFiles, UNDO_WINDOW_MS, UPLOAD_REQUEST_MAX_BYTES, uploadTooLarge } from "./sources";
 import { unfiledFiles } from "./file-belonging";
 import { TEST_CTX } from "./test-support";
 
@@ -92,4 +92,31 @@ test("the same content another workspace uploaded keeps its copy; a folder's fil
   store.setSetting(ws, SOURCE_FOLDERS_SETTING, JSON.stringify([{ id: "f1", path: "/home/x/notes", label: "notes", addedAt: "2026-10-01T00:00:00Z", lines: [], linesBy: "model" }]));
   store.setSetting(ws, sourceFolderIndexSetting("f1"), JSON.stringify({ "b.txt": { documentId: second!.id, size: 1, mtimeMs: 1 } }));
   expect(removeUploadedSource(TEST_CTX, second!.id)).toEqual({ ok: false, code: "SOURCE_FROM_FOLDER" });
+});
+
+test("an upload over the limit is refused by its Content-Length before the form is read, and a file over its kind's limit is never read", async () => {
+  const request = (bytes: number) => new Request("https://app.crossline.lol/api/onboarding/sources", { method: "POST", headers: { "content-length": String(bytes) } });
+  expect(uploadTooLarge(request(UPLOAD_REQUEST_MAX_BYTES), TEST_CTX)).toBeUndefined();
+  expect(uploadTooLarge(request(UPLOAD_REQUEST_MAX_BYTES + 1), TEST_CTX)).toMatchObject({ code: "SOURCE_TOO_LARGE", message: expect.not.stringContaining("电脑上") });
+  const form = new FormData();
+  form.append("file", new File([new Uint8Array(SOURCE_SIZE_LIMIT.text + 1)], "big.txt", { type: "text/plain" }));
+  form.append("file", new File(["一行"], "small.md", { type: "text/markdown" }));
+  const read = vi.spyOn(File.prototype, "arrayBuffer");
+  const files = await formFiles(form);
+  expect(read).toHaveBeenCalledTimes(1);
+  read.mockRestore();
+  expect(files.map((file) => [file.fileName, file.size, file.buffer.byteLength])).toEqual([["big.txt", SOURCE_SIZE_LIMIT.text + 1, 0], ["small.md", 6, 6]]);
+  const saved = saveSourceFiles(TEST_CTX, files);
+  if (!saved.ok) throw new Error(saved.message);
+  expect(saved.refused).toMatchObject([{ fileName: "big.txt", code: "SOURCE_TOO_LARGE" }]);
+  expect(saved.refused[0]!.message).not.toContain("电脑上");
+});
+
+test("on the hosted site a size refusal says a large file goes into Crossline on the computer", () => {
+  vi.stubEnv("CROSSLINE_PUBLIC_BETA", "1");
+  const hint = "大文件请在电脑上的 Crossline 里加：转写和读取在电脑上做，只上传文字。";
+  const saved = saveSourceFiles(TEST_CTX, [{ fileName: "talk.m4a", mediaType: "audio/mp4", buffer: Buffer.alloc(0), size: SOURCE_SIZE_LIMIT.audio + 1 }]);
+  expect(saved).toMatchObject({ ok: false, code: "SOURCE_TOO_LARGE", message: expect.stringContaining(hint) });
+  const request = new Request("https://app.crossline.lol/api/conversation/files", { method: "POST", headers: { "content-length": String(UPLOAD_REQUEST_MAX_BYTES + 1) } });
+  expect(uploadTooLarge(request, TEST_CTX)?.message).toContain(hint);
 });

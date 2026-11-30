@@ -79,6 +79,31 @@ function notBefore(at: string, floor: string | undefined): string {
   return floor && Date.parse(at) < Date.parse(floor) ? floor : at;
 }
 
+/**
+ * The tables a snapshot dumps raw, in order. `events` and `milestones` are also in the snapshot's typed copy on purpose: the typed copy
+ * parses payloads for humans, the raw copy is what rebuilds the table without the importer needing to know a single column name.
+ * `exportCoversEveryTable` keeps this list honest.
+ */
+export const EXPORT_TABLES = [
+  "events", "milestones",
+  "captures", "capture_attachments",
+  "milestone_relations",
+  "work_orders", "executions", "evidence_claims", "plan_versions",
+  "materials",
+  "energy_observations", "external_bindings",
+  "capacity_commitments", "duration_observations",
+  "assistant_threads", "assistant_attachments", "milestone_templates",
+  "workspace_projects", "source_documents", "onboarding_sessions", "onboarding_messages", "profile_facts",
+  "diligence_reports", "milestone_anchors", "model_usage", "activity_segments", "waiting_items",
+  "task_step_plans", "task_steps", "preference_entries", "learned_archetypes", "conversations", "conversation_messages", "beta_invites", "evidence_sentences", "question_ledger", "workspace_counters", "domain_records",
+  "run_lessons", "record_evidence", "opportunities", "wealth_accounts", "wealth_snapshots", "wealth_holdings",
+  "workflows", "workflow_files", "workflow_versions", "workflow_threads", "workflow_turns",
+  // Consent state is part of the ledger: a restore that silently re-enables collection is not a restore.
+  "settings",
+  "principals", "workspaces", "workspace_members", "tailscale_bindings", "device_leases", "audit_events"
+] as const;
+export type ExportTable = (typeof EXPORT_TABLES)[number];
+
 export class CrosslineStore {
   readonly #db: Database.Database;
   /**
@@ -3127,50 +3152,30 @@ export class CrosslineStore {
     }));
   }
 
+  /**
+   * One table of `EXPORT_TABLES` as a snapshot dumps it. Read one table at a time by the device mirror, which streams them instead of
+   * holding the whole ledger (and the typed copies `exportSnapshot` adds) at once.
+   */
+  exportTable(workspaceId: string, tableName: ExportTable): Array<Record<string, string | number | null>> {
+    type Row = Record<string, string | number | null>;
+    // `principals`/`workspaces` are not workspace-scoped rows themselves — a principal is scoped by membership, a workspace by its own
+    // id. `ORDER BY rowid` for the same reason `listEvents` uses it: without it SQLite may return rows in any order, so two exports of an
+    // unchanged database would not compare equal.
+    if (tableName === "workspaces") return this.#prepare("SELECT * FROM workspaces WHERE id = ? ORDER BY rowid").all(workspaceId) as Row[];
+    if (tableName === "principals") return this.#prepare(
+      "SELECT * FROM principals WHERE id IN (SELECT principal_id FROM workspace_members WHERE workspace_id = ?) ORDER BY rowid"
+    ).all(workspaceId) as Row[];
+    const rows = this.#prepare(`SELECT * FROM ${tableName} WHERE workspace_id = ? ORDER BY rowid`).all(workspaceId) as Row[];
+    // A window title is the person's own, local, and not part of any backup: what was open stays on the machine.
+    return tableName === "activity_segments" ? rows.map((row) => ({ ...row, title: "" })) : rows;
+  }
+
   exportSnapshot(workspaceId: string): CrosslineSnapshot {
     const planVersions = this.listPlanVersions(workspaceId);
-    // The typed fields below are the readable audit view; this raw dump is what a restore replays.
-    // `events` and `milestones` are duplicated between the two on purpose: the typed copy parses
-    // payloads for humans, the raw copy is what rebuilds the table without the importer needing to
-    // know a single column name. `exportCoversEveryTable` keeps this list honest.
-    const tableNames = [
-      "events", "milestones",
-      "captures", "capture_attachments",
-      "milestone_relations",
-      "work_orders", "executions", "evidence_claims", "plan_versions",
-      "materials",
-      "energy_observations", "external_bindings",
-      "capacity_commitments", "duration_observations",
-      "assistant_threads", "assistant_attachments", "milestone_templates",
-      "workspace_projects", "source_documents", "onboarding_sessions", "onboarding_messages", "profile_facts",
-      "diligence_reports", "milestone_anchors", "model_usage", "activity_segments", "waiting_items",
-      "task_step_plans", "task_steps", "preference_entries", "learned_archetypes", "conversations", "conversation_messages", "beta_invites", "evidence_sentences", "question_ledger", "workspace_counters", "domain_records",
-      "run_lessons", "record_evidence", "opportunities", "wealth_accounts", "wealth_snapshots", "wealth_holdings",
-      "workflows", "workflow_files", "workflow_versions", "workflow_threads", "workflow_turns",
-      // Consent state is part of the ledger: a restore that silently re-enables collection is not a restore.
-      "settings",
-      // `principals`/`workspaces` are not workspace-scoped rows themselves — a principal is scoped by
-      // membership, a workspace by its own id — so they get the two exceptions below instead of the
-      // uniform `WHERE workspace_id = ?` query the rest of this list uses.
-      "principals", "workspaces", "workspace_members", "tailscale_bindings", "device_leases", "audit_events"
-    ] as const;
-    // `ORDER BY rowid` for the same reason `listEvents` uses it: without it SQLite may return rows in
-    // any order, so two exports of an unchanged database would not compare equal.
-    const scopedByWorkspaceId = (tableName: string) =>
-      this.#prepare(`SELECT * FROM ${tableName} WHERE workspace_id = ? ORDER BY rowid`)
-        .all(workspaceId) as Array<Record<string, string | number | null>>;
-    const tableQueries: Record<string, () => Array<Record<string, string | number | null>>> = {
-      workspaces: () => this.#prepare("SELECT * FROM workspaces WHERE id = ? ORDER BY rowid")
-        .all(workspaceId) as Array<Record<string, string | number | null>>,
-      principals: () => this.#prepare(
-        "SELECT * FROM principals WHERE id IN (SELECT principal_id FROM workspace_members WHERE workspace_id = ?) ORDER BY rowid"
-      ).all(workspaceId) as Array<Record<string, string | number | null>>
-    };
+    // The typed fields below are the readable audit view; the raw `tables` dump (`EXPORT_TABLES`) is what a restore replays.
     const tables: Record<string, Array<Record<string, string | number | null>>> = Object.fromEntries(
-      tableNames.map((tableName) => [tableName, (tableQueries[tableName] ?? (() => scopedByWorkspaceId(tableName)))()])
+      EXPORT_TABLES.map((tableName) => [tableName, this.exportTable(workspaceId, tableName)])
     );
-    // A window title is the person's own, local, and not part of any backup: what was open stays on the machine.
-    tables.activity_segments = tables.activity_segments!.map((row) => ({ ...row, title: "" }));
     return {
       schemaVersion: 2,
       exportedAt: new Date().toISOString(),
@@ -3748,6 +3753,11 @@ export class CrosslineStore {
   pruneChanges(days = 7, now = new Date()): number {
     if (!this.#hasTable("row_changes")) return 0;
     return this.#prepare("DELETE FROM row_changes WHERE at < ?").run(new Date(now.getTime() - days * 86_400_000).toISOString()).changes;
+  }
+
+  /** Whether this file writes the change feed: its triggers are installed on the hosted beta only. */
+  hasChangeFeed(): boolean {
+    return Boolean(this.#prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND substr(name, 1, 3) = 'rc_' LIMIT 1").pluck().get());
   }
 
   /** The last number the feed handed out (0 before the first change): what a whole snapshot is taken at. */

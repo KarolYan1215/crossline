@@ -1,5 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as mammoth from "mammoth";
+vi.mock("mammoth", () => ({ convertToHtml: vi.fn(async () => ({ value: "<h2>排版</h2>" })) }));
 import { htmlToBlocks, markdownToBlocks, textToBlocks } from "./doc-blocks";
 import { DocBlocksView } from "./doc-view";
 import { buildPreview, htmlPageText, tablePreview } from "./preview";
@@ -61,6 +63,19 @@ test("previews: Markdown as text, a CSV as cells, a page as its text, a Word fil
   expect(await buildPreview({ fileName: "x.docx", extractedText: "Grading:\n\nHomework" })).toMatchObject({ kind: "doc", from: "text" });
   expect(await buildPreview({ fileName: "x.pdf" })).toMatchObject({ kind: "pdf" });
   expect(await buildPreview({ fileName: "x.pptx" })).toMatchObject({ kind: "none" });
+});
+
+test("a Word file already read is shown from its text on the hosted site, without mammoth; elsewhere mammoth keeps its layout", async () => {
+  const word = { fileName: "x.docx", bytes: new Uint8Array([1, 2, 3]), extractedText: "Grading:\n\nHomework" };
+  expect(await buildPreview(word)).toMatchObject({ kind: "doc", from: "docx", blocks: [{ t: "h" }] });
+  expect(mammoth.convertToHtml).toHaveBeenCalledTimes(1);
+  vi.stubEnv("CROSSLINE_PUBLIC_BETA", "1");
+  try {
+    expect(await buildPreview(word)).toMatchObject({ kind: "doc", from: "text" });
+    expect(mammoth.convertToHtml).toHaveBeenCalledTimes(1);
+    // Not read yet: mammoth is still the only way to show it.
+    expect(await buildPreview({ ...word, extractedText: "" })).toMatchObject({ kind: "doc", from: "docx" });
+  } finally { vi.unstubAllEnvs(); }
 });
 
 test("file names: kinds, scaffolding left out, a header-safe disposition", () => {

@@ -116,10 +116,10 @@
   - `GET /api/device/changes?since=<seq>&wait=<秒>`：设备令牌；有改动立刻返回，没有就最多挂 25 秒，每半秒看一次。每个主键只给一次、给现在的整行（已删的只给主键，`op: "d"`），过滤与整份镜像相同（`mirrorChanges`）；一批最多 500 行，`more: true` 时接着取。`since` 比改动流现有的还早（剪掉了）或比现在还新（账本被换过）时回 `reset: true`，本机重新取整份。
   - 整份镜像带上取它那一刻的 `seq`（ETag 不算它），本机从这个数接着取改动流；同一行在两者之间改了会再发一遍，按主键再写一次无害。
   - 本机在一个事务里按主键写入或删除（`applyMirrorChanges` → `applyRows`，INSERT OR REPLACE），保留本机自己的行、改写工作区 id 和本人 id、记住同一文件的孪生 id（`twins`，存在 `state.json`），表或列不认识时与整份镜像一样报「需要更新这台电脑上的 Crossline」。
-- **托管站：** `GET /api/device/snapshot`，设备令牌（与其他 `/api/device/*` 同一个 `deviceAccess`），返回该账号工作区的 `mirrorSnapshot`（`packages/db/src/mirror.ts`）gzip 压缩，`content-type: application/gzip`。
+- **托管站：** `GET /api/device/snapshot`，设备令牌（与其他 `/api/device/*` 同一个 `deviceAccess`），返回该账号工作区的镜像（格式同 `mirrorSnapshot`，`packages/db/src/mirror.ts`）gzip 压缩，`content-type: application/gzip`。边读边发（2026-11-29：每次轮询都把整本账读进内存、`JSON.stringify` 两遍再 `gzipSync`，托管站 550 MB 的 web 容器二十分钟里内存溢出 18 次）：一次只读一张表（`mirrorTables` → `store.exportTable`），每 200 行序列化一次直接写进 `createGzip`，等对方读走再写下一段。
   - 不发：身份表（principals、workspaces、成员、设备租约、Tailscale 绑定、审计）；机器专属设置 `MACHINE_SETTINGS`（与 `migrate-workspace.ts --keep-settings` 同一份，现在从 `@crossline/db` 导出），但其中属于账号的 `ACCOUNT_SETTINGS`（订阅日历 `calendar.subscriptions`、发布记录 `calendar.published*`、邮箱 `mail.*`、月预算 `model.budget.monthly`）照发（本人 2026-11-29：「改成账号级，两边同步」；整本账搬家时仍留目标自己的，因为它们的密钥在运行它们的那台服务器的密钥库里，本机连上后由托管 worker 读日历和邮件）；所有 `*.token.sha256`；托管站自己的 `device.*`、`node.*` 记账。
-  - ETag 是返回内容的哈希，带 `If-None-Match` 且没变时回 304。没用 `changeToken()`：它随整个文件的任何一次写入都变，连这次请求自己写的 `device.recent` 也算，永远对不上。
-  - 每个工作区每分钟最多发一次完整内容，多了回 429；304 不受限。
+  - ETag 不读任何一行（2026-11-29 起，原来是返回内容的哈希，要先把整份造出来）：安装版本（`CROSSLINE_APP_VERSION`）、迁移级别和这个账号最后一条会发给设备的改动的编号（`mirrorVersion` → `lastTravellingSeq`），带 `If-None-Match` 且没变时回 304。这次请求自己写的 `device.recent`、机器专属设置、别的账号的改动都不发给设备，所以不动它；改动流不装的表（`model_usage`、`beta_invites`）的改动也不动它，改动流本来也不带。没有改动流的账本（托管内测以外）退回 `changeToken()`：每次写入都变，从不回 304，但也不会回一个过时的 304。
+  - 先看 304，再看每个工作区每分钟最多一次完整内容（多了回 429），都在读表之前；304 不受限。
 - **本机：** 拿到 200 就在一个事务里清掉本机这个工作区（`runtimeOwner` 指的那个，也就是 `/device` 页面所属的工作区）的行，再导入镜像（`replaceWorkspaceFrom`）。工作区 id 和本人 id 换成本机的；由 SQLite 编号的 id 重新编号。同一个文件里的其他工作区不动。
 - **本机保留自己的：**
   - 设置：`MACHINE_SETTINGS` 那份（屏幕活动与作息的同意和数据、文件夹授权与索引、运行时机主标记……），加上 Codex/Claude Code 使用记录、录音自动转写的同意和模型提示时间（`mirrorLocalSetting`）；
@@ -158,7 +158,7 @@
 | `attachments` | 代码目录的 `.crossline-attachments/<记一下 id>/<uuid>.<扩展名>`（所有账号共用） | `data/attachments/<记一下 id>/…` | 该账号的某条附件（`capture_attachments.uri`）正指着它；路径正好两段 | `/api/captures/<id>/attachments`（工作台「记一下」的附件） |
 | `outputs` | 助手产出目录（`CROSSLINE_AI_OUTPUT_DIR`，托管站是 `/data/ai-output`）下的 `<运行 id>/…`（所有账号共用） | `data/outputs/<运行 id>/…`：只放托管站的运行，与本机自己的产出目录分开，不会和本机做的运行混在一起 | 该账号自己的一次运行，且账本记的文件夹正是这个 `<运行 id>`；`realpath` 不出这次运行的文件夹；`isSecretPath`（`.env`、密钥等）不给 | `/api/outputs`（产出文件夹与打包下载）、`/api/agent/tasks/<id>/file`、待确认里的助手成果、任务详情的「助手产出」 |
 
-- **托管站：** `GET /api/device/file?kind=<类>&path=<相对路径>`，只认设备令牌（`deviceAccess`，与 `/api/device/changes` 同一套，计入每小时 3600 次），只答令牌账号的文件。路径只能是普通的相对段（`deviceFilePath`：没有 `..`、盘符、反斜杠、控制字符），解析后（`realpath` 也一样）必须还在这一类的文件夹里；`secrets`、`auth`、`codex-home`、`browser-profiles`、`telemetry` 等不在任何一类里，问不到。最大 64 MB。GET，不在 CSRF 发现式测试的范围里。
+- **托管站：** `GET /api/device/file?kind=<类>&path=<相对路径>`，只认设备令牌（`deviceAccess`，与 `/api/device/changes` 同一套，计入每小时 3600 次），只答令牌账号的文件。路径只能是普通的相对段（`deviceFilePath`：没有 `..`、盘符、反斜杠、控制字符），解析后（`realpath` 也一样）必须还在这一类的文件夹里；`secrets`、`auth`、`codex-home`、`browser-profiles`、`telemetry` 等不在任何一类里，问不到。最大 64 MB，从磁盘边读边发（`createReadStream`，带 `content-length`；2026-11-29 前整个读进内存）。GET，不在 CSRF 发现式测试的范围里。
 - **本机 worker：** `POST /v1/device/file`（能力令牌，只有机主的工作区，`apps/worker/src/device/files.ts` `fetchDeviceFile`）带设备令牌去取，写到本机数据目录的同一位置（先写 `.part` 再改名，页面读不到半个文件）；同一文件同时被要两次只取一次。令牌只在 worker 手里；出站只到已连接的托管站，与改动流同一个地址。
 - **工作区 id：** 托管站按令牌找自己的工作区，请求里不带 id；画像文件夹在本机按本机的工作区 id 命名。文件和任务的 id 两边相同（孪生文件本来就在本机）。账本里的 `uri` 是托管站的路径，本机按 `sources/`、`materials/`（或 `.crossline-materials/`）、`.crossline-attachments/` 之后的部分找（`deviceFileRelative`）；助手产出按运行 id 找。
 - **本机网页：** 已连接时（`replicaLinked`：有 `device/link.json` 且不是托管 beta），这几个读取在本机没有这个文件时请 worker 取一次再读（`apps/web/lib/replica-files.ts` `replicaFile`）；托管站没有的文件 5 分钟内不再问，托管站或 worker 连不上时 30 秒。小帮手选的形象（`portrait.figure`）在已连接的本机上不因为文件还没到就作废（`chosenFigure`），头像请求到达时才取。教程每次重建整个文件夹重写，所以 `materials` 比最近一次 `manualbook_built` 旧的本机副本会再取一次，取不到时用旧的。

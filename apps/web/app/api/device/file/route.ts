@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createReadStream, existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { DEVICE_FILE_MAX_BYTES, deviceFileFolder, deviceFilePath, isSecretPath, type DeviceFileKind } from "@crossline/core";
 import { listAgentTasks } from "@crossline/db";
@@ -64,5 +65,7 @@ export async function GET(request: Request) {
     size = stat.size;
   } catch { return notFound(); }
   if (size > DEVICE_FILE_MAX_BYTES) return Response.json({ ok: false, code: "DEVICE_FILE_TOO_LARGE" }, { status: 413 });
-  return new Response(new Uint8Array(readFileSync(file)), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  // Streamed from disk: a file of up to 64 MB read whole into the hosted web container's memory was one of its out-of-memory causes.
+  return new Response(Readable.toWeb(createReadStream(file)) as unknown as ReadableStream<Uint8Array>, { headers: { "content-type": "application/octet-stream",
+    "content-length": String(size), "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { resolveAccessContext } from "../../../../lib/access-guard";
 import { isCrossSiteWrite } from "../../../../lib/same-origin";
-import { formFiles, uploadSources } from "../../../../lib/sources";
+import { formFiles, uploadSources, uploadTooLarge } from "../../../../lib/sources";
 import { getStore } from "../../../../lib/crossline";
 
 const MAX_FILES = 12;
@@ -17,6 +17,8 @@ export async function POST(request: Request) {
   const access = await resolveAccessContext(request);
   if ("response" in access) return access.response;
   const { ctx } = access;
+  const tooLarge = uploadTooLarge(request, ctx);
+  if (tooLarge) return NextResponse.json({ ok: false, ...tooLarge, refused: [] }, { status: 413 });
   const form = await request.formData().catch(() => null);
   if (!form) return NextResponse.json({ ok: false, code: "INVALID_UPLOAD" }, { status: 400 });
   const files = form.getAll("file").filter((entry): entry is File => entry instanceof File);

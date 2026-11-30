@@ -1,3 +1,4 @@
+import { isHostedBeta } from "../../lib/hosting";
 import { htmlToBlocks, textToBlocks, type DocBlock } from "./doc-blocks";
 import { materialKind, type MaterialKind } from "./kinds";
 
@@ -68,7 +69,10 @@ export async function buildPreview(input: { fileName: string; bytes?: Uint8Array
   }
   if (kind === "csv") return tablePreview(text(), /\.tsv$/i.test(input.fileName) ? "\t" : ",");
   if (kind === "docx") {
-    if (input.bytes) {
+    // On the hosted site a document already read is shown from that text: mammoth unpacking a Word file of up to 25 MB on every view ran
+    // inside the web container that kept running out of memory (2026-11-29). The installed app keeps the original layout.
+    const fromText = isHostedBeta() && Boolean(input.extractedText?.trim());
+    if (input.bytes && !fromText) {
       try {
         const mammoth = await import("mammoth");
         const { value } = await mammoth.convertToHtml({ buffer: Buffer.from(input.bytes) });

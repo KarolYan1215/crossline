@@ -231,9 +231,10 @@ function ProvideBox({ workOrderId, step, onStatus }: { workOrderId: string; step
     const form = new FormData();
     form.set("stepId", step.id);
     for (const file of files) form.append("file", file);
-    const ok = await fetch(`/api/work-orders/${encodeURIComponent(workOrderId)}/steps/provide`, { method: "POST", body: form }).then((response) => response.ok).catch(() => false);
+    const response = await fetch(`/api/work-orders/${encodeURIComponent(workOrderId)}/steps/provide`, { method: "POST", body: form }).catch(() => undefined);
     setBusy(false);
-    if (!ok) { onStatus(t("未能上传，请重试")); return; }
+    // A refusal says why (a file over the limit; on the hosted site, where a large file goes instead).
+    if (!response?.ok) { const body = await response?.json().catch(() => undefined) as { message?: string } | undefined; onStatus(body?.message || t("未能上传，请重试")); return; }
     location.reload();
   };
   const none = async () => {
