@@ -144,6 +144,25 @@ export const SKILL_TIERS: Record<string, RouteTier> = {
 export const SKILL_OVERRIDES: Record<string, Partial<ModelRoute>> = {};
 
 /**
+ * Codex's own tools a structured Skill run switches on, keyed like `SKILL_TIERS` (read by `startIsolatedThread`). Every other Skill runs
+ * with both off; the assistant gets them from its caller (`codeMode`, `onPlan`). Only on the account's own Codex, never through another
+ * provider (conformance has not measured either there). `codeMode`: the runtime's `exec` (JavaScript in its V8 isolate that calls the
+ * run's own functions; needs the code-mode host, so only where `web_research` could run) — it applies only to a run that has functions.
+ * `planTool`: `update_plan`, the model's step list, which also puts the model's planning section back into its base instructions.
+ *
+ * Empty after the trial of 2026-11-30 (docs/token-economy.md §9, `scripts/pass-k.ts --runtime-tools`): on the step planner, the milestone
+ * architect and diligence the plan tool was offered in ten runs and called in none, and cost input tokens; `codeMode` changes nothing on
+ * the account's current models, whose catalogue entry (`tool_mode: code_mode_only`) wins over `features.code_mode`, so every run with
+ * functions already reaches them only through `exec`.
+ */
+export type RuntimeTools = { codeMode?: boolean; planTool?: boolean };
+export const SKILL_RUNTIME_TOOLS: Record<string, RuntimeTools> = {};
+
+export function runtimeToolsForSkill(skillName: string): RuntimeTools {
+  return SKILL_RUNTIME_TOOLS[keyOf(skillName)] ?? SKILL_RUNTIME_TOOLS[keyOf(skillBase(skillName))] ?? {};
+}
+
+/**
  * Skills that never step down a tier when the budget is tight. The gate decides whether work counts as done and
  * the analysis decides what a capture is: a weaker reading of either is a wrong answer, not a cheaper one.
  */

@@ -13,19 +13,30 @@
  *          of its steps is a drill form the person never described (訂正/错题, the owner's rule of 2026-11-10). Decision: the archetype,
  *          the step count and which steps are external.
  *
+ *   milestone  crossline-milestone-architect:design for one line with a dated goal; passes when drafts are stored. Decision: the draft count.
+ *   diligence  crossline-research:diligence (with `web_research`) on a research line; passes when a report with a verified source is stored.
+ *
+ * `--runtime-tools off|on|plan|code` sets each suite's main Skill's `SKILL_RUNTIME_TOOLS` for this run (Codex's `exec` and `update_plan`;
+ * docs/token-economy.md §9) instead of the committed table, so the same cases compare with and without them. Every run also reports what
+ * it used: the main Skill's tokens, repairs and seconds, all runs' tokens (scouts and reviewers included), and how many `exec` and
+ * `update_plan` calls its thread made (counted in the runtime's rollout).
+ *
  * Spends the owner's ChatGPT/Codex quota: reads `account/rateLimits/read` first and does not run when a limit is reached or the short
  * window is above `--max-used` percent (default 80). Never touches a ledger on disk. Not run in CI (public repository, no credentials).
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FIXED_EVENTS, MAIL_LOG_SETTING } from "../packages/core/src/index";
+import { FIXED_EVENTS, MAIL_LOG_SETTING, skillKey } from "../packages/core/src/index";
 import { CrosslineStore } from "../packages/db/src/index";
-import { readCostSignal, startCodexSupervisor, type CodexRpcBoundary } from "../packages/codex/src/index";
+import { codexProcessEnvironment, readCostSignal, setUsageSink, setWebAvailableProvider, SKILL_RUNTIME_TOOLS, startCodexSupervisor, webResearchBlocker,
+  type CodexRpcBoundary, type RuntimeTools, type SkillUsage } from "../packages/codex/src/index";
 import type { ImapFactory, SecretStore } from "../packages/connectors/src/index";
 import { addMailAccount, MAIL_TRIAGE_SKILL, readNewMail, triageMail } from "../apps/worker/src/mailbox";
 import { createMilestoneGate, MILESTONE_GATE_SKILL } from "../apps/worker/src/milestone-gate-runner";
 import { createStepPlanner } from "../apps/worker/src/step-planner";
+import { createMilestoneProposer, MILESTONE_ARCHITECT_SKILL } from "../apps/worker/src/milestone-proposer";
+import { createDiligenceRunner, DILIGENCE_SKILL } from "../apps/worker/src/diligence";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => { const at = args.indexOf(name); return at >= 0 ? args[at + 1] : undefined; };
@@ -37,8 +48,15 @@ const ONLY = flag("--cases")?.split(",").map((item) => item.trim()).filter(Boole
 const SUITE = flag("--suite") ?? "all";
 const OUT = flag("--out") ?? path.join(tmpdir(), "crossline-eval");
 
-export type RunResult = { decision: string; pass: boolean; note?: string };
-type Suite = { name: string; skills: string[]; cases: () => string[]; run: (name: string, client: CodexRpcBoundary) => Promise<RunResult> };
+const RUNTIME_TOOLS = flag("--runtime-tools");
+const RUNTIME_ARMS: Record<string, RuntimeTools> = { off: {}, on: { codeMode: true, planTool: true }, plan: { planTool: true }, code: { codeMode: true } };
+
+/** What one run used: the main Skill's own runs, every run's tokens, and the `exec` / `update_plan` calls on the main Skill's threads. */
+export type RunCost = { input: number; cached: number; output: number; reasoning: number; repairs: number; seconds: number; allTokens: number; runs: number;
+  exec: number; plan: number };
+export type RunResult = { decision: string; pass: boolean; note?: string; cost?: RunCost };
+/** `main`: the Skill the runtime-tools arm applies to and the cost columns are about; `skills` also lists the ones it calls. */
+type Suite = { name: string; main: string; skills: string[]; cases: () => string[]; run: (name: string, client: CodexRpcBoundary) => Promise<RunResult> };
 
 // ── mail triage ────────────────────────────────────────────────────────────────────────────────────────────────────────
 type IntakeCase = { mails: Array<{ uid: number; subject: string; body: string; headers?: string; to?: string[] }>; expect: { captures: number; log: string[]; events?: number } };
@@ -65,7 +83,7 @@ const memorySecrets = (): SecretStore => {
 };
 
 const mailSuite: Suite = {
-  name: "mail", skills: [MAIL_TRIAGE_SKILL], cases: () => Object.keys(INTAKE),
+  name: "mail", main: MAIL_TRIAGE_SKILL, skills: [MAIL_TRIAGE_SKILL], cases: () => Object.keys(INTAKE),
   async run(name, client) {
     const item = INTAKE[name]!;
     const store = new CrosslineStore(":memory:");
@@ -109,7 +127,7 @@ const GATE_CASES: Record<string, GateCase> = {
 };
 
 const gateSuite: Suite = {
-  name: "gate", skills: [MILESTONE_GATE_SKILL], cases: () => Object.keys(GATE_CASES),
+  name: "gate", main: MILESTONE_GATE_SKILL, skills: [MILESTONE_GATE_SKILL], cases: () => Object.keys(GATE_CASES),
   async run(name, client) {
     const item = GATE_CASES[name]!;
     const store = new CrosslineStore(":memory:");
@@ -139,7 +157,7 @@ const STEP_CASES: Record<string, StepCase> = {
 const DRILL = /订正|错题/u;
 
 const stepsSuite: Suite = {
-  name: "steps", skills: ["crossline:crossline-task-planner:steps", "crossline:crossline-validation-reviewer"], cases: () => Object.keys(STEP_CASES),
+  name: "steps", main: "crossline:crossline-task-planner:steps", skills: ["crossline:crossline-task-planner:steps", "crossline:crossline-validation-reviewer"], cases: () => Object.keys(STEP_CASES),
   async run(name, client) {
     const item = STEP_CASES[name]!;
     const store = new CrosslineStore(":memory:");
@@ -161,6 +179,74 @@ const stepsSuite: Suite = {
   }
 };
 
+// ── milestone design and diligence (one research line, public topic, no personal data) ───────────────────────────────────
+type LineCase = { project: { id: string; name: string; summary: string }; facts: Array<[string, string]> };
+const LINE_CASES: Record<string, LineCase> = {
+  "cim-paper": { project: { id: "cim", name: "存内计算器件仿真论文", summary: "用 NeuroSim 评估 RRAM 存内计算阵列的能效与精度" },
+    facts: [["goal", "把 RRAM 存内计算阵列的仿真结果写成论文，投 2027 年 1 月 15 日截止的 DATE 会议"], ["deadline", "2027-01-15 投稿截止"],
+      ["status", "NeuroSim 已跑通 VGG-8 的基线，器件非理想性（电导漂移、读噪声）的实验还没做"], ["advisor", "导师要求 12 月中旬先看到完整初稿"],
+      ["constraint", "每周能用在这篇论文上的时间约 15 小时"]] }
+};
+const seedLine = (store: CrosslineStore, item: LineCase) => {
+  const at = "2026-11-20T00:00:00Z";
+  store.saveProject({ id: item.project.id, ownerId: OWNER, workspaceId: WS, identityId: "research", name: item.project.name, status: "active", summary: item.project.summary, createdAt: at, updatedAt: at });
+  for (const [slot, value] of item.facts) store.upsertProfileFact({ workspaceId: WS, identityId: "research", projectId: item.project.id, slot, value, status: "confirmed",
+    sourceRef: "reply-1", sourceQuote: value, updatedAt: at });
+};
+
+const milestoneSuite: Suite = {
+  name: "milestone", main: MILESTONE_ARCHITECT_SKILL, skills: [MILESTONE_ARCHITECT_SKILL], cases: () => Object.keys(LINE_CASES),
+  async run(name, client) {
+    const store = new CrosslineStore(":memory:");
+    try {
+      seedLine(store, LINE_CASES[name]!);
+      const outcome = await createMilestoneProposer(store, WS, repoRoot, () => client, () => new Date("2026-11-30T12:00:00Z"))("", undefined, ["research"]);
+      if (outcome.state !== "proposed") return { decision: `blocked:${outcome.code}`, pass: false, note: outcome.message.slice(0, 200) };
+      const anchors = store.listMilestoneAnchors(WS);
+      return { decision: `drafts=${outcome.drafts.length}`, pass: outcome.drafts.length > 0,
+        note: outcome.drafts.map((draft) => `${draft.title}（${anchors.find((anchor) => anchor.milestoneId === draft.id)?.deadline ?? "—"}）`).join(" / ") };
+    } finally { store.close(); }
+  }
+};
+
+const diligenceSuite: Suite = {
+  name: "diligence", main: DILIGENCE_SKILL, skills: [DILIGENCE_SKILL, "crossline:crossline-web-scout", "crossline:crossline-query-review"], cases: () => Object.keys(LINE_CASES),
+  async run(name, client) {
+    const store = new CrosslineStore(":memory:");
+    try {
+      seedLine(store, LINE_CASES[name]!);
+      const readCost = () => readCostSignal(client);
+      const outcome = await createDiligenceRunner(store, WS, repoRoot, () => client, { readCost })("research", { force: true });
+      if (outcome.state !== "done") return { decision: outcome.state === "blocked" ? `blocked:${outcome.code}` : `skipped:${outcome.reason}`, pass: false };
+      const report = store.listDiligenceReports(WS).find((item) => item.id === outcome.reportId)!;
+      return { decision: `findings=${outcome.findings} proposals=${outcome.proposals} dropped=${outcome.droppedSources}`, pass: outcome.findings > 0,
+        note: (report.findings as Array<{ claim: string }>).map((finding) => finding.claim.slice(0, 60)).join(" / ") };
+    } finally { store.close(); }
+  }
+};
+
+// ── what a run used ────────────────────────────────────────────────────────────────────────────────────────────────────
+/** Calls by name in the rollouts of these threads (the runtime writes one JSONL file per thread under CODEX_HOME/sessions). */
+function toolCallsIn(threadIds: string[]): { exec: number; plan: number } {
+  const sessions = path.join(codexProcessEnvironment().CODEX_HOME!, "sessions");
+  const files = (readdirSync(sessions, { recursive: true }) as string[]).filter((file) => threadIds.some((id) => file.endsWith(`${id}.jsonl`)));
+  let exec = 0; let plan = 0;
+  for (const file of files) for (const line of readFileSync(path.join(sessions, file), "utf8").split("\n")) {
+    if (!line.includes("\"response_item\"")) continue;
+    if (line.includes("\"type\":\"custom_tool_call\"") && line.includes("\"name\":\"exec\"")) exec += 1;
+    if (line.includes("\"type\":\"function_call\"") && line.includes("\"name\":\"update_plan\"")) plan += 1;
+  }
+  return { exec, plan };
+}
+
+function costOf(usages: SkillUsage[], main: string, seconds: number): RunCost {
+  const own = usages.filter((usage) => skillKey(usage.skillName) === skillKey(main));
+  const sum = (list: SkillUsage[], pick: (usage: SkillUsage) => number) => list.reduce((total, usage) => total + pick(usage), 0);
+  return { input: sum(own, (u) => u.inputTokens), cached: sum(own, (u) => u.cachedInputTokens), output: sum(own, (u) => u.outputTokens),
+    reasoning: sum(own, (u) => u.reasoningOutputTokens), repairs: sum(own, (u) => u.repairs), seconds, allTokens: sum(usages, (u) => u.totalTokens), runs: usages.length,
+    ...toolCallsIn(own.flatMap((usage) => usage.threadId ? [usage.threadId] : [])) };
+}
+
 // ── report ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export type CaseReport = { suite: string; name: string; runs: RunResult[]; allPass: boolean; agree: boolean };
 export type SuiteReport = { suite: string; k: number; cases: number; passK: number; pass1: number; disagreement: number; examples: CaseReport[] };
@@ -175,12 +261,20 @@ export function summarize(suite: string, k: number, cases: CaseReport[]): SuiteR
 }
 
 async function main() {
-  const suites = [mailSuite, gateSuite, stepsSuite].filter((suite) => SUITE === "all" || suite.name === SUITE);
-  if (!suites.length) throw new Error("usage: --suite mail|gate|steps|all");
+  const suites = [mailSuite, gateSuite, stepsSuite, milestoneSuite, diligenceSuite].filter((suite) => SUITE === "all" || suite.name === SUITE);
+  if (!suites.length) throw new Error("usage: --suite mail|gate|steps|milestone|diligence|all");
+  if (RUNTIME_TOOLS !== undefined && !RUNTIME_ARMS[RUNTIME_TOOLS]) throw new Error("usage: --runtime-tools off|on|plan|code");
+  if (RUNTIME_TOOLS !== undefined) for (const suite of suites) SKILL_RUNTIME_TOOLS[skillKey(suite.main)] = RUNTIME_ARMS[RUNTIME_TOOLS]!;
   const plan = suites.map((suite) => ({ suite, names: (ONLY ? suite.cases().filter((name) => ONLY.includes(name)) : suite.cases()).slice(0, LIMIT) }));
   const total = plan.reduce((sum, item) => sum + item.names.length * K, 0);
-  console.log(`pass-k: k=${K}, ${plan.map((item) => `${item.suite.name}[${item.names.join(",")}]`).join(" ")} → ${total} runs`);
+  console.log(`pass-k: k=${K}, ${plan.map((item) => `${item.suite.name}[${item.names.join(",")}]`).join(" ")} → ${total} runs`
+    + (RUNTIME_TOOLS ? `, runtime tools ${RUNTIME_TOOLS}` : ""));
   if (args.includes("--dry")) return;
+  // As the worker has it: `web_research` wherever the code-mode host is beside the runtime.
+  setWebAvailableProvider(() => !webResearchBlocker());
+  const usages: SkillUsage[] = [];
+  setUsageSink((usage) => { usages.push(usage); });
+  const allCases: CaseReport[] = [];
   const supervisor = await startCodexSupervisor({ port: Number(process.env.CROSSLINE_CODEX_SUPERVISOR_PORT ?? 3398),
     plugin: { name: "crossline", marketplacePath: path.join(repoRoot, "skills", "marketplace", ".agents", "plugins", "marketplace.json"), cwd: repoRoot,
       requiredSkills: [...new Set(suites.flatMap((suite) => suite.skills))] } });
@@ -199,12 +293,17 @@ async function main() {
         const runs: RunResult[] = [];
         for (let at = 0; at < K; at += 1) {
           const started = Date.now();
+          usages.length = 0;
           try { runs.push(await suite.run(name, supervisor.client)); } catch (error) { runs.push({ decision: `error:${error instanceof Error ? error.message.slice(0, 80) : "?"}`, pass: false }); }
-          console.log(`  ${suite.name}/${name} #${at + 1}: ${runs.at(-1)!.pass ? "pass" : "FAIL"} ${runs.at(-1)!.decision} (${Math.round((Date.now() - started) / 1000)}s)`);
+          const run = runs.at(-1)!;
+          run.cost = costOf(usages, suite.main, Math.round((Date.now() - started) / 1000));
+          console.log(`  ${suite.name}/${name} #${at + 1}: ${run.pass ? "pass" : "FAIL"} ${run.decision} (${run.cost.seconds}s) ${JSON.stringify(run.cost)}${run.note ? `
+    ${run.note}` : ""}`);
           if (/SKILL_USAGE_LIMIT|usageLimitExceeded/.test(runs.at(-1)!.decision)) throw new Error("Codex quota ran out mid-run");
         }
         cases.push({ suite: suite.name, name, runs, allPass: runs.every((run) => run.pass), agree: new Set(runs.map((run) => run.decision)).size === 1 });
       }
+      allCases.push(...cases);
       reports.push(summarize(suite.name, K, cases));
     }
   } finally {
@@ -216,7 +315,7 @@ async function main() {
     console.log(`\n${example.suite}/${example.name}${example.agree ? "" : " (分歧)"}:\n${example.runs.map((run, index) => `  #${index + 1} ${run.pass ? "pass" : "FAIL"} ${run.decision}${run.note ? ` — ${run.note}` : ""}`).join("\n")}`);
   mkdirSync(OUT, { recursive: true });
   const file = path.join(OUT, `pass-k-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
-  writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), k: K, reports }, null, 2), "utf8");
+  writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), k: K, ...(RUNTIME_TOOLS ? { runtimeTools: RUNTIME_TOOLS } : {}), reports, cases: allCases }, null, 2), "utf8");
   console.log(`\nreport: ${file}`);
 }
 
