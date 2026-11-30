@@ -368,6 +368,7 @@
   "Codex 长时间没有任何输出，已中断重发仍无响应；稍后重试。": "Codex gave no output for a long time and did not respond after being resent; try again later.",
   "Codex 运行时已退出；恢复后可重试。": "The Codex runtime exited; try again once it is back.",
   "Codex 里这段对话已经不存在（运行时重启过）；需要开一段新的。": "This conversation no longer exists in Codex (the runtime restarted); a new one is needed.",
+  "这次要读的材料太多，超出了 Codex 单次输入的上限；这不是操作上的问题，重试也会一样。已记录，开发者会改成按需读取。": "There was too much material to read this time: it is over the most Codex takes in one input. Nothing was done wrong, and trying again would end the same way. It has been noted, and the developers will change it to read the material as needed.",
   "已取消；未开始运行。": "Canceled; the run did not start.",
   "产物计划 {{artifact}}": "Artifact plan {{artifact}}",
   "不采用「{{from}}」供「{{to}}」的飞轮关系（{{why}}）": "Do not use the flywheel link from \"{{from}}\" to \"{{to}}\" ({{why}})",
