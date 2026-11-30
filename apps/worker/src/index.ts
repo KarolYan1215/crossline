@@ -44,7 +44,7 @@ import { createRemoteService } from "./remote-service";
 import { computerInboxPass } from "./recording-inbox";
 import { createRemoteBrowsers } from "./remote-browser";
 import { localeOf, tOfWorkspace } from "./locale";
-import { createConcierge, type ConciergeRequest } from "./concierge";
+import { createConcierge, tellWithdrawn, type ConciergeRequest } from "./concierge";
 import { createMilestoneGate } from "./milestone-gate-runner";
 import { createMilestoneConversation, createMilestoneProposer } from "./milestone-proposer";
 import { createGoalBackplanner } from "./goal-backplanner";
@@ -1020,6 +1020,8 @@ if (!capabilitySecret) {
     splitGoals: (workspaceId) => goalSplitPass(workspaceId),
     conciergeTurn: (workspaceId, request, signal) => { enterUsageWorkspace(workspaceId);
       return createConcierge(analysisStore, workspaceId, repoRoot, () => accountClient(workspaceId))(request as unknown as ConciergeRequest, signal); },
+    // The person withdrew one exchange of 小帮手 (2026-11-30): its thread is told on the account's own runtime.
+    conciergeWithdrawn: (client, workspaceId, request) => tellWithdrawn(analysisStore, workspaceId, client ? accountClient(workspaceId) : undefined, request),
     analyzeCapture: (client, id, signal, workspaceId) => getCaptureAnalyzer(workspaceId)(client, id, signal),
     // `workspaceId` is the real caller's, from its own verified capability token — not a hardcoded
     // constant, which is what left milestone proposal and goal backplanning invisible to any real

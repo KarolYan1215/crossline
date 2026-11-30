@@ -124,11 +124,19 @@ test("a run on a Skill's own model that needed a repair is run again on the prov
   const options = { skillName: "crossline:crossline-goal-backplanner:title", cwd: "C:\\repo", developerInstructions: "x", outputSchema: TASK_TITLES_SCHEMA,
     prepareInput: () => ({}), validateOutput: (output: unknown) => validateTaskTitles(output, ["t1"]), onAudit: () => {} };
   enterUsageWorkspace(workspaceId);
-  // First answer is not JSON (a rejection), the repair passes on the cheap model; the redo on the main model is the answer kept.
+  // First answer is not JSON (a rejection), the repair passes on the cheap model; the redo on the main model is the answer kept. It is one
+  // more turn on the same thread naming the main model (2026-11-30), so the input is not sent again.
   const runtime = fakeRuntime(["不是 JSON", valid("便宜模型的标题"), valid("整理 ECE 555 笔记")], "crossline:crossline-goal-backplanner:title", { threadResponse: {} });
   const result = await runCodexSkill(runtime.rpc, {}, { ...options, redoOnRepair: true });
   expect(result).toMatchObject({ ok: true, output: { titles: [{ title: "整理 ECE 555 笔记" }] }, audit: { redone: { repairs: 1 } } });
-  expect(runtime.threadStarts().map((start) => start.model)).toEqual(["cheap", "main"]);
+  expect(runtime.threadStarts().map((start) => start.model)).toEqual(["cheap"]);
+  expect(runtime.turnParams().map((params) => [params.threadId, params.model])).toEqual([["thread-1", "cheap"], ["thread-1", "cheap"], ["thread-1", "main"]]);
+  expect(runtime.prompts().at(-1)).toContain("answer the original request again");
+  // A thread the runtime has let go by then: the redo starts afresh on the main model, as before.
+  const gone = fakeRuntime(["不是 JSON", valid("便宜模型的标题"), valid("整理 ECE 555 笔记")], "crossline:crossline-goal-backplanner:title",
+    { threadResponse: {}, unloadedThreads: ["thread-1"] });
+  expect(await runCodexSkill(gone.rpc, {}, { ...options, redoOnRepair: true })).toMatchObject({ ok: true, audit: { redone: { repairs: 1 } } });
+  expect(gone.threadStarts().map((start) => start.model)).toEqual(["cheap", "main"]);
   // Passed first time, or without the option: one run on the cheap model.
   const once = fakeRuntime([valid("整理 ECE 555 笔记")], "crossline:crossline-goal-backplanner:title", { threadResponse: {} });
   expect(await runCodexSkill(once.rpc, {}, { ...options, redoOnRepair: true })).toMatchObject({ ok: true });

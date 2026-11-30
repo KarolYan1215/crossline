@@ -148,12 +148,21 @@ export function Conversation({ variant, placeholder, page, threadId, onSent }: {
     for (const name of PENDING_EVENTS) window.dispatchEvent(new Event(name));
   };
 
-  // 「撤回」 on the person's last line (2026-11-29): what its reply did is undone, the line and the reply leave, the words go back into the box.
+  // 「撤回」 on any of the person's lines whose reply is finished (2026-11-29 the last one, 2026-11-30 any one): what its reply did is undone,
+  // the line and the reply leave, the lines after it stay, the words go back into the box.
   const [refill, setRefill] = useState<{ text: string; key: number }>();
-  const lastLine = [...messages].reverse().find((message) => message.role === "person");
-  const withdrawable = !working && !reviewing && lastLine ? lastLine.id : undefined;
+  /** A line's reply: the first one after it, before the person's next line. */
+  const replyOf = (list: MessageView[], id: string) => {
+    const after = list.slice(list.findIndex((message) => message.id === id) + 1);
+    const next = after.findIndex((message) => message.role === "person");
+    return (next < 0 ? after : after.slice(0, next)).find((message) => message.role === "assistant");
+  };
+  const withdrawable = new Set(busy ? [] : messages.filter((message) => message.role === "person").filter((message) => {
+    const reply = replyOf(messages, message.id);
+    return reply && !reply.working && !reply.card?.reviewing;
+  }).map((message) => message.id));
   const withdraw = async (id: string) => {
-    if (!window.confirm(t("撤回这句话？它的回复会一起删掉，回复已经做了的事会撤销；这句话放回输入框。"))) return;
+    if (!window.confirm(t("撤回这句话？它的回复会一起删掉，回复已经做了的事会撤销、还没做的不再执行；之后的对话保留。这句话放回输入框。"))) return;
     setStatus("");
     const response = await fetch("/api/conversation/withdraw", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messageId: id }) })
       .catch(() => undefined);
@@ -164,8 +173,7 @@ export function Conversation({ variant, placeholder, page, threadId, onSent }: {
       return;
     }
     setMessages((list) => {
-      const at = list.findIndex((message) => message.id === id);
-      const reply = list.slice(at + 1).find((message) => message.role === "assistant")?.id;
+      const reply = replyOf(list, id)?.id;
       return list.filter((message) => message.id !== id && message.id !== reply);
     });
     setRefill({ text: body.text ?? "", key: Date.now() });
@@ -181,7 +189,7 @@ export function Conversation({ variant, placeholder, page, threadId, onSent }: {
   // On a page (Today, the return page) a long reply is held to three lines; the full conversation shows it whole.
   const item = (message: MessageView) => <MessageItem key={message.id} message={message} onUpdate={update} choices={choices} compact={variant === "inline" || variant === "block"}
     fresh={fresh.has(message.id)} showSteps={variant === "thread" || variant === "panel"}
-    {...(message.id === withdrawable ? { onWithdraw: () => void withdraw(message.id) } : {})} />;
+    {...(withdrawable.has(message.id) ? { onWithdraw: () => void withdraw(message.id) } : {})} />;
   if (variant === "task" || variant === "block") return <div className="conversation" data-variant={variant}>
     <Composer mode="capture" busy={busy} placeholder={t(placeholder ?? "对该任务的指令或问题：改截止、这一步做完了、记进度、推迟、讲解某一步…")} onSubmit={submit}
       {...(refill ? { refill } : {})}>

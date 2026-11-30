@@ -345,12 +345,19 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
     else { setInsertState(""); setError(t("这条没有送出，可以再试一次。")); }
   };
 
-  // 「撤回」 on the person's last answer (2026-11-29, apps/worker/src/onboarding-withdraw.ts): the round leaves the interview and the ledger,
-  // the words go back into the box. Only between rounds: the worker refuses it while one runs.
-  const lastAnswer = [...messages].reverse().find((message) => message.role === "user");
-  const withdrawable = busy === "" && !background && state?.session && state.session.state !== "complete" ? lastAnswer?.seq : undefined;
+  // 「撤回」 on the person's last answer (2026-11-29) and 「回退到这里」 on an earlier one (2026-11-30, apps/worker/src/onboarding-withdraw.ts):
+  // that round and every later one leave the interview and the ledger, the chosen words go back into the box. Offered on each round's
+  // first message from `withdrawFrom` on (the thread can be reverted before it), only between rounds: the worker refuses it while one runs.
+  const floor = state?.withdrawFrom;
+  const canWithdraw = busy === "" && !background && state?.session && state.session.state !== "complete" && typeof floor === "number";
+  const withdrawSeqs = canWithdraw && typeof floor === "number" ? messages.filter((message, index) => message.role === "user" && message.seq >= floor && messages[index - 1]?.role !== "user")
+    .map((message) => message.seq) : [];
+  const lastStart = withdrawSeqs.at(-1);
   const withdraw = async (fromSeq: number) => {
-    if (!window.confirm(t("撤回这条回答？访谈对它的回复会一起删掉，从中记下的事实、回答过的问题、画像要点也会撤回；被它覆盖掉的旧值不会恢复，已接受的里程碑、画像报告等不受影响。这段话会放回输入框。"))) return;
+    const later = messages.filter((message) => message.seq > fromSeq).length;
+    if (!window.confirm(fromSeq === lastStart
+      ? t("撤回这条回答？访谈对它的回复会一起删掉，从中记下的事实、回答过的问题、画像要点也会撤回；被它覆盖掉的旧值不会恢复，已接受的里程碑、画像报告等不受影响。这段话会放回输入框。")
+      : t("回退到这条回答？它和之后的 {{count}} 条消息（你的回答和访谈的回复）会一起删掉，从中记下的事实、回答过的问题、画像要点也会撤回；被覆盖掉的旧值不会恢复，已接受的里程碑、日期、画像报告等不受影响。这段话会放回输入框。", { count: later }))) return;
     setBusy("withdraw"); setError("");
     const response = await fetch("/api/onboarding/withdraw", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ sessionId: state?.session?.id, fromSeq }) }).catch(() => undefined);
@@ -394,7 +401,8 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
   const renderMessage = (message: Message, folded: boolean) => {
     const turn = asTurn(message);
     if (!turn) return <div className="ob-turn ob-user" key={message.seq} data-user-text><p>{userText(message)}</p>
-      {message.seq === withdrawable && <button type="button" className="ob-btn ob-quiet ob-withdraw" onClick={() => void withdraw(message.seq)}>{t("撤回")}</button>}</div>;
+      {withdrawSeqs.includes(message.seq) && <button type="button" className="ob-btn ob-quiet ob-withdraw" onClick={() => void withdraw(message.seq)}>
+        {message.seq === lastStart ? t("撤回") : t("回退到这里")}</button>}</div>;
     const latest = message.seq === messages.at(-1)?.seq;
     return <div className="ob-turn ob-assistant" key={message.seq}>
       <p className="gen">{turn.reply}</p>

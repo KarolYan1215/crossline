@@ -76,3 +76,34 @@ export function readOnboardingFailure(raw: string | undefined | null): Onboardin
       ? { code: value.code, message: value.message, at: value.at, ...(typeof value.detail === "string" && value.detail ? { detail: value.detail } : {}) } : null;
   } catch { return null; }
 }
+
+/**
+ * The Codex turn an interview round began with, kept with the round's message (onboarding-session.ts): what the person's 「回退到这里」
+ * reverts the dialogue's thread to (`thread/revert` before it). `first`: the round started the thread (a revert before it would leave a
+ * thread without the Skill's first input, so the thread is rebuilt instead). `shown`: the files (`src-N`) the round announced to the thread.
+ */
+export type InterviewRoundTurn = { threadId: string; turnId: string; first?: boolean; shown?: string[] };
+
+/**
+ * The earliest of the person's interview messages 「回退到这里」 may take back (2026-11-30), or undefined when none: the first message of the
+ * earliest round from which every round to the end began on the conversation's current thread, so `thread/revert` can go back before any
+ * of them. A compaction is no boundary: the reverted thread is cut from its rollout before the turn, where the compaction had not happened
+ * yet (vendor/codex thread-store `revert_thread`). Rounds on a thread rebuilt since, or kept before every round's turn was (2026-11-30), end
+ * the run. The messages after the last round (a round that did not finish) can always go.
+ */
+export function interviewWithdrawFloor(messages: ReadonlyArray<{ seq: number; role: string; content: unknown }>, threadId: string | undefined): number | undefined {
+  let floor: number | undefined;
+  let index = messages.length - 1;
+  while (index >= 0 && messages[index]!.role === "user") { floor = messages[index]!.seq; index -= 1; }
+  while (index >= 0 && threadId) {
+    const turn = (messages[index]!.content as { codexTurn?: InterviewRoundTurn } | null)?.codexTurn;
+    if (turn?.threadId !== threadId) break;
+    let start = index;
+    while (start > 0 && messages[start - 1]!.role === "user") start -= 1;
+    if (start === index) break;
+    floor = messages[start]!.seq;
+    if (turn.first) break;
+    index = start - 1;
+  }
+  return floor;
+}

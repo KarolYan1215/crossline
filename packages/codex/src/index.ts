@@ -535,6 +535,8 @@ export async function startCodexSupervisor(options: {
    * actions and question back out. Nothing is written but the conversation's thread id.
    */
   conciergeTurn?: (workspaceId: string, request: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+  /** The person withdrew one exchange of 小帮手 (2026-11-30): the conversation's thread is told with `thread/inject_items`; `{told}`. */
+  conciergeWithdrawn?: (client: CodexRpcBoundary | undefined, workspaceId: string, request: { conversationId: string; said: string; replied: string }) => Promise<unknown>;
   /** Hands a work order to the assistant. Answers at once: the task runs on, and writes its own outcome to the ledger. */
   dispatchAgentTask?: (workspaceId: string, workOrderId: string, category?: string, stepId?: string) => unknown;
   /** A running assistant task's progress so far (commands, changed files, searches), or undefined once it has ended. */
@@ -887,6 +889,22 @@ export async function startCodexSupervisor(options: {
         const controller = new AbortController();
         try { await sendJsonWhenReady(response, () => options.conciergeTurn!(callerWorkspaceId, body, controller.signal)); }
         finally { controller.abort(); }
+        return;
+      }
+      if (request.method === "POST" && pathname === "/v1/conversation/withdrawn" && options.conciergeWithdrawn) {
+        if (request.headers.origin || !request.headers["content-type"]?.startsWith("application/json")) {
+          sendJson(response, 403, { blocker: { code: "CONVERSATION_FORBIDDEN", message: "Use the local Web API" } });
+          return;
+        }
+        // Without the account's Codex the thread cannot be told: the web then lets it go.
+        const rt = await quietModelClient(callerWorkspaceId);
+        const body = await readJsonBody(request, 20_000);
+        if (!body || typeof body.conversationId !== "string" || typeof body.said !== "string") {
+          sendJson(response, 400, { blocker: { code: "CONVERSATION_TURN_INVALID", message: say("缺少会话、内容或上下文") } });
+          return;
+        }
+        await sendJsonWhenReady(response, () => options.conciergeWithdrawn!(rt, callerWorkspaceId,
+          { conversationId: String(body.conversationId), said: String(body.said), replied: typeof body.replied === "string" ? body.replied : "" }));
         return;
       }
       if (request.method === "POST" && pathname === "/v1/tasks/pass" && options.runTaskPass) {

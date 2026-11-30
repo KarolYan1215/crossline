@@ -2,6 +2,7 @@ import "server-only";
 import { NOTES_SESSION } from "@crossline/db";
 import { ACTIONS, type AccessContext } from "@crossline/core";
 import { getStore } from "./crossline";
+import { requestCodexSupervisor } from "./codex-runtime";
 import { tOf } from "./locale";
 import { recentOps, undoOp } from "./undo";
 import type { Card } from "./conversation";
@@ -11,25 +12,28 @@ const WORKING_MS = 16 * 60_000;
 
 export type WithdrawLineOutcome =
   | { ok: true; text: string; undone: string[] }
-  | { ok: false; code: "LINE_NOT_FOUND" | "WITHDRAW_NOT_LAST" | "WITHDRAW_RUNNING" | "UNDO_FAILED" }
+  | { ok: false; code: "LINE_NOT_FOUND" | "WITHDRAW_RUNNING" | "UNDO_FAILED" }
   | { ok: false; code: "WITHDRAW_NOT_UNDOABLE"; blocking: string[] };
 
 /**
- * The person's 「撤回」 of their last line to 小帮手 (2026-11-29): what the reply did is undone (each done item by its operation, through the
- * undo log), the line and its reply leave the conversation, and the thread forgets them — the next turn starts a thread from what the
- * ledger still holds. Refused while the reply is written or looked at again, and refused whole, with the list, when something it did
- * cannot be undone (it had effects outside the app, or its 24 hours are over). Each undo is the ledger's `op.undone`; the deletion itself
- * adds no event (no reader would read it).
+ * The person's 「撤回」 of one exchange with 小帮手 — a line and its reply, anywhere in the conversation (2026-11-29 for the last one; any one
+ * since 2026-11-30): what the reply did is undone (each done item by its operation, through the undo log), what it still offered goes
+ * with its card, the line and its reply leave the conversation, and the lines after it stay. The conversation's thread is kept and told
+ * natively (`thread/inject_items` through the worker, `/v1/conversation/withdrawn`) to treat the two as never said; only when that cannot be
+ * done does the next turn start a thread from what the conversation still holds. Refused while the reply is written or looked at again, and
+ * refused whole, with the list, when something it did cannot be undone (it had effects outside the app, or its 24 hours are over). Each
+ * undo is the ledger's `op.undone`; the deletion itself adds no event (no reader would read it).
  */
-export function withdrawLine(ctx: AccessContext, messageId: string, now = new Date()): WithdrawLineOutcome {
+export async function withdrawLine(ctx: AccessContext, messageId: string, now = new Date()): Promise<WithdrawLineOutcome> {
   const store = getStore();
   const t = tOf(ctx);
   const line = store.getConversationMessage(ctx.workspaceId, messageId);
   if (!line || line.role !== "person") return { ok: false, code: "LINE_NOT_FOUND" };
   const messages = store.listConversationMessages(ctx.workspaceId, line.conversationId);
   const after = messages.slice(messages.findIndex((message) => message.id === line.id) + 1);
-  if (after.some((message) => message.role === "person")) return { ok: false, code: "WITHDRAW_NOT_LAST" };
-  const reply = after.find((message) => message.role === "assistant");
+  // The line's reply: the first one after it, before the person's next line.
+  const next = after.findIndex((message) => message.role === "person");
+  const reply = (next < 0 ? after : after.slice(0, next)).find((message) => message.role === "assistant");
   const card = reply?.payload.card as Card | undefined;
   if ((reply?.payload.working && now.getTime() - Date.parse(reply.createdAt) < WORKING_MS) || card?.reviewing) return { ok: false, code: "WITHDRAW_RUNNING" };
 
@@ -65,7 +69,18 @@ export function withdrawLine(ctx: AccessContext, messageId: string, now = new Da
   for (const note of store.listOnboardingMessages(ctx.workspaceId, NOTES_SESSION))
     if (ids.has(String((note.content as { source?: { id?: string } }).source?.id ?? ""))) store.withdrawOnboardingMessages(ctx.workspaceId, NOTES_SESSION, note.seq, now.toISOString(), note.seq);
 
+  // The items it still offered go with its card: nothing pending is left to carry out.
   store.deleteConversationMessages(ctx.workspaceId, [...ids]);
-  store.setConversationThread(ctx.workspaceId, line.conversationId, null);
+  if (store.getConversation(ctx.workspaceId, line.conversationId)?.codexThreadId && !await tellThread(ctx, line.conversationId, line.text, reply?.text ?? ""))
+    store.setConversationThread(ctx.workspaceId, line.conversationId, null);
   return { ok: true, text: line.text, undone: labels };
+}
+
+/** The worker tells the conversation's thread (`thread/inject_items`); false when it could not (no runtime, the thread gone), and the thread is let go. */
+async function tellThread(ctx: AccessContext, conversationId: string, said: string, replied: string): Promise<boolean> {
+  try {
+    const answer = await requestCodexSupervisor<{ told?: boolean }>(ctx, "/v1/conversation/withdrawn", { method: "POST", headers: { "content-type": "application/json" },
+      signal: AbortSignal.timeout(60_000), body: JSON.stringify({ conversationId, said, replied }) });
+    return answer?.told === true;
+  } catch { return false; }
 }
