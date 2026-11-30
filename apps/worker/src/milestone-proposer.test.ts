@@ -124,6 +124,22 @@ test("with a profile the answer must be a dated, sourced chain, and its anchors 
   expect(anchors[1]?.dependsOn).toEqual([anchors[0]?.milestoneId]);
 });
 
+test("the architect gets the facts as an index and reads a long one whole with read_ledger (2026-11-29)", async () => {
+  seedProfile();
+  store.upsertProfileFact({ workspaceId: WORKSPACE, identityId: "research", projectId: "westlake", slot: "constraints", value: `${"约束".repeat(100)}末尾的硬约束`,
+    status: "confirmed", sourceRef: "reply-1", sourceQuote: "约束", updatedAt: "2026-10-02T00:00:00.000Z" });
+  let read = "";
+  const { rpc, prompts, threadStarts } = sharedRuntime([chain()], MILESTONE_ARCHITECT_SKILL, { script: async (tools) => {
+    const answer = await tools.ask("item/tool/call", { callId: "r1", tool: "read_ledger", arguments: { ids: ["research/westlake/constraints"] } });
+    read = String((answer.contentItems as Array<{ text?: string }> | undefined)?.[0]?.text ?? "");
+  } });
+  expect(await createMilestoneProposer(store, WORKSPACE, "C:\\repo", () => rpc, NOW)("")).toMatchObject({ state: "proposed" });
+  expect(prompts()[0]).not.toContain("末尾的硬约束");
+  expect(prompts()[0]).toContain("10/31 前投出");
+  expect((threadStarts()[0]!.dynamicTools as Array<{ name: string }>).map((tool) => tool.name)).toContain("read_ledger");
+  expect(read).toContain("末尾的硬约束");
+});
+
 test("a chain that is not dated or is too short is sent back, and nothing is saved", async () => {
   seedProfile();
   const short = JSON.stringify({ milestones: [step("a", 1, "西湖图表交付师兄确认", "2026-10-15", [])], assumptions: [], blockers: [] });

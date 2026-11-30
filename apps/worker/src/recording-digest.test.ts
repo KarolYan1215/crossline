@@ -71,6 +71,34 @@ test("kept recordings become a summary, inferred facts and captures that wait fo
   expect(transcriptsAwaitingDigest(store, workspaceId)).toEqual([]);
 });
 
+test("a long transcript goes as a segment index with the sentence tools, nothing cut from its middle (2026-11-29)", async () => {
+  // Two hours of a lecture, with a promise in the middle that the old cut (`digestText`) left out.
+  const two = (value: number) => String(value).padStart(2, "0");
+  const stamp = (seconds: number) => `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}:` : ""}${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
+  const filler = Array.from({ length: 2000 }, (_, index) => `[${stamp(index * 5)}] 这里讲的是第 ${index} 段电路分析的推导过程。`);
+  filler[1000] = "[1:23:20] 我周五之前把第二章的初稿发给王老师。";
+  const long = `[录音：phone/a.m4a，约 2026-10-20 09:30 开始，时长 120:00]\n${filler.join("\n")}`;
+  transcript("a", long, 7200);
+  let found = "";
+  const kept = JSON.stringify({ recordings: [{ id: "a", kind: "lecture", title: "电路课", summary: "讲电路分析；本人答应周五前交初稿。", lineIds: ["research"], projectId: "",
+    commitments: [{ text: "把第二章初稿发给王老师", by: "person", who: "", due: "2026-10-23", quote: "我周五之前把第二章的初稿发给王老师" }], facts: [], dates: [] }] });
+  const { rpc, prompts, threadStarts } = fakeRuntime([kept], "crossline:crossline-capture-digest:recording", { script: async ({ ask }) => {
+    const answer = await ask("item/tool/call", { callId: "s1", tool: "search_evidence", arguments: { query: "初稿 王老师" } });
+    found = String((answer.contentItems as Array<{ text?: string }> | undefined)?.[0]?.text ?? "");
+  } });
+  expect(await createRecordingDigester(store, workspaceId, "C:\\repo", () => rpc, { dataDir: data, timeZone: "America/Chicago" })()).toMatchObject({ kept: 1, captures: 1 });
+  const input = prompts()[0]!;
+  expect(long.length).toBeGreaterThan(40_000);
+  expect(input).not.toContain("我周五之前");
+  expect(input).toContain('"segments"');
+  expect(input).toMatch(/"at":"1:\d\d:\d\d"/);
+  expect((threadStarts()[0]!.dynamicTools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(expect.arrayContaining(["search_evidence", "read_sentences"]));
+  expect(found).toContain("我周五之前把第二章的初稿发给王老师");
+  // Every sentence was readable, so the digest names no unread minutes.
+  const digest = store.listSourceDocuments(workspaceId).find((doc) => doc.fileName === "phone/a.m4a 摘要.md")!;
+  expect(digest.extractedText).not.toContain("没有读");
+});
+
 test("a digest that leaves out a recording is sent back; items quoting text that is not there are dropped", () => {
   const transcripts = new Map([["a", meeting], ["b", chat]]);
   expect(() => validateRecordingDigest({ recordings: [JSON.parse(answer).recordings[0]] }, { transcripts, lineIds: ["research"], projectIds: [] })).toThrow(/RECORDING_DIGEST_MISSING/);

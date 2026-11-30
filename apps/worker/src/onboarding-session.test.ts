@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CrosslineStore, interviewChecklistFor, rateInsight, writeExtractState } from "@crossline/db";
 import { cardWordsHead, documentsByRef, DISCLOSURE_PLACEHOLDER, LESSON_QUESTION, PROFILE_SECTIONS_SETTING, ONBOARDING_STAGES, PROFILE_FRAMEWORK, ONBOARDING_PROGRESS_SETTING, PROFILE_INSTRUMENTS_SETTING, PROFILE_ITEMS, readInstrumentAnswers, scaleAnswerLine,
   type OnboardingProgress, type ProfileCard } from "@crossline/core";
-import { createOnboardingSessionRunner as createRunner, enqueueInterview, finishInterview, INSTRUCTIONS, interviewQueueKey, ONBOARDING_SKILL, readQueued, stageGuide,
+import { createOnboardingSessionRunner as createRunner, enqueueInterview, finishInterview, INSTRUCTIONS, interviewQueueKey, ONBOARDING_SKILL, readQueued, RECENT_ROUNDS, stageGuide,
   steerInterview } from "./onboarding-session";
+import { interviewReadTools } from "./onboarding-read-tools";
 import { correctedSince, correctionUnread, INSTRUCTIONS as EXTRACT_INSTRUCTIONS } from "./onboarding-extract";
 import { ONBOARDING_EXTRACT_SKILL } from "./onboarding-extract";
 import { fakeRuntime as runtimeWithRoutes, type AgentScript } from "./testing/fake-runtime";
@@ -288,6 +289,41 @@ test("a thread the runtime has forgotten is replaced, and the new one is told wh
   expect((start.dynamicTools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(expect.arrayContaining(["ask_question", "read_ledger", "read_file"]));
   expect(JSON.stringify(start)).toContain("compact_prompt");
   expect(store.listOnboardingMessages(workspaceId, "s1").map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant"]);
+});
+
+test("a rebuilt thread is handed an index, as Codex reads a repository: the last rounds word for word, facts and files in short, the rest through read_ledger and read_file (2026-11-29)", async () => {
+  const { rpc, prompts, threadStarts } = fakeRuntime([turn()], { lostThreads: ["gone-thread"] });
+  const run = createOnboardingSessionRunner(store, workspaceId, "C:\\repo", () => rpc, { extract: "off" });
+  const now = "2026-10-02T00:00:00.000Z";
+  const ownerId = store.getWorkspaceOwnerId(workspaceId)!;
+  store.saveOnboardingSession({ id: "s1", ownerId, workspaceId, state: "active", coverage: {}, codexThreadId: "gone-thread", createdAt: now, updatedAt: now });
+  for (let round = 1; round <= RECENT_ROUNDS + 3; round += 1) {
+    store.appendOnboardingMessage({ sessionId: "s1", workspaceId, role: "user", content: { text: `第 ${round} 轮的原话：细节${round}号` }, createdAt: now });
+    store.appendOnboardingMessage({ sessionId: "s1", workspaceId, role: "assistant", createdAt: now, content: JSON.parse(turn()) });
+  }
+  store.upsertProfileFact({ workspaceId, identityId: "research", projectId: "", slot: "story", value: `${"长".repeat(200)}事实末尾`, status: "confirmed",
+    sourceRef: "reply-1", sourceQuote: "长", updatedAt: now });
+  store.saveSourceDocument({ id: "doc-cv", ownerId, workspaceId, kind: "text", fileName: "CV.md", mediaType: "text/markdown", sha256: "cv", uri: "file:///cv",
+    extractedText: `${"简".repeat(30_000)}文件末尾`, extractionStatus: "done", createdAt: now });
+
+  await run({ sessionId: "s1", text: "接着说" });
+  const prompt = dialogue(prompts).find((item) => item.includes("historyEarlier")) ?? "";
+  // The earliest rounds are not pasted; the latest are, word for word, and the note says where the rest is.
+  expect(prompt).not.toContain("细节1号");
+  expect(prompt).toContain(`细节${RECENT_ROUNDS + 3}号`);
+  expect(prompt).toContain("read_ledger（section conversation");
+  // A fact is a short line; a long file is listed with its opening and length, never whole.
+  expect(prompt).not.toContain("事实末尾");
+  expect(prompt).not.toContain("文件末尾");
+  expect(prompt).toContain('"chars":30004');
+  // The thread has the tools that read the rest: the earliest round word for word, the fact whole, the file by its `src-N`.
+  const start = threadStarts().at(-1)!;
+  expect((start.dynamicTools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(expect.arrayContaining(["read_ledger", "read_file"]));
+  const tools = interviewReadTools(store, workspaceId, "s1");
+  expect(await tools.call("read_ledger", { section: "conversation" })).toContain("细节1号");
+  expect(await tools.call("read_ledger", { section: "facts" })).toContain("事实末尾");
+  const ref = [...documentsByRef(store.listSourceDocuments(workspaceId)).keys()][0]!;
+  expect(await tools.call("read_file", { id: ref, offset: 28_000 })).toContain("文件末尾");
 });
 
 /** The day these date tests were written on: the files' 27 October must still lie ahead, or it is dropped as past. */

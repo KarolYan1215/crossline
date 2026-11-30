@@ -124,6 +124,18 @@ test("the line's own description goes to the research as a fact, so schooling wr
   expect(sent).toContain("UW-Madison ECE 博士一年级");
 });
 
+test("the facts go to the research as an index, each read whole with read_ledger (2026-11-29)", async () => {
+  store.upsertProfileFact({ workspaceId, identityId: "startup", projectId: "crossline", slot: "history", value: `${"经历".repeat(100)}末尾的经历`, status: "confirmed",
+    sourceRef: "reply-1", sourceQuote: "经历", updatedAt: "2026-10-02T00:00:00.000Z" });
+  const { rpc, prompts, threadStarts } = fakeRuntime([answer()]);
+  const fetchImpl = fetchByUrl({ "https://example.edu/accelerator": () => page("Student Accelerator Program — apply by Nov 15") });
+  await createDiligenceRunner(store, workspaceId, "C:\\repo", () => rpc, { fetchImpl, isPublicHost: publicHost, readCost: cost, now: NOW, webBlocker: () => undefined })("startup");
+  const sent = prompts().join("\n");
+  expect(sent).toContain("学生身份暂时无法全职创业");
+  expect(sent).not.toContain("末尾的经历");
+  expect((threadStarts()[0]!.dynamicTools as Array<{ name: string }>).map((tool) => tool.name)).toContain("read_ledger");
+});
+
 test("every line's description goes to the research, the line's own first, so schooling written on another line is known (W-250)", () => {
   store.setSetting(workspaceId, "lines.profiles", JSON.stringify({
     student: { description: "UW-Madison ECE 博士一年级，本学期修读 ECE 548 与 ECE 555。" },

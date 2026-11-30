@@ -38,9 +38,22 @@ test("a thread that asks waits for the person; their answer goes to that thread 
   expect(done.conclusion).toBe("Excel/PPT 9/10，案例面试 8/10。");
   expect(done.sources).toEqual([source]);
   expect(done.messages.map((message) => message.role)).toEqual(["agent", "person", "agent"]);
-  // Every run sees the whole thread: the second was shown the person's answer.
+  // The continued run is shown the person's answer, and not again what the thread already holds (2026-11-29): its own first message.
   expect(prompts().at(-1)).toContain("战略咨询");
+  expect(prompts().at(-1)).not.toContain("查了 10 份咨询分析师实习 JD。");
+  expect(done.sent).toBe(2);
   expect(researchForDialogue(threadsNow())).toEqual([{ id: done.id, question: asked.question, status: "done", conclusion: done.conclusion }]);
+});
+
+test("a thread the runtime lost is started again with every message so far (2026-11-29)", async () => {
+  const { rpc, prompts } = fakeRuntime([turn({ message: "接着查。", conclusion: "结论。", sources: [source] })], RESEARCH_SKILL, { lostThreads: ["gone"] });
+  const at = "2026-11-12T00:00:00.000Z";
+  store.setSetting(workspaceId, "onboarding.research:s", JSON.stringify([thread({ id: "r1", question: asked.question, status: "asking", threadId: "gone", sent: 1,
+    messages: [{ role: "agent", text: "先查过的旧发现。", at }] })]));
+  expect(createResearchRunner(store, workspaceId, "C:\\repo", () => rpc).answer("s", "r1", "战略咨询")).toEqual({ ok: true });
+  await vi.waitFor(() => expect(threadsNow()[0]?.status).toBe("done"));
+  expect(prompts().at(-1)).toContain("先查过的旧发现。");
+  expect(prompts().at(-1)).toContain("战略咨询");
 });
 
 test("a thread with neither a conclusion nor a question runs again while it finds something new, then closes with what it found", async () => {

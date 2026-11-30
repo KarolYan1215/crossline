@@ -17,6 +17,7 @@ import { ownerOf } from "./owner";
 import { localeOf } from "./locale";
 import { identityLines } from "./lines";
 import { materialExcerpts } from "./material-context";
+import { factsByIndex } from "./ledger-index";
 export const MILESTONE_ARCHITECT_SKILL = "crossline:crossline-milestone-architect:design";
 export const ARTIFACT_PLANNER_SKILL = "crossline:crossline-cross-line-planner:artifacts";
 
@@ -229,14 +230,16 @@ export function createMilestoneProposer(store: CrosslineStore, workspaceId: stri
   /** One architect run, validated against exactly the context it was given. */
   async function runLine(client: CodexRpcBoundary, context: MilestoneProposalContext, signal?: AbortSignal) {
     let threadId: string | undefined;
-    const result = await runCodexSkill<MilestoneProposal>(client, context, {
+    const facts = factLookup(context);
+    const result = await runCodexSkill<MilestoneProposal>(client, facts.indexed, {
       skillName: MILESTONE_ARCHITECT_SKILL,
       cwd,
       // The person may answer this proposal in a conversation (`continueConversation` below).
       keepThread: true,
       developerInstructions: INSTRUCTIONS,
       outputSchema: MILESTONE_PROPOSAL_SCHEMA,
-      prepareInput: () => context,
+      prepareInput: (input) => input,
+      optionalTools: { tools: facts.tools, instructions: facts.instructions, withoutTools: () => context },
       validateOutput: (output) => validateMilestoneProposal(output, context),
       // Quality refusals still standing after the repairs keep the line, with a warning for the reviewer.
       softAccept: (rejection, output) => keepMilestoneProposal(output, context, rejection.message),
@@ -407,6 +410,15 @@ const labelsOf = (context: MilestoneProposalContext) => Object.fromEntries(conte
 const labelOf = (context: MilestoneProposalContext, identityId: string, t: (key: string) => string = (key) => key) =>
   t(context.identities.find((item) => item.id === identityId)?.label ?? identityId);
 
+/**
+ * The facts as the architect sees them up front (2026-11-29, `factsByIndex`): each value's opening, every one readable whole by its id.
+ * Nothing is left out; a route that calls no functions gets them whole.
+ */
+function factLookup(context: MilestoneProposalContext) {
+  const facts = factsByIndex(context.profile?.facts ?? [], "profile.facts");
+  return { indexed: context.profile ? { ...context, profile: { ...context.profile, facts: facts.index } } : context, tools: facts.tools, instructions: facts.instructions };
+}
+
 /** Lines the profile has something about but too little for a chain; they are named so the person knows why they are absent. */
 const thinLines = (context: MilestoneProposalContext, asked: string[]): string[] =>
   context.identities.map((identity) => identity.id).filter((id) => !asked.includes(id) && (context.profile?.facts.some((fact) => fact.identityId === id) ?? false));
@@ -460,6 +472,8 @@ export function createMilestoneConversation(store: CrosslineStore, workspaceId: 
       skillName: MILESTONE_ARCHITECT_SKILL,
       cwd,
       outputSchema: MILESTONE_PROPOSAL_SCHEMA,
+      // A thread started with the fact lookup may still read a fact whole on a follow-up.
+      tools: factLookup(context).tools,
       validateOutput: (output) => validateMilestoneProposal(output, context),
       onAudit: () => {},
       ...(signal ? { signal } : {}),

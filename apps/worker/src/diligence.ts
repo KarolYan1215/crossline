@@ -15,6 +15,7 @@ import { localeOf } from "./locale";
 import { identityLines } from "./lines";
 import { opportunityAgentOn } from "./opportunities";
 import { citable, citableUrls } from "./cited-urls";
+import { factsByIndex } from "./ledger-index";
 /**
  * The line's own description (`lines.profiles`, what the interview wrote of who the person is on this line) as one more fact. The
  * person's schooling is often only there: the 2026-11-06 walkthrough's student line read 「UW-Madison ECE 博士一年级」 on its card while
@@ -171,7 +172,7 @@ function decidedProposals(reports: StoredDiligenceReport[], identityId: string):
 
 /**
  * The facts recorded as constraints (a slot that names one). What else the person said rules something out (「不能花钱买课」「I can't work
- * on weekends」) is the model's to read from `facts`, which it is given in full (Skill `crossline-research:diligence`): the word list that used to
+ * on weekends」) is the model's to read from `facts`, an index it reads whole on demand (Skill `crossline-research:diligence`): the word list that used to
  * pick such sentences out was dropped on 2026-11-22.
  */
 // i18n-ignore-start: slot names, not the person's words
@@ -239,9 +240,13 @@ export function createDiligenceRunner(store: CrosslineStore, workspaceId: string
     store.saveDiligenceReport({ id: reportId, ownerId, workspaceId, scope: identityId, question: context.topic.question,
       findings: [], proposals: [], sources: [], status: "running", runAt });
 
-    const result = await runCodexSkill<DiligenceOutput>(client, context, {
+    // The facts as an index, each read whole on demand (2026-11-29, `factsByIndex`); checked against the whole of them all the same. A route
+    // that calls no functions gets them whole.
+    const indexed = factsByIndex(context.facts, "facts");
+    const result = await runCodexSkill<DiligenceOutput>(client, { ...context, facts: indexed.index }, {
       skillName: DILIGENCE_SKILL, cwd, developerInstructions: INSTRUCTIONS, outputSchema: DILIGENCE_OUTPUT_SCHEMA,
-      webResearch: true, prepareInput: () => context, validateOutput: (output) => validateDiligence(output, context),
+      webResearch: true, prepareInput: (input) => input, validateOutput: (output) => validateDiligence(output, context),
+      optionalTools: { tools: indexed.tools, instructions: indexed.instructions, withoutTools: () => context },
       // A gap that calls a stated fact unknown is dropped at once (no second web-research run); a proposal that judged eligibility on it
       // is redone, and once the repairs are spent the proposals still ignoring a fact are dropped and the rest kept (W-250).
       keepEarly: (rejection, output) => rejection.message === "DILIGENCE_GAP_FACT_IGNORED" ? keptWithoutIgnored(output, context) : undefined,

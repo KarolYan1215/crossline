@@ -124,6 +124,11 @@ export type ResearchThread = {
   status: (typeof RESEARCH_STATUSES)[number];
   threadId?: string;
   messages: Array<{ role: "agent" | "person"; text: string; at: string; sources?: Array<{ title: string; url: string }> }>;
+  /**
+   * How many of `messages` the Codex thread `threadId` has been sent (2026-11-29): a continued run sends only the person's messages after
+   * these, since the thread already holds the rest; a new thread is sent them all.
+   */
+  sent?: number;
   ask?: string;
   conclusion?: string;
   sources?: Array<{ title: string; url: string }>;

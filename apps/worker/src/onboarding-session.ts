@@ -16,17 +16,17 @@ import {
 import { continueSkillTurn, runCodexSkill, steerTurn, threadCompactions, type CodexRpcBoundary, type SkillProgress, type SkillTools } from "@crossline/codex";
 import {
   EXTRACT_REREAD_SETTING, readExtractState, firstSentenceOf, markFinishing, interviewChecklistFor, interviewGapsFor, interviewLocale, lockInterviewLocale, queueExtractDocs, readExtractDocs, unfiledFilesIn,
-  insightKey, type CrosslineStore, type StoredOnboardingMessage, type StoredSourceDocument
+  insightKey, type CrosslineStore, type StoredSourceDocument
 } from "@crossline/db";
 import { sourceIds } from "./source-ids";
 import { localeOf } from "./locale";
 import { adoptLineGoal, identityLines } from "./lines";
 import { answerMainQuestions, checklistAnswered, interviewLedger, linesAnsweredUnread, recordAsked, recordReplyAnswers, recordRound, syncGapQuestions } from "./question-ledger";
-import { mergeTools } from "./ledger-index";
+import { ledgerSummary, mergeTools } from "./ledger-index";
 import { readyStillMissing, SATURATED_RUNS, standingLines, type StandingInput } from "./onboarding-standing";
-import { interviewReadTools, READ_TOOLS_INSTRUCTIONS } from "./onboarding-read-tools";
+import { conversationSoFar, documentIndex, interviewReadTools, READ_TOOLS_INSTRUCTIONS, withoutTaps } from "./onboarding-read-tools";
 import { CARD_TOOLS_INSTRUCTIONS, cardTools, checkAsked, checkInsights, checkOpenItems, checkQuestions, checkResearch, emptyDraft, withDraft } from "./onboarding-cards";
-import { correctionUnread, createOnboardingExtractor, extractionReached, requestAllLanes, requestExtraction, type ExtractLane } from "./onboarding-extract";
+import { correctionUnread, createOnboardingExtractor, extractionReached, factIndex, requestAllLanes, requestExtraction, type ExtractLane } from "./onboarding-extract";
 import { personTimeZone, readProfileModel } from "./onboarding-persist";
 import { paceContext, storedProgress } from "./onboarding-pace";
 import { hypothesisFromCard, instrumentReadings, ONBOARDING_INSIGHTS, POINTS_RULES, pointsRules, readInsightRatings, scaleValueScores, withProfileFramework, type Hypothesis, type TurnInsight } from "@crossline/core";
@@ -52,6 +52,7 @@ const SECOND_PERSON = ["reply", "questions", "insights"];
 /**
  * What a first turn or a rebuilt thread is handed of the files, at most (2026-11-22: widened from 14k a file, 60k and 12 files, the owner:
  * the interview reads the person's material as Codex would). A later turn only names the new files; `read_file` reads any of them in full.
+ * Since 2026-11-29 only a route that calls no functions is handed the text: one with tools gets an index (`sourceIndex`) and reads the rest.
  */
 const SOURCE_TEXT_PER_DOCUMENT = 40_000;
 const SOURCE_TEXT_TOTAL = 200_000;
@@ -706,10 +707,15 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
         ...(() => { const guides = domainGuides(identityLines(store, workspaceId)).filter((guide) => !focusLine || guide.lineId === focusLine.id);
           return guides.length ? { domainGuides: guides } : {}; })()
       };
-      return runCodexSkill<OnboardingDialogue>(client, context, {
+      // A route with tools reads as Codex reads a repository (2026-11-29, the owner): the facts as short lines, the files as an index, the
+      // last rounds word for word, the profile without its logs; the rest through `read_ledger` and `read_file`. A route that calls no
+      // functions keeps the whole of it, since that model cannot read the rest.
+      const indexed = { ...context, facts: factIndex(store, workspaceId), sources: sourceIndex(documents), profile: profileIndex(context.profile!),
+        ...recentHistory(history) };
+      return runCodexSkill<OnboardingDialogue>(client, indexed, {
         skillName: ONBOARDING_SKILL, cwd, developerInstructions: withProfileFramework(INSTRUCTIONS), outputSchema, keepThread: true, locale, secondPerson: SECOND_PERSON, webResearch: true,
-        prepareInput: () => context, validateOutput, softAccept, keepEarly,
-        optionalTools: { tools, instructions: `${CARD_TOOLS_INSTRUCTIONS}\n${READ_TOOLS_INSTRUCTIONS}`, withoutTools: (input) => input, onMode: (mode) => { cardMode = mode; }, freeText: true },
+        prepareInput: (input) => input, validateOutput, softAccept, keepEarly,
+        optionalTools: { tools, instructions: `${CARD_TOOLS_INSTRUCTIONS}\n${READ_TOOLS_INSTRUCTIONS}\n${INDEX_INSTRUCTIONS}`, withoutTools: () => context, onMode: (mode) => { cardMode = mode; }, freeText: true },
         compactPrompt: COMPACT_PROMPT,
         onAudit, onProgress, onQueued,
         timeoutMs: 60 * 60_000
@@ -935,6 +941,38 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
   }
 }
 
+/** Rounds of the conversation a new thread's first input carries word for word; earlier ones are read with `read_ledger` (conversation). */
+export const RECENT_ROUNDS = 12;
+
+/* i18n-ignore-start: the index's notes and instructions are for the model */
+const INDEX_INSTRUCTIONS = "新线程第一轮的输入是索引：facts 每条只有前 120 字（最近记下的那些；全文和更早的用 read_ledger facts），"
+  + "sources 是文件目录（id、名字、总字数、开头，短文件给全文 text；全文用 read_file 按 id 翻页），history 只有最近几轮的原话（historyEarlier 说更早的有多少，"
+  + "原话用 read_ledger conversation 读），profile 里的 hypotheses 是短索引、points 只给条数（全文用 read_ledger hypotheses、notes）。需要哪段再读哪段。";
+
+/** The last `RECENT_ROUNDS` rounds of a rebuilt thread's history, and a note on where the earlier ones are. */
+function recentHistory(history: OnboardingTurnContext["history"]) {
+  if (!history) return {};
+  const replies = history.flatMap((message, index) => message.role === "user" ? [index] : []);
+  const from = replies.length > RECENT_ROUNDS ? replies[replies.length - RECENT_ROUNDS]! : 0;
+  if (!from) return { history };
+  return { history: history.slice(from), historyEarlier: `更早的 ${from} 条（${history[0]!.id} 到 ${history[from - 1]!.id}）不在这里，`
+    + "原话用 read_ledger（section conversation，最早的在前，按 page 翻页）读，问过的题和本人的回答用 read_ledger questions 读。" };
+}
+/* i18n-ignore-end */
+
+/** The files a new thread is handed, as an index (`documentIndex`) with what the interview names them by. */
+function sourceIndex(entries: Array<[string, StoredSourceDocument]>) {
+  return documentIndex(entries.map(([id, doc]) => ({ id, fileName: doc.fileName, text: doc.extractedText })))
+    .map((entry, index) => ({ ...entry, kind: entries[index]![1].kind, projectId: entries[index]![1].projectId ?? "" }));
+}
+
+/** The profile with its two logs as an index: each hypothesis in a short line, the points only counted (`read_ledger` has both whole). */
+function profileIndex(profile: ProfileModel) {
+  const { hypotheses = [], points = [], ...rest } = profile;
+  return { ...rest, hypotheses: hypotheses.map((item) => ledgerSummary(`${item.id} [${item.status}] ${item.dimension ?? ""} ${item.statement}`, 120)),
+    points: points.length };
+}
+
 /** The turn running now per interview (`<workspace>:<session>`), while it runs on a route with tools: what 「插入本轮」 steers. */
 const activeTurns = new Map<string, { client: CodexRpcBoundary; threadId: string; turnId: string }>();
 /**
@@ -986,31 +1024,7 @@ export async function steerInterview(store: CrosslineStore, workspaceId: string,
   return enqueueInterview(store, workspaceId, sessionId, said);
 }
 
-/**
- * The conversation as plain lines, for a thread that has to be rebuilt. Questions are kept; option lists are not. The whole conversation,
- * uncut (2026-11-12: it was the last 24 messages of at most 4,000 characters each); the runtime compacts the thread when it nears the
- * model's window, and the ledger keeps every message for the extraction's `search_evidence`.
- */
-/* i18n-ignore-start: the rebuilt history the model reads */
-export function conversationSoFar(messages: StoredOnboardingMessage[]): NonNullable<OnboardingTurnContext["history"]> {
-  return messages.map((message) => {
-    if (message.role === "user") return { id: `reply-${message.seq}`, role: "user" as const,
-      text: String((message.content as { text?: string }).text ?? "") };
-    // Each round as the person saw it (P3, docs/onboarding-agent-session.md 「重建」): the questions with their options, and the observation
-    // cards with the hypothesis each asked, so a rebuilt thread neither asks a card again nor loses what the person was choosing between.
-    const turn = message.content as { reply?: string; questions?: Array<{ id?: string; text?: string; options?: Array<{ label?: string }> }>;
-      insight?: { text?: string; hypothesisId?: string }; moreInsights?: Array<{ text?: string; hypothesisId?: string }> };
-    const cards = [turn.insight, ...(turn.moreInsights ?? [])].filter((card): card is { text: string; hypothesisId?: string } => Boolean(card?.text));
-    return { id: `assistant-${message.seq}`, role: "assistant" as const,
-      text: [turn.reply ?? "",
-        ...(turn.questions ?? []).map((question) => {
-          const labels = (question.options ?? []).map((option) => option.label ?? "").filter(Boolean);
-          return `【问${question.id ? ` ${question.id}` : ""}】${question.text ?? ""}${labels.length ? `（选项：${labels.join(" / ")}）` : ""}`;
-        }),
-        ...cards.map((card) => `【观察卡${card.hypothesisId ? ` ${card.hypothesisId}` : ""}】${card.text}`)].filter(Boolean).join("\n") };
-  });
-}
-
+/* i18n-ignore-start: the compaction prompt the model reads */
 /**
  * What the runtime's local compaction keeps of the interview's thread (`compact_prompt`, 2026-11-22). The ledger is the record of fact
  * (a remote compaction ignores this prompt), so the summary keeps the person's words and the material's own words with where they are
@@ -1026,10 +1040,6 @@ export const COMPACT_PROMPT = "把这段访谈压缩成交接记录，给接着�
   + "（7）你正在追的假设、访谈走到哪一部分、下一步想问什么。"
   + "开始标准、问题记录、调研线程的现状和账本里的事实可以只写指针：需要时用 read_interview_state、read_ledger 读。";
 /* i18n-ignore-end */
-
-/** A card's tap line (`scaleAnswerLine`, 「【题】点选：5/5（…）」) as the dialogue reads it: the score is the readings' to say (2026-11-15). */
-const TAP_LINE = /^(\s*【[^】\n]+】)点选：[1-5]\/5(?:（[^）\n]*）)?/gmu; // i18n-ignore: the tap line's own form
-export const withoutTaps = (text: string): string => text.replace(TAP_LINE, "$1已点选（读数见 scaleReadings）"); // i18n-ignore: model-facing
 
 /** A session id the browser can mint for itself before the first turn. */
 

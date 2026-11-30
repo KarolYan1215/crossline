@@ -82,7 +82,7 @@ A startup milestone 「首轮 5 家门店试用结束并收回反馈」: outcome
 - `projects[]` — `{id, identityId, name}`, this line's projects.
 - `dates[]` — dated items read from the person's own files, `{project, kind, date, title}` (`kind`: session / assessment / release / due / deadline / meeting / other; older batches may still say quiz / homework_out / homework_due / exam / project_due / class), confirmed or not. An `assessment` or a `due` set by someone else (a course, a client, a funder, an employer) is a graded or fixed part.
 - `undated[]` — graded parts a file lists as TBD, `{project, kind, title}`.
-- `facts[]` — `{id, identityId, projectId, slot, value, status}`; `confirmed` is the person's word or a file's, `inferred` a guess.
+- `facts[]` — `{id, identityId, projectId, slot, value, status}`; `confirmed` is the person's word or a file's, `inferred` a guess. Where `read_ledger` is offered, `facts[]` is an index: each `value` is its first 120 characters and one ending in 「…」 is longer; read the cut facts that could change a milestone whole with `read_ledger(ids)`.
 
 **Counts, all checked in code.** The line gets at least three milestones and at most twelve. Every project in `requiredProjects` gets its own chain; a project the person was specific about is never dropped because another project of the line is more urgent. One project's chain is one to five milestones. Order, deadlines and `dependsOn` belong to one project's chain: two courses' dates say nothing about each other. Set `projectId` to the project's id exactly (empty only for a line with no projects).
 
