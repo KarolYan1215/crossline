@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { UPLOAD_SURFACES } from "@crossline/core";
 import type { TaskDetail } from "../../lib/task-detail";
 import { useUploadCheck } from "../upload-limits";
@@ -62,6 +62,10 @@ export function TaskCompletion({ task, stepId, onDone }: {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [reported, setReported] = useState<{ minutes: number; source: "one_tap" | "activity" } | null>(
     task.suggestedMinutes ? { minutes: task.suggestedMinutes, source: "activity" } : null);
+  // The sheet swaps a card's copy for the whole detail once it is read; the screen's minutes then arrive here
+  // without remounting the form, so a line or files already added are never wiped (e2e caught that on a slow run).
+  const suggested = task.suggestedMinutes;
+  useEffect(() => { if (suggested) setReported((current) => current ?? { minutes: suggested, source: "activity" }); }, [suggested]);
   const [ownMinutes, setOwnMinutes] = useState("");
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -206,6 +210,6 @@ export function TaskCompletionSheet({ task, stepId, open, onOpenChange }: {
   const t = useT();
   const whole = useWholeDetail(task, open);
   return <Sheet title={t("完成并提交材料")} open={open} onOpenChange={onOpenChange}>
-    <TaskCompletion key={whole && whole !== "failed" ? "whole" : "card"} task={whole && whole !== "failed" ? whole : task} stepId={stepId} />
+    <TaskCompletion task={whole && whole !== "failed" ? whole : task} stepId={stepId} />
   </Sheet>;
 }
