@@ -235,8 +235,8 @@ export const INTERVIEW_RULES: readonly InterviewRule[] = [
     text: { file: INTERVIEW_SKILL, anchor: "**应用自己的问题用 `openItems` 问，不要换说法再问**" } },
   { id: "IR-113", layer: "L2", verdict: "model", status: "active", rule: "往深一层的追问接住原回答并标 followUp",
     text: { file: INTERVIEW_SKILL, anchor: "就让题干接住那个回答，`followUp` 设 `true`" } },
-  { id: "IR-114", layer: "L2", verdict: "model", status: "active", rule: "app 只退回问题清单，不替模型改字、不悄悄删",
-    text: { file: INTERVIEW_SKILL, anchor: "**应用核对后把问题退回给你。**" } },
+  { id: "IR-114", layer: "L2", verdict: "model", status: "active", rule: "app 逐项核对：不过的项去掉、下一轮在 lastRound 说明，不退回整轮回复、不替模型改字",
+    text: { file: INTERVIEW_SKILL, anchor: "**应用核对每一项，不退回整轮回复。**" } },
   // The progress header (2026-11-15, after replay 15): the app counts, the model decides.
   { id: "IR-115", layer: "L0", verdict: "keep", status: "active", rule: "每轮输入最前面放进度头：轮数、阶段、开始标准从第几轮齐、ready 还差什么、最近三轮的题数和卡",
     code: { file: `${WORKER}/onboarding-standing.ts`, symbol: "standingLines", test: `${WORKER}/onboarding-standing.test.ts` } },

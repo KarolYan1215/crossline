@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { OnboardingProgress } from "@crossline/core";
 import { joinList, tFor, type Locale } from "../../lib/i18n";
 import { useLocale } from "../locale-context";
+import { Markdown } from "../ui/markdown";
 
 /** The line that says what the turn is doing now, from the worker's progress record (or nothing yet). */
 export function progressHeadline(progress: OnboardingProgress | null, locale?: Locale): string {
@@ -92,7 +93,7 @@ export function TurnProgress({ sessionId, resumed = false, onEnded, onRunning, o
   const recordedToo = progress && progress.facts + progress.dates > 0;
   return <div className="ob-turn ob-assistant ob-progress" role="status" aria-label={t("这一轮的进度")}>
     <p className="ob-progress-head"><span className="ob-progress-dot" aria-hidden="true" />{progressHeadline(progress, locale)}</p>
-    {progress?.reply && <p className="gen ob-progress-reply">{progress.reply}</p>}
+    {progress?.reply && <div className="gen ob-progress-reply"><Markdown text={progress.reply} /></div>}
     {counted && (recordedToo
       ? <p className="ob-progress-counts">{withBold(t("已整理 {{facts}} 条事实 · {{dates}} 个日期 · {{questions}} 个问题", { facts: MARK + "facts" + MARK, dates: MARK + "dates" + MARK, questions: MARK + "questions" + MARK }),
         { facts: progress.facts, dates: progress.dates, questions: progress.questions })}</p>

@@ -148,7 +148,8 @@ const kind = choice("file", "link", "record", "telemetry");
  */
 const CONTRACT_LINE_LIMIT = 300;
 const line: Schema = { type: "string", minLength: 1, maxLength: CONTRACT_LINE_LIMIT };
-const why: Schema = { type: "string", minLength: 1, maxLength: 300 };
+// The reason is prose: room far beyond a normal sentence or two (2026-11-30); the label (`line`) keeps its limit.
+const why: Schema = { type: "string", minLength: 1, maxLength: 1200 };
 const family = choice("preparation", "review", "deep_work");
 // Empty means "not bound to any of the offered milestones" — the same sentinel the store layer already
 // treats as legitimate (`acceptWorkOrderEvidence` skips the milestone gate on a falsy `milestoneId`).
@@ -300,21 +301,22 @@ export function validateAnalysisProposal(value: unknown, input: AnalysisContext,
   if (proposal.milestoneId && !context.approvedMilestones.some((m) => m.id === proposal.milestoneId && m.projectId === proposal.projectId && m.identityId === proposal.identityId)) throw new Error("ANALYSIS_MILESTONE_MISMATCH");
   const e = proposal.estimate;
   if (e.p25Minutes < 1 || e.p25Minutes > e.p50Minutes || e.p50Minutes > e.p85Minutes || e.p85Minutes > 10080 || e.observationCount !== 0) throw new Error("ANALYSIS_ESTIMATE_INVALID");
-  // The safety margin is stated, in p85, not hidden in the steps: p85 is "something goes wrong once", and an estimate with no room above its
-  // typical value is one overrun from a missed deadline. It is also bounded above, because a margin of three times is a guess wearing a margin's name.
-  if (e.p85Minutes < Math.ceil(e.p50Minutes * 1.2) || e.p85Minutes > Math.max(e.p50Minutes * 3, e.p50Minutes + 30)) {
-    const error = new Error("ANALYSIS_ESTIMATE_MARGIN_INVALID");
-    // i18n-ignore: a repair message to the model
-    (error as Error & { detail?: string }).detail = `p85Minutes 是 ${e.p85Minutes}，p50Minutes 是 ${e.p50Minutes}：p85 是留的余量，要在 p50 的 1.2 倍到 3 倍之间（至少 ${Math.ceil(e.p50Minutes * 1.2)}），按最可能超时的那一步来定，不要把每一步都加长。`;
-    throw error;
-  }
-  // The estimate is the sum of its steps, within a quarter: a number that cannot be reconciled with its own parts is padding or a guess.
+  // The estimate is the sum of its steps, within a quarter, and its margin (p85) is 1.2 to 3 times the median. Both are put right in code
+  // (2026-11-30: a repair turn for arithmetic the app can do itself spent a whole model run): the median takes the steps' sum, p25 and p85
+  // scale with it, and p85 is clamped into the band.
   const stepTotal = proposal.estimateBreakdown.reduce((sum, item) => sum + item.minutes, 0);
   if (!(proposal.estimateBreakdown.length === 1 && proposal.estimateBreakdown[0]!.step === "legacy") && Math.abs(stepTotal - e.p50Minutes) > Math.max(10, e.p50Minutes * 0.25)) {
-    const error = new Error("ANALYSIS_ESTIMATE_BREAKDOWN_MISMATCH");
-    // i18n-ignore: a repair message to the model
-    (error as Error & { detail?: string }).detail = `estimateBreakdown 各步分钟数加起来是 ${Math.round(stepTotal)}，但 p50Minutes 是 ${e.p50Minutes}：两者要对得上（p50 就是各步之和，误差不超过四分之一）。`;
-    throw error;
+    const total = Math.min(10080, Math.max(1, Math.round(stepTotal)));
+    const ratio = total / Math.max(1, e.p50Minutes);
+    console.info(JSON.stringify({ type: "analysis.normalized", code: "ANALYSIS_ESTIMATE_BREAKDOWN_MISMATCH", p50: e.p50Minutes, steps: total }));
+    e.p25Minutes = Math.max(1, Math.min(total, Math.round(e.p25Minutes * ratio)));
+    e.p85Minutes = Math.max(total, Math.round(e.p85Minutes * ratio));
+    e.p50Minutes = total;
+  }
+  const margin = Math.min(Math.max(e.p85Minutes, Math.ceil(e.p50Minutes * 1.2)), Math.max(e.p50Minutes * 3, e.p50Minutes + 30), 10080);
+  if (margin !== e.p85Minutes) {
+    console.info(JSON.stringify({ type: "analysis.normalized", code: "ANALYSIS_ESTIMATE_MARGIN_INVALID", p50: e.p50Minutes, p85: e.p85Minutes, clamped: margin }));
+    e.p85Minutes = margin;
   }
   // Only text the user actually supplied counts. Identity-pack summaries and milestone titles are
   // app-authored constants, so quoting them proves nothing about the captured intent.
@@ -358,7 +360,22 @@ export function validateAnalysisProposal(value: unknown, input: AnalysisContext,
     item.description = trimFiller(item.description);
     item.why = dropEchoes(trimFiller(item.why));
   }
-  const contracts = [...proposal.materialContract, ...proposal.evidenceContract];
+  // A contract label nobody can read is left out, never sent back (2026-11-30): brackets in the label mean the JSON leaked into it (one
+  // real run left `'}],` there followed by the model's own scratch reasoning), and a label exactly at the limit was cut off. Only the label
+  // is judged: a reason is a sentence, and sentences contain quotation marks. The one required deliverable is kept, its brackets stripped
+  // and a cut-off line marked as cut, since a task with no required evidence could not be accepted at all.
+  const unreadable = (item: { description: string }) => /[{}[\]]/.test(item.description) || item.description.length >= CONTRACT_LINE_LIMIT;
+  const dropped = [...proposal.materialContract, ...proposal.evidenceContract].filter(unreadable);
+  if (dropped.length) {
+    console.info(JSON.stringify({ type: "analysis.normalized", code: "ANALYSIS_CONTRACT_ITEM_DROPPED", items: dropped.map((item) => item.description.slice(0, 40)) }));
+    proposal.materialContract = proposal.materialContract.filter((item) => !unreadable(item));
+    const evidence = proposal.evidenceContract.filter((item) => !unreadable(item));
+    const core = proposal.evidenceContract.find((item) => item.required && unreadable(item));
+    const bare = core?.description.replace(/[{}[\]]/g, "").trim() ?? "";
+    if (core && bare && !evidence.some((item) => item.required)) evidence.unshift({ ...core,
+      description: bare.length >= CONTRACT_LINE_LIMIT ? `${bare.slice(0, CONTRACT_LINE_LIMIT - 2)}…` : bare });
+    proposal.evidenceContract = evidence;
+  }
   // The core deliverable has to be required. `pass` is measured against the required evidence only, so an
   // all-optional contract is one nothing can fail: the acceptance bar would be whatever the person
   // chose to hand in. The Skill was never told what `required` means and marked every item false.
@@ -368,31 +385,6 @@ export function validateAnalysisProposal(value: unknown, input: AnalysisContext,
       t("分析被拒绝：证据要求里没有一条标为必需。至少要把“交付了这件事”的那条核心交付物设为 required=true（次要的佐证才设为 false）。可重新分析。");
     throw error;
   }
-  // Brackets in the **label** mean the JSON leaked into it — one real run left `'}],` there followed by
-  // the model's own scratch reasoning, short enough to pass the length bound and shown to the person as
-  // the thing to produce. The label is a checklist line; it has no structure in it.
-  //
-  // Only the label. This check first covered `why` too and immediately refused a perfectly good
-  // proposal whose reason quoted the person's own feedback — a reason is a sentence, and sentences
-  // contain quotation marks. A guard that blocks correct work is worse than the junk it was written
-  // for, so quotation marks are gone from the set as well: `'}],` is caught by the brackets alone.
-  const leaked = contracts.filter((item) => /[{}[\]]/.test(item.description));
-  if (leaked.length) {
-    const error = new Error("ANALYSIS_CONTRACT_NOT_PROSE");
-    (error as Error & { detail?: string }).detail =
-      t("分析被拒绝：材料/证据契约的名称里混进了不是给人读的文字 —— {{items}}。可重新分析。", { items: quoted(leaked.map((item) => item.description.slice(0, 40))) }).slice(0, 400);
-    throw error;
-  }
-  // Exactly at the limit means the sentence was cut off, not that it happened to fit. Truncated text
-  // is not a requirement anybody can act on, so it is refused rather than displayed.
-  const cut = contracts.filter((item) => item.description.length >= CONTRACT_LINE_LIMIT);
-  if (cut.length) {
-    const error = new Error("ANALYSIS_CONTRACT_TRUNCATED");
-    (error as Error & { detail?: string }).detail =
-      t("分析被拒绝：契约条目被截断，读不完整 —— {{items}}。可重新分析。", { items: quoted(cut.map((item) => `${item.description.slice(0, 40)}…`)) }).slice(0, 400);
-    throw error;
-  }
-
   const splits = [...proposal.automationParts, ...proposal.humanCore];
   if (new Set(splits.map((s) => s.id)).size !== splits.length) throw new Error("ANALYSIS_EVIDENCE_INVALID");
   const fabricated = splits.filter((s) => !evidenced(s.quote));
@@ -497,33 +489,14 @@ export function concreteArtifact(text: string): boolean {
 
 /** The analysis refusals that are about quality, each with the smallest fix that makes the answer usable (decided 2026-10-07). */
 const ANALYSIS_SOFT_FIXES: Record<string, (proposal: AnalysisProposal) => void> = {
-  ANALYSIS_ESTIMATE_MARGIN_INVALID: (proposal) => {
-    const e = proposal.estimate;
-    e.p85Minutes = Math.min(Math.max(e.p85Minutes, Math.ceil(e.p50Minutes * 1.2)), Math.max(e.p50Minutes * 3, e.p50Minutes + 30), 10080);
-  },
-  ANALYSIS_ESTIMATE_BREAKDOWN_MISMATCH: (proposal) => {
-    const e = proposal.estimate;
-    const total = Math.max(1, Math.round(proposal.estimateBreakdown.reduce((sum, item) => sum + item.minutes, 0)));
-    const ratio = total / Math.max(1, e.p50Minutes);
-    e.p50Minutes = total;
-    e.p25Minutes = Math.max(1, Math.min(total, Math.round(e.p25Minutes * ratio)));
-    e.p85Minutes = Math.min(Math.max(Math.round(e.p85Minutes * ratio), Math.ceil(total * 1.2)), Math.max(total * 3, total + 30), 10080);
-  },
-  ANALYSIS_CONTRACT_NOT_PROSE: (proposal) => {
-    for (const item of [...proposal.materialContract, ...proposal.evidenceContract]) item.description = item.description.replace(/[{}[\]]/g, "").trim();
-  },
-  ANALYSIS_CONTRACT_TRUNCATED: (proposal) => {
-    for (const item of [...proposal.materialContract, ...proposal.evidenceContract]) {
-      if (item.description.length >= CONTRACT_LINE_LIMIT) item.description = `${item.description.slice(0, CONTRACT_LINE_LIMIT - 2)}…`;
-    }
-  },
   ANALYSIS_EVIDENCE_REQUIRED_MISSING: (proposal) => { if (proposal.evidenceContract[0]) proposal.evidenceContract[0].required = true; },
   ANALYSIS_BYPRODUCT_INVALID: (proposal) => { proposal.byproducts = []; }
 };
 
 /**
  * An analysis answer kept after its repairs ran out on a quality refusal: each soft refusal is fixed in the smallest way that makes
- * the answer usable (clamp the margin, take the steps' sum, strip brackets, mark the first evidence item required, drop byproducts)
+ * the answer usable (mark the first evidence item required, drop byproducts; the margin, the steps' sum and unreadable contract labels
+ * are put right in `validateAnalysisProposal` itself since 2026-11-30)
  * and validated again, so everything the store relies on is still checked. Undefined when a hard refusal remains.
  */
 export function keepAnalysisProposal(value: unknown, input: AnalysisContext, code: string, locale?: Locale): AnalysisProposal | undefined {

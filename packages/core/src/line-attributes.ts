@@ -105,10 +105,6 @@ export function duplicateAttributes(texts: string[]): Array<[string, string]> {
   return pairs;
 }
 
-/** One attribute that is really two (「严谨、高产」, "rigorous, prolific"): an enumeration comma or a clause break inside it. */
-// rule: attribute.not-atomic
-export const notAtomic = (text: string) => /[、，,；;／/]|以及|并且|\b(as well as|and also)\b/i.test(text);
-
 /**
  * How long an attribute reads: a CJK character counts one, a run of Latin letters or digits counts one (「AI 教育方向」 is 5). The interview
  * aims at `ATTRIBUTE_SHORT`; past `ATTRIBUTE_LONGEST` a candidate is a sentence and is refused (`attributeShapeProblem`).
@@ -327,8 +323,6 @@ export function validateGoalSplit(value: unknown, context: GoalSplitContext): Go
       if (!parts.length) reject("GOAL_SPLIT_EMPTY", `「${goal}」没有拆出任何定语。`);
       const duplicate = duplicateAttributes(parts.map((part) => part.text))[0];
       if (duplicate) reject("GOAL_SPLIT_DUPLICATE", `「${goal}」的定语「${duplicate[0]}」与「${duplicate[1]}」重复。`);
-      const atomless = parts.find((part) => notAtomic(part.text));
-      if (atomless && parts.length > 1) reject("GOAL_SPLIT_NOT_ATOMIC", `定语「${atomless.text}」含有并列，应拆成两个。`);
       if (!recomposes(parts.map((part) => part.text), line.label, goal)) {
         reject("GOAL_SPLIT_NOT_RECOMPOSED", `「${goal}」拆成的定语按顺序组合为「${composeGoal(parts.map((part) => part.text), line.label)}」，与原句不一致：只能切分原句的文字，不增删改。`);
       }

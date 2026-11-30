@@ -65,12 +65,11 @@ test("a relation must connect two different milestones that already exist", () =
     .toThrow("FLYWHEEL_RELATION_SELF_LOOP");
 });
 
-test("a relation without a falsifier is refused", () => {
+test("a relation without a falsifier or an explanation is left out without a repair; the rest stands", () => {
   // Without `refutedWhen` the graph could only ever grow: nothing could ever show a relation wrong.
-  expect(() => validateFlywheelExpansion(expansion([relation({ refutedWhen: "  " })]), pair))
-    .toThrow("FLYWHEEL_RELATION_FALSIFIER_REQUIRED");
-  expect(() => validateFlywheelExpansion(expansion([relation({ explanation: "" })]), pair))
-    .toThrow("FLYWHEEL_RELATION_EXPLANATION_REQUIRED");
+  expect(validateFlywheelExpansion(expansion([relation({ refutedWhen: "  " })]), pair).relations).toEqual([]);
+  expect(validateFlywheelExpansion(expansion([relation({ explanation: "" }), relation({ kind: "informs" })]), pair).relations.map((item) => item.kind))
+    .toEqual(["informs"]);
 });
 
 test("a relation is held to the same source standard as a finding", () => {

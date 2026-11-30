@@ -94,28 +94,29 @@ test("a Skill's own reason for stopping survives as actionable text, not just a 
   }
 });
 
-test("a contract description carrying JSON punctuation is not a requirement the person can read", () => {
+test("a contract description carrying JSON punctuation is left out without a repair; the one required deliverable is kept cleaned", () => {
   // From a real run: the model lost the JSON, recovered inside a string, and left `'}],` plus its own
   // scratch reasoning in a description short enough to pass the length bound.
   const leaked = {
     ...validProposal,
-    evidenceContract: [{ kind: "record", description: "组会清单。'}], Wait final invalid.", why: "组会要用", required: true }]
+    evidenceContract: [{ kind: "record", description: "组会清单", why: "组会要用", required: true },
+      { kind: "record", description: "签到表。'}], Wait final invalid.", why: "备查", required: false }]
   };
-  expect(() => core.validateAnalysisProposal(leaked, analysisContext)).toThrow("ANALYSIS_CONTRACT_NOT_PROSE");
-  // The person has to be told which line was rejected; a bare code is the same dead end as「运行未完成」.
-  try { core.validateAnalysisProposal(leaked, analysisContext); } catch (error) {
-    expect((error as Error & { detail?: string }).detail).toContain("组会清单");
-  }
+  expect(core.validateAnalysisProposal(structuredClone(leaked), analysisContext).evidenceContract.map((item) => item.description)).toEqual(["组会清单"]);
+  const only = { ...validProposal, evidenceContract: [{ kind: "record", description: "组会清单。'}]", why: "组会要用", required: true }] };
+  expect(core.validateAnalysisProposal(structuredClone(only), analysisContext).evidenceContract.map((item) => item.description)).toEqual(["组会清单。"]);
 });
 
-test("a contract description that runs to the length limit is truncated text, not a requirement", () => {
+test("a contract description that runs to the length limit is cut-off text: left out, or marked as cut when it is the deliverable", () => {
   // Three real runs padded this field with restated policy until it hit whatever cap was in place and
   // arrived cut off mid-sentence. A checklist line never lands exactly on the limit.
   const padded = {
     ...validProposal,
     evidenceContract: [{ kind: "record", description: "清".repeat(300), why: "组会要用", required: true }]
   };
-  expect(() => core.validateAnalysisProposal(padded, analysisContext)).toThrow("ANALYSIS_CONTRACT_TRUNCATED");
+  const kept = core.validateAnalysisProposal(structuredClone(padded), analysisContext).evidenceContract[0]!.description;
+  expect(kept.endsWith("…")).toBe(true);
+  expect(kept.length).toBeLessThan(300);
 });
 
 test("trailing filler is trimmed off a contract line rather than stored or rejected", () => {
@@ -186,16 +187,16 @@ test("only required items are the bar for pass; a contract without the flag fail
   ])).toEqual(["旧契约一", "旧契约二"]);
 });
 
-test("an estimate has to add up: the steps' minutes are the median, within a quarter, and a padded total is sent back with the sum", () => {
+test("an estimate has to add up: the steps' minutes are the median, within a quarter, and a padded total takes the sum in code", () => {
   const withSteps = (steps: Array<[string, number]>, p50 = 20) => ({ ...validProposal, estimate: { ...validProposal.estimate, p25Minutes: Math.round(p50 * 0.6), p50Minutes: p50, p85Minutes: Math.round(p50 * 1.9) },
     estimateBreakdown: steps.map(([step, minutes]) => ({ step, minutes })) });
   expect(core.validateAnalysisProposal(withSteps([["读两篇笔记", 8], ["比较并写结论", 12]]), analysisContext)).toMatchObject({ estimateBreakdown: [{ step: "读两篇笔记", minutes: 8 }, { step: "比较并写结论", minutes: 12 }] });
-  // 360 against steps that sum to 120: padding.
-  try { core.validateAnalysisProposal(withSteps([["读", 60], ["写", 60]], 360), analysisContext); throw new Error("accepted"); } catch (error) {
-    expect((error as Error).message).toBe("ANALYSIS_ESTIMATE_BREAKDOWN_MISMATCH");
-    expect((error as Error & { detail?: string }).detail).toContain("120");
-    expect((error as Error & { detail?: string }).detail).toContain("360");
-  }
+  // 360 against steps that sum to 120: padding. The median becomes the sum; p25 and p85 scale with it and stay ordered (2026-11-30).
+  const { estimate } = core.validateAnalysisProposal(withSteps([["读", 60], ["写", 60]], 360), analysisContext);
+  expect(estimate.p50Minutes).toBe(120);
+  expect(estimate.p25Minutes).toBeLessThanOrEqual(120);
+  expect(estimate.p85Minutes).toBeGreaterThanOrEqual(144);
+  expect(estimate.p85Minutes).toBeLessThanOrEqual(360);
 });
 
 test("a context carries the person's measured rhythm, and one written before it existed reads as nothing measured", () => {
@@ -204,16 +205,13 @@ test("a context carries the person's measured rhythm, and one written before it 
   expect(core.validateAnalysisContext(analysisContext).rhythm).toEqual({ focusRunMinutes: 0, productiveMinutesPerDay: 0, planActualRatio: 0, observedDays: 0, completed: 0 });
 });
 
-test("the margin is stated in p85: no room above the typical value is refused, and so is a margin that is a guess", () => {
+test("the margin is stated in p85: no room above the typical value, or a margin that is a guess, is clamped into the band in code", () => {
   const withP85 = (p85Minutes: number) => ({ ...validProposal, estimate: { ...validProposal.estimate, p25Minutes: 12, p50Minutes: 20, p85Minutes },
     estimateBreakdown: [{ step: "读", minutes: 8 }, { step: "写", minutes: 12 }] });
-  expect(core.validateAnalysisProposal(withP85(26), analysisContext)).toBeTruthy();
-  for (const p85 of [20, 23, 91]) {
-    try { core.validateAnalysisProposal(withP85(p85), analysisContext); throw new Error("accepted"); } catch (error) {
-      expect((error as Error).message).toBe("ANALYSIS_ESTIMATE_MARGIN_INVALID");
-      expect((error as Error & { detail?: string }).detail).toContain("至少 24");
-    }
-  }
+  expect(core.validateAnalysisProposal(withP85(26), analysisContext).estimate.p85Minutes).toBe(26);
+  expect(core.validateAnalysisProposal(withP85(20), analysisContext).estimate.p85Minutes).toBe(24);
+  expect(core.validateAnalysisProposal(withP85(23), analysisContext).estimate.p85Minutes).toBe(24);
+  expect(core.validateAnalysisProposal(withP85(91), analysisContext).estimate.p85Minutes).toBe(60);
 });
 
 // v2: dates and waiting are read from the capture itself; a byproduct serves another line.

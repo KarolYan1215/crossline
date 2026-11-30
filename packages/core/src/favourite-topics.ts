@@ -87,8 +87,11 @@ export function validateFavouriteTopics(value: unknown, count: number, existing 
     else topics.push({ name, why: String(topic.why ?? "").trim().slice(0, 120), notes });
   }
   if (!topics.length && count) throw new Error("FAVOURITE_TOPICS_EMPTY");
-  if (existing + topics.length > MAX_TOPICS + 5) throw new Error("FAVOURITE_TOPICS_TOO_MANY");
-  return { topics };
+  // Past the most a plan holds, the topics after the room are left out (2026-11-30: never sent back as FAVOURITE_TOPICS_TOO_MANY); their
+  // notes stay unclassified for a later run.
+  const room = Math.max(0, MAX_TOPICS + 5 - existing);
+  if (topics.length > room) console.info(JSON.stringify({ type: "favourite_topics.truncated", given: topics.length, kept: room }));
+  return { topics: topics.slice(0, room) };
 }
 
 /** Puts one run's answer into the plan: a name already used extends that topic; a new one is read after the existing ones. */

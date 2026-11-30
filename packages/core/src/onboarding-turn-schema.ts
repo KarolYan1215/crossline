@@ -8,7 +8,7 @@ import { DIMENSION_FIELD, DIMENSION_IDS, DIMENSION_NOTE_FIELD, HYPOTHESIS_ITEM_F
 import { POINT_CHANGE_FIELD, POINT_OPS, POINT_SECTIONS, POINT_TEXT_MAX, type PointChange, type ProfilePoint } from "./profile-points";
 import {
   ATTRIBUTE_CANDIDATES_MAX, ATTRIBUTE_CANDIDATES_MIN, ATTRIBUTE_KIND_FIELD, ATTRIBUTE_KINDS, ATTRIBUTE_MAX_LENGTH, attributeShapeProblem, cleanAttribute, duplicateAttributes,
-  guessKind, notAtomic, type AttributeCandidate, type AttributeKind
+  guessKind, type AttributeCandidate, type AttributeKind
 } from "./line-attributes";
 
 /**
@@ -514,17 +514,17 @@ const pick = <K extends string>(fields: Record<string, unknown>, keys: readonly 
 
 /** Each field of the working portrait, as the schema of the whole portrait and of its sections both write it. */
 const PROFILE_FIELD_SCHEMAS: Record<string, unknown> = {
-  portrait: { type: "string", maxLength: 300 }, coreConflict: { type: "string", maxLength: 400 }, problem: { type: "string", maxLength: 600 },
-  gravity: { type: "array", maxItems: 8, items: text(200) }, designable: { type: "array", maxItems: 8, items: text(200) },
-  reframes: { type: "array", maxItems: 4, items: object({ fallacy: text(200), reframe: text(300) }) },
-  workView: { type: "string", maxLength: 600 }, lifeView: { type: "string", maxLength: 600 }, consistency: { type: "string", maxLength: 600 }, trueNorth: { type: "string", maxLength: 300 },
+  portrait: { type: "string", maxLength: 1200 }, coreConflict: { type: "string", maxLength: 1600 }, problem: { type: "string", maxLength: 2400 },
+  gravity: { type: "array", maxItems: 8, items: text(800) }, designable: { type: "array", maxItems: 8, items: text(800) },
+  reframes: { type: "array", maxItems: 4, items: object({ fallacy: text(800), reframe: text(1200) }) },
+  workView: { type: "string", maxLength: 2400 }, lifeView: { type: "string", maxLength: 2400 }, consistency: { type: "string", maxLength: 2400 }, trueNorth: { type: "string", maxLength: 1200 },
   energyMap: { type: "array", maxItems: 12, items: object({ activity: text(80), skill: { type: "string", enum: ["high", "low"] }, love: { type: "string", enum: ["high", "low"] },
     charge: { type: "string", enum: ["charge", "drain"] } }) },
-  flow: { type: "array", maxItems: 8, items: text(200) }, says: { type: "string", maxLength: 400 }, does: { type: "string", maxLength: 400 },
-  anchor: { type: "string", maxLength: 400 }, realWant: { type: "string", maxLength: 400 }, allocation: { type: "string", maxLength: 600 },
+  flow: { type: "array", maxItems: 8, items: text(800) }, says: { type: "string", maxLength: 1600 }, does: { type: "string", maxLength: 1600 },
+  anchor: { type: "string", maxLength: 1600 }, realWant: { type: "string", maxLength: 1600 }, allocation: { type: "string", maxLength: 2400 },
   values: { type: "array", maxItems: 10, items: object({ value: { type: "string", enum: SCHWARTZ_VALUES.map((value) => value.name) }, score: { type: "integer", minimum: 0, maximum: 100 } }) },
-  careerTheme: { type: "string", maxLength: 300 }, roleModels: { type: "array", maxItems: 4, items: text(200) }, motto: { type: "string", maxLength: 120 },
-  turningPoints: { type: "array", maxItems: 6, items: text(200) }, futureScript: { type: "string", maxLength: 400 }
+  careerTheme: { type: "string", maxLength: 1200 }, roleModels: { type: "array", maxItems: 4, items: text(800) }, motto: { type: "string", maxLength: 120 },
+  turningPoints: { type: "array", maxItems: 6, items: text(800) }, futureScript: { type: "string", maxLength: 1600 }
 };
 
 /**
@@ -658,14 +658,14 @@ function turnFields(ids?: TurnIds) {
     // data when there is any and what would show it wrong. `text` empty for none. Checked in code (`checkInsight`): a falsifier, and each
     // quote in the reply it names.
     insights: { type: "array", maxItems: INSIGHTS_PER_ROUND, items: object({ hypothesisId: { type: "string", maxLength: 12 }, dimension: DIMENSION_FIELD,
-      text: { type: "string", maxLength: 400 },
+      text: { type: "string", maxLength: 1600 },
       refs: { type: "array", maxItems: 4, items: object({ replyId: { type: "string", maxLength: 20 }, quote: { type: "string", maxLength: 40 } }) },
       external: { type: "array", maxItems: 3, items: object({ text: text(300), url: URL_FIELD }) },
-      falsifier: { type: "string", maxLength: 200 },
+      falsifier: { type: "string", maxLength: 800 },
       // What it adds that this stage's earlier cards did not: written once the stage has three cards, "" before.
-      why: { type: "string", maxLength: 120 } }) },
+      why: { type: "string", maxLength: 600 } }) },
     // Questions for research threads (contract C): what needs the web to answer, why it matters, the dimension it bears on.
-    research: { type: "array", maxItems: 3, items: object({ question: text(300), why: text(300), dimension: DIMENSION_FIELD }) },
+    research: { type: "array", maxItems: 3, items: object({ question: text(1200), why: text(1200), dimension: DIMENSION_FIELD }) },
     // The app's own waiting questions put to the person this round, by the ids the round's `openItems` lists.
     openItems: { type: "array", maxItems: 5, items: { type: "string", maxLength: 80 } },
     // The hypothesis log, career directions and dimension notes (contract B): only what is new or changed this run, merged by id.
@@ -680,14 +680,14 @@ function turnFields(ids?: TurnIds) {
     progress: object({ part: { type: "string", enum: [...ONBOARDING_STAGES] }, covered: { type: "array", maxItems: 8, items: text(60) },
       open: { type: "array", maxItems: 8, items: text(60) }, partDone: { type: "boolean" }, next: text(160),
       said: { type: "array", maxItems: 8, items: text(40) } }),
-    lineProfiles: { type: "array", maxItems: 8, items: object({ lineId: line, description: { type: "string", maxLength: 800 },
+    lineProfiles: { type: "array", maxItems: 8, items: object({ lineId: line, description: { type: "string", maxLength: 3200 },
       attributeCandidates: { type: "array", maxItems: ATTRIBUTE_CANDIDATES_MAX,
         items: object({ text: text(ATTRIBUTE_MAX_LENGTH), kind: ATTRIBUTE_KIND_FIELD, refs: REFS }) } }) },
     goalEdits: { type: "array", maxItems: 8, items: object({ lineId: line,
       parts: { type: "array", maxItems: 12, items: object({ text: text(ATTRIBUTE_MAX_LENGTH), kind: ATTRIBUTE_KIND_FIELD }) }, refs: REFS }) },
     availability: object({ windows: { type: "array", maxItems: 14, items: object({ days: { type: "array", maxItems: 7, items: { type: "integer", minimum: 0, maximum: 6 } },
       startMinute: { type: "integer", minimum: 0, maximum: 1440 }, endMinute: { type: "integer", minimum: 0, maximum: 1440 },
-      energy: { type: "string", enum: ["low", "medium", "high"] } }) }, why: { type: "string", maxLength: 400 } }),
+      energy: { type: "string", enum: ["low", "medium", "high"] } }) }, why: { type: "string", maxLength: 1600 } }),
     // Settings the person stated (2026-10-30): a catalog key, its target (an assistant category, else ""), the value as the catalog writes it.
     settings: { type: "array", maxItems: 12, items: object({ key: { type: "string", enum: [...INTERVIEW_SETTING_KEYS] }, target: { type: "string", maxLength: 40 },
       value: { type: "string", maxLength: 40 }, refs: REFS }) },
@@ -774,14 +774,14 @@ function reject(code: string, detail: string): never {
 // The refusals below are repair messages to the interview model, not interface text.
 /* i18n-ignore-start */
 export function validateOnboardingTurn(value: unknown, known: KnownSources): OnboardingTurn {
-  return checkTurn(value, known, ATTRIBUTE_CANDIDATES_MIN);
+  return checkTurn(value, known);
 }
 
 /**
- * The turn's rules. `minimumCandidates` is how many attribute candidates a non-empty list must hold when the line has more on record:
- * three for a model's answer, one for a turn `keepOnboardingTurn` already pruned, whose short lists `keepCandidates` let through on purpose.
+ * The turn's rules. An attribute candidate's wording, repetition and count are put right in code (`normalizeCandidates`), never sent back
+ * (2026-11-30); only its citation is checked.
  */
-function checkTurn(value: unknown, known: KnownSources, minimumCandidates: number): OnboardingTurn {
+function checkTurn(value: unknown, known: KnownSources): OnboardingTurn {
   const turn = value as OnboardingTurn | undefined;
   if (!turn || typeof turn.reply !== "string" || !Array.isArray(turn.questions) || !Array.isArray(turn.slotUpdates)
     || !Array.isArray(turn.projectsDetected) || !Array.isArray(turn.flywheelCandidates) || !Array.isArray(turn.coverage)
@@ -843,8 +843,8 @@ function checkTurn(value: unknown, known: KnownSources, minimumCandidates: numbe
   // A round no longer needs a question card (2026-11-22): its one main question is in the reply, in the model's own words.
   for (const line of turn.lineProfiles ?? []) {
     if (!identities.has(line.lineId) || line.lineId === PERSON_LINE) reject("ONBOARDING_IDENTITY_UNKNOWN", `主线描述里的主线「${line.lineId}」不存在。`);
-    const problem = candidatesProblem(line.attributeCandidates ?? [], citable, minimumCandidates, known.lineLabels?.[line.lineId], known.attributesOnRecord?.[line.lineId] ?? 0);
-    if (problem) reject(problem.code, `主线「${line.lineId}」的定语候选：${problem.detail}`);
+    const uncited = (line.attributeCandidates ?? []).find((item) => !citable(item.sourceRef));
+    if (uncited) reject("ONBOARDING_UNKNOWN_SOURCE_REF", `主线「${line.lineId}」的定语候选：「${uncited.text}」没有引用本轮给出的句子；每个定语在 refs 里写出它来自的句子编号。`);
   }
   for (const edit of turn.goalEdits ?? []) {
     if (!identities.has(edit.lineId) || edit.lineId === PERSON_LINE) reject("ONBOARDING_IDENTITY_UNKNOWN", `长期目标修改里的主线「${edit.lineId}」不存在。`);
@@ -852,16 +852,14 @@ function checkTurn(value: unknown, known: KnownSources, minimumCandidates: numbe
     if (!(edit.sourceRef in known.replies)) reject("ONBOARDING_GOAL_EDIT_UNASKED", `长期目标修改必须引用本人提出修改的那条回复（reply-N），「${edit.sourceRef}」不是。`);
     const texts = edit.parts.map((part) => cleanAttribute(part.text)).filter(Boolean);
     if (!texts.length) reject("ONBOARDING_GOAL_EDIT_EMPTY", `主线「${edit.lineId}」的长期目标修改没有任何定语。`);
-    const duplicate = duplicateAttributes(texts)[0];
-    if (duplicate) reject("ONBOARDING_ATTRIBUTE_DUPLICATE", `长期目标修改里「${duplicate[0]}」与「${duplicate[1]}」重复：去掉「的」和标点后一个包含另一个，只保留一个。`);
   }
   for (const window of turn.availability?.windows ?? []) if (!/^\d{2}:\d{2}$/.test(window.start) || !/^\d{2}:\d{2}$/.test(window.end) || window.end <= window.start)
     reject("ONBOARDING_AVAILABILITY_INVALID", `可用时段 ${window.start}–${window.end} 不合法：startMinute 和 endMinute 是从零点起的分钟数（0–1440），结束晚于开始。`);
   /* i18n-ignore-end */
   // A turn recorded before the portrait existed has none of it; every live answer carries all of it (strict schema).
   return { ...turn, stage: turn.stage ?? "details", questions: turn.questions.map((question) => ({ ...question, kind: questionKind(question) })),
-    lineProfiles: (turn.lineProfiles ?? []).map((line) => ({ ...line, attributeCandidates: cleanCandidates(line.attributeCandidates ?? []) })),
-    goalEdits: (turn.goalEdits ?? []).map((edit) => ({ ...edit, parts: edit.parts.map((part) => ({ text: cleanAttribute(part.text), kind: kindOf(part) })).filter((part) => part.text) })),
+    lineProfiles: (turn.lineProfiles ?? []).map((line) => ({ ...line, attributeCandidates: normalizeCandidates(line.attributeCandidates ?? [], known.lineLabels?.[line.lineId]) })),
+    goalEdits: (turn.goalEdits ?? []).map((edit) => ({ ...edit, parts: withoutRepeats(edit.parts.map((part) => ({ text: cleanAttribute(part.text), kind: kindOf(part) })).filter((part) => part.text)) })),
     availability: turn.availability ?? { windows: [], why: "" },
     profile: withValues({ ...EMPTY_PROFILE_MODEL, ...(turn.profile ?? {}) }),
     ...(Array.isArray(turn.research) ? { research: cleanResearch(turn.research) } : {}),
@@ -943,45 +941,30 @@ function withValues(profile: ProfileModel): ProfileModel {
 
 const kindOf = (part: { text: string; kind?: string }): AttributeKind =>
   (ATTRIBUTE_KINDS as readonly string[]).includes(part.kind ?? "") ? part.kind as AttributeKind : guessKind(part.text);
-const cleanCandidates = (list: AttributeCandidate[]) => list.map((item) => ({ text: cleanAttribute(item.text), kind: kindOf(item), sourceRef: item.sourceRef }))
-  .filter((item) => item.text);
-
-/** What every repair about a candidate's wording ends with: what an attribute is, and that fewer real ones beat made-up ones. */
-/* i18n-ignore-start: a repair message to the model */
-const ATTRIBUTE_HOW = "定语说的是本人想在这条线上成为什么样的人，按本人说过的话归纳，不必是原词：形容词或形容性短语（严谨、高产、独立、有影响力、值得信赖、受学生欢迎）或短的领域限定（器件物理方向）；"
-  + "本人只说了要做什么、要拿到什么时，不要硬改成定语，去掉这一个，少给几个也可以。";
-/* i18n-ignore-end */
-
-/**
- * What is wrong with one line's attribute candidates, if anything: an empty list is allowed (it keeps the ones on record); otherwise
- * 3–12, or fewer when the line has no more than that on record (`onRecord`: a thin line gets its one or two real attributes, never
- * padding; the repair used to ask for three and invited made-up ones, docs/onboarding-agent-session.md C6), each cited to a reply or file, each one thing, none sentence-length or repeating the line's name (`attributeShapeProblem`;
- * whether it describes the person rather than an action is the Skill's, IR-187), and no two saying the same (after removing 「的」 and punctuation, one contains the other). The detail names
- * the offending attributes, all of them at once for wording, so one repair can fix them together.
- */
-/* i18n-ignore-start: repair messages to the model */
-function candidatesProblem(list: AttributeCandidate[], citable: (ref: string) => boolean, minimum = ATTRIBUTE_CANDIDATES_MIN, label?: string, onRecord = 0): { code: string; detail: string } | undefined {
-  if (!list.length) return undefined;
-  for (const item of list) {
-    if (!citable(item.sourceRef)) return { code: "ONBOARDING_UNKNOWN_SOURCE_REF", detail: `「${item.text}」没有引用本轮给出的句子；每个定语在 refs 里写出它来自的句子编号。` };
-    if (!cleanAttribute(item.text)) return { code: "ONBOARDING_ATTRIBUTE_EMPTY", detail: "有一个定语是空的。" };
-    if (notAtomic(item.text)) return { code: "ONBOARDING_ATTRIBUTE_NOT_ATOMIC", detail: `「${item.text}」含有并列，一个定语只写一件事，拆成两个。` };
-  }
-  const wording = list.map((item) => attributeShapeProblem(item.text, label)).filter((problem): problem is string => Boolean(problem));
-  if (wording.length) return { code: "ONBOARDING_ATTRIBUTE_NOT_DESCRIPTIVE", detail: `${wording.slice(0, 3).join("；")}。${ATTRIBUTE_HOW}` };
-  const duplicate = duplicateAttributes(list.map((item) => cleanAttribute(item.text)))[0];
-  if (duplicate) return { code: "ONBOARDING_ATTRIBUTE_DUPLICATE", detail: `「${duplicate[0]}」与「${duplicate[1]}」重复：去掉「的」和标点后一个包含另一个，只保留一个或改成互不重叠的两个。` };
-  if ((list.length < minimum && list.length < onRecord) || list.length > ATTRIBUTE_CANDIDATES_MAX) {
-    return { code: "ONBOARDING_ATTRIBUTES_COUNT", detail: list.length > ATTRIBUTE_CANDIDATES_MAX
-      ? `最多 ${ATTRIBUTE_CANDIDATES_MAX} 个，现在是 ${list.length} 个，留下最有区别的 ${ATTRIBUTE_CANDIDATES_MAX} 个。`
-      : `这条线已经记有 ${onRecord} 个定语，这次只写了 ${list.length} 个：写出完整的 ${ATTRIBUTE_CANDIDATES_MIN}–${ATTRIBUTE_CANDIDATES_MAX} 个，或写空数组保留已有的；不要为凑数补本人没说过的。` };
-  }
-  return undefined;
+/** Parts after the first that restate an earlier one (after removing 「的」 and punctuation, one contains the other) are left out. */
+function withoutRepeats<T extends { text: string }>(list: T[]): T[] {
+  const kept: T[] = [];
+  for (const item of list) if (!duplicateAttributes([...kept.map((other) => other.text), item.text]).length) kept.push(item);
+  return kept;
 }
-/* i18n-ignore-end */
 
 /**
- * The candidates that pass on their own (cited, one thing, describing the person, not repeating an earlier one). Fewer than three left
+ * A line's attribute candidates as stored (2026-11-30: put right in code, never sent back for a repair): cleaned, without one that is
+ * sentence-length or repeats the line's name (`attributeShapeProblem`), without repeats, at most `ATTRIBUTE_CANDIDATES_MAX`. A short list
+ * is fine: the persistence merges it with the ones on record (onboarding-persist.ts). Whether one describes the person rather than an
+ * action, and whether it is one thing, is the Skill's.
+ */
+function normalizeCandidates(list: AttributeCandidate[], label?: string): AttributeCandidate[] {
+  const clean = list.map((item) => ({ text: cleanAttribute(item.text), kind: kindOf(item), sourceRef: item.sourceRef })).filter((item) => item.text);
+  const shaped = clean.filter((item) => !attributeShapeProblem(item.text, label));
+  const kept = withoutRepeats(shaped).slice(0, ATTRIBUTE_CANDIDATES_MAX);
+  if (kept.length !== list.length) console.info(JSON.stringify({ type: "onboarding.attributes_normalized", given: list.length, empty: list.length - clean.length,
+    shape: clean.length - shaped.length, kept: kept.length }));
+  return kept;
+}
+
+/**
+ * The candidates that pass on their own (cited, describing the person, not repeating an earlier one). Fewer than three left
  * replace the ones on record only when the line has no more than that on record (`onRecord`): a line with nothing gets the one or two
  * real attributes rather than none — an empty list there is what kept the start standard from standing (2026-10-19, W-71) — while a
  * line that already has a fuller list keeps it.
@@ -990,7 +973,7 @@ function keepCandidates(list: AttributeCandidate[], citable: (ref: string) => bo
   const kept: AttributeCandidate[] = [];
   for (const item of list) {
     const text = cleanAttribute(item.text);
-    if (!text || !citable(item.sourceRef) || notAtomic(text) || attributeShapeProblem(text, label) || duplicateAttributes([...kept.map((other) => other.text), text]).length) continue;
+    if (!text || !citable(item.sourceRef) || attributeShapeProblem(text, label) || duplicateAttributes([...kept.map((other) => other.text), text]).length) continue;
     kept.push({ text, kind: kindOf(item), sourceRef: item.sourceRef });
   }
   return kept.length >= ATTRIBUTE_CANDIDATES_MIN || (kept.length > 0 && kept.length >= onRecord) ? kept.slice(0, ATTRIBUTE_CANDIDATES_MAX) : [];
@@ -1057,8 +1040,8 @@ export function keepOnboardingTurn(value: unknown, known: KnownSources): Onboard
       .map((line) => ({ ...line, attributeCandidates: keepCandidates(line.attributeCandidates ?? [], (ref) => sourceText(ref) !== undefined,
         known.attributesOnRecord?.[line.lineId] ?? 0, known.lineLabels?.[line.lineId]) })),
     goalEdits: (turn.goalEdits ?? []).filter((edit) => identities.has(edit.lineId) && edit.lineId !== PERSON_LINE && edit.sourceRef in known.replies
-      && edit.parts.some((part) => cleanAttribute(part.text)) && !duplicateAttributes(edit.parts.map((part) => cleanAttribute(part.text)).filter(Boolean)).length),
+      && edit.parts.some((part) => cleanAttribute(part.text))),
     ...(turn.availability ? { availability: { ...turn.availability, windows: turn.availability.windows.filter((window) => /^\d{2}:\d{2}$/.test(window.start)
       && /^\d{2}:\d{2}$/.test(window.end) && window.end > window.start) } } : {}) };
-  try { return checkTurn(pruned, known, 1); } catch { return undefined; }
+  try { return checkTurn(pruned, known); } catch { return undefined; }
 }

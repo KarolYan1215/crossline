@@ -72,7 +72,7 @@ test("a wealth line made in the lite edition carries the same red line as the in
   expect(() => validateDiligence(advice, context("startup"))).not.toThrow();
 });
 
-test("W-250: calling a stated fact unknown is caught by code; a gap alone is dropped, a proposal is redone", () => {
+test("W-250: calling a stated fact unknown is caught by code; the gap or proposal is dropped, never redone", () => {
   const phd = { ...context("research"), facts: [...context().facts,
     { id: "line-description-student", projectId: "", slot: "line_description", value: "UW-Madison ECE 博士一年级", status: "inferred" as const }] };
   const gap = "未记录是否为在读学生，无法判断 CSW Best Student Paper Award 资格。";
@@ -80,8 +80,9 @@ test("W-250: calling a stated fact unknown is caught by code; a gap alone is dro
     value: "UW-Madison ECE 博士一年级", label: "在读/职业身份" }]);
   // Without the fact the same line is honest, and nothing is said about it.
   expect(factsIgnored([gap], context().facts)).toEqual([]);
-  refused(output({ gaps: [gap] }), "DILIGENCE_GAP_FACT_IGNORED", phd);
-  refused(output({ proposals: [{ ...output().proposals[0]!, why: "本人是否在读学生不清楚，先核对资格" }] }), "DILIGENCE_FACT_IGNORED", phd);
+  // Dropped, never sent back (2026-11-30): a gap and a proposal that call the fact unknown are left out, the rest stands.
+  expect(validateDiligence(output({ gaps: [gap] }), phd).gaps).toEqual([]);
+  expect(validateDiligence(output({ proposals: [{ ...output().proposals[0]!, why: "本人是否在读学生不清楚，先核对资格" }] }), phd).proposals).toEqual([]);
   const kept = withoutIgnoredFacts(output({ gaps: [gap, "截止日期未公布"] }), phd);
   expect(kept.gaps).toEqual(["截止日期未公布"]);
   expect(validateDiligence(kept, phd).proposals).toHaveLength(1);

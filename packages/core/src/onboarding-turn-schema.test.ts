@@ -137,23 +137,25 @@ test("a line's attribute candidates are 3–12 independent, cited attributes, fe
   expect(validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: [] }] }), known).lineProfiles).toHaveLength(1);
   // Three is enough to compose a goal from (2026-10-19: asked for six, a real run left every line empty).
   expect(validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: SIX.slice(0, 3) }] }), known).lineProfiles?.[0]?.attributeCandidates).toHaveLength(3);
-  // Two real ones on a line with nothing on record are kept, not padded to three (C6); a line with more on record is not shrunk.
+  // A short list is kept as given, on any line (2026-11-30: no count repair; the persistence merges it with the ones on record).
   expect(validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: SIX.slice(0, 2) }] }), known).lineProfiles?.[0]?.attributeCandidates).toHaveLength(2);
-  try { validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: SIX.slice(0, 2) }] }), { ...known, attributesOnRecord: { research: 4 } }); expect.unreachable(); }
-  catch (error) { expect((error as Error).message).toBe("ONBOARDING_ATTRIBUTES_COUNT"); expect((error as Error & { detail?: string }).detail).not.toContain("补到"); }
+  expect(validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: SIX.slice(0, 2) }] }), { ...known, attributesOnRecord: { research: 4 } })
+    .lineProfiles?.[0]?.attributeCandidates).toHaveLength(2);
+  // Too many are cut to the most a line holds.
+  const many = Array.from({ length: 14 }, (_, index) => attribute(`领域${"甲乙丙丁戊己庚辛壬癸子丑寅卯"[index]}`));
+  expect(validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: many }] }), known).lineProfiles?.[0]?.attributeCandidates).toHaveLength(12);
+  // A citation is a claim the app checks: still sent back.
   expectRejected(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: [...SIX, attribute("x", "domain", "reply-9")] }] }), "ONBOARDING_UNKNOWN_SOURCE_REF");
-  expectRejected(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: [...SIX, attribute("严谨、高产", "state")] }] }), "ONBOARDING_ATTRIBUTE_NOT_ATOMIC");
+  // Whether an attribute is one thing is the model's (`attribute.not-atomic` retired 2026-11-30).
+  expect(validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: [...SIX.slice(0, 2), attribute("专注、高产", "ability")] }] }), known)
+    .lineProfiles?.[0]?.attributeCandidates.map((item) => item.text)).toContain("专注、高产");
 });
 
-test("two attributes that say the same thing are refused, naming both: after removing 的 and punctuation one contains the other", () => {
-  try {
-    validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: [...SIX, attribute("神经形态计算的")] }] }), known);
-    throw new Error("expected a refusal");
-  } catch (error) {
-    expect((error as Error).message).toBe("ONBOARDING_ATTRIBUTE_DUPLICATE");
-    expect((error as Error & { detail?: string }).detail).toContain("神经形态计算");
-  }
-  expectRejected(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: [...SIX, attribute("类脑神经形态计算")] }] }), "ONBOARDING_ATTRIBUTE_DUPLICATE");
+test("two attributes that say the same thing are kept once, without a repair: after removing 的 and punctuation one contains the other", () => {
+  const texts = (extra: string) => validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: [...SIX, attribute(extra)] }] }), known)
+    .lineProfiles?.[0]?.attributeCandidates.map((item) => item.text);
+  expect(texts("神经形态计算的")).toEqual(SIX.map((item) => item.text));
+  expect(texts("类脑神经形态计算")).toEqual(SIX.map((item) => item.text));
 });
 
 test("attributes come back cleaned, with their kind: no leading 成为, no trailing 的", () => {
@@ -167,7 +169,8 @@ test("a goal edit must cite the reply that asked for it, and is never a free-sta
   expectRejected(turn({ goalEdits: [{ ...edit, sourceRef: "src-1" }] }), "ONBOARDING_GOAL_EDIT_UNASKED");
   expectRejected(turn({ goalEdits: [{ ...edit, sourceRef: "inference" }] }), "ONBOARDING_GOAL_EDIT_UNASKED");
   expectRejected(turn({ goalEdits: [{ ...edit, lineId: "ghost" }] }), "ONBOARDING_IDENTITY_UNKNOWN");
-  expectRejected(turn({ goalEdits: [{ ...edit, parts: [{ text: "器件", kind: "domain" }, { text: "器件物理", kind: "domain" }] }] }), "ONBOARDING_ATTRIBUTE_DUPLICATE");
+  expect(validateOnboardingTurn(turn({ goalEdits: [{ ...edit, parts: [{ text: "器件", kind: "domain" }, { text: "器件物理", kind: "domain" }] }] }), known)
+    .goalEdits?.[0]?.parts.map((part) => part.text)).toEqual(["器件"]);
 });
 
 test("when repairs run out, bad attributes are dropped one by one; fewer than three left replace only a list no longer than them", () => {
@@ -185,16 +188,10 @@ test("when repairs run out, bad attributes are dropped one by one; fewer than th
 
 // 2026-11-25 (IR-025 retired): code sends back only a candidate's shape — a sentence, or the line's own name; whether one reads like an
 // action, a count or an achievement is the extraction's judgement (its Skill), and such wording passes here.
-test("a sentence-length candidate is sent back naming every one, with how to write an attribute; action-like wording is the Skill's", () => {
-  try {
-    validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: [...SIX.slice(0, 3),
-      attribute("在人工智能教育与科学传播交叉领域里被同行持续认可", "state"), attribute("把脑机制转化为可以落地的新型硬件结构")] }] }), known);
-    throw new Error("expected a refusal");
-  } catch (error) {
-    expect((error as Error).message).toBe("ONBOARDING_ATTRIBUTE_NOT_DESCRIPTIVE");
-    const detail = (error as Error & { detail?: string }).detail ?? "";
-    for (const text of ["在人工智能教育与科学传播交叉领域里被同行持续认可", "把脑机制转化为可以落地的新型硬件结构", "是一句话", "形容词", "少给几个也可以"]) expect(detail).toContain(text);
-  }
+test("a sentence-length candidate is left out without a repair, the rest of the line kept; action-like wording is the Skill's", () => {
+  expect(validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: [...SIX.slice(0, 3),
+    attribute("在人工智能教育与科学传播交叉领域里被同行持续认可", "state"), attribute("把脑机制转化为可以落地的新型硬件结构")] }] }), known)
+    .lineProfiles?.[0]?.attributeCandidates.map((item) => item.text)).toEqual(SIX.slice(0, 3).map((item) => item.text));
   expect(validateOnboardingTurn(turn({ lineProfiles: [{ lineId: "research", description: "", attributeCandidates: [...SIX.slice(0, 3),
     attribute("能独立立项", "ability"), attribute("发表三篇顶会论文", "state")] }] }), known).lineProfiles?.[0]?.attributeCandidates).toHaveLength(5);
   // Dropped when kept: the rest of the line stands, and a line left with only sentences keeps nothing new (its record stays).

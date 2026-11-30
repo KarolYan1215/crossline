@@ -15,6 +15,8 @@ test("an answer keeps known numbers once each, and later answers extend topics b
   expect(plan.order).toEqual(["t1", "t2", "t3"]);
   expect(plan.classified.sort()).toEqual(["a", "b", "c", "d", "e"]);
   expect(() => validateFavouriteTopics({ topics: [] }, 2)).toThrow("FAVOURITE_TOPICS_EMPTY");
+  // Past the most a plan holds, the extra topics are cut, not sent back.
+  expect(validateFavouriteTopics({ topics: [{ name: "甲", why: "", notes: [1] }, { name: "乙", why: "", notes: [2] }] }, 2, 44).topics.map((topic) => topic.name)).toEqual(["甲"]);
 });
 
 test("by day one topic up to the share, a larger topic over several days; by night everything in order", () => {

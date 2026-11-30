@@ -30,10 +30,8 @@ export const RULE_SPEC = {
     what: "guessKind: 领域/能力/状态 of an attribute from its words (「能…」「…能力」, 稳定/体面, trait words).",
     readers: "composeGoal (which parts share one 「的」), the attribute picker's order; lineAttributes and validateGoalSplit when the model gave no kind.",
     retire: "Every stored attribute carries the model's `kind` and the picker sends a kind with a typed attribute (one model call), so no call site reaches guessKind for a model's attribute; then composeGoal reads the stored kinds." },
-  "attribute.not-atomic": { file: `${CORE}/line-attributes.ts`, kind: "style", mode: "enforce",
-    what: "notAtomic: an attribute with an enumeration comma or 以及/并且 is two.",
-    readers: "validateGoalSplit (sends the split back), the interview's attribute checks.",
-    retire: "Ablation on recorded goal splits shows the model never returns a compound attribute the person later splits." },
+  // Retired 2026-11-30 (the owner: keep the model's native ability): `attribute.not-atomic` (notAtomic, an enumeration comma or 以及/并且
+  // read as two attributes). Whether an attribute is one thing is the model's; neither the goal split nor the interview sends it back.
   "attribute.goal-grammar": { file: `${CORE}/line-attributes.ts`, kind: "style", mode: "enforce",
     what: "The goal sentence's own grammar: 「成为」/become prefix, 方向/领域 suffix, 有/具备 before 「…能力」.",
     readers: "composeGoal, goalCore, attributeShapeProblem.",

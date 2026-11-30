@@ -116,9 +116,9 @@ test("incremental: changes name previous rules by id, may cite a previous rule's
   const { rules, dropped } = applyMineChanges(answer, incremental, citable);
   expect(rules.map((rule) => rule.text)).toEqual(["先抛冲突再给 solution，开头一句给结论", "标题不超过 15 个字", "开头先说结论"]);
   expect(dropped).toEqual([]);
-  // An unknown rule id, or one handled twice, goes back to the model.
+  // An unknown rule id goes back to the model; one handled twice keeps its first operation (2026-11-30, no repair).
   expect(() => validateMineSkill({ summary: "", rules: [{ ...revise, ruleId: "r9" }], blockers: [] }, incremental, citable)).toThrow("MINE_SKILL_RULE_UNSOURCED");
-  expect(() => validateMineSkill({ summary: "", rules: [revise, { ...revise, op: "drop" }], blockers: [] }, incremental, citable)).toThrow("MINE_SKILL_RULE_REPEATED");
+  expect(validateMineSkill({ summary: "", rules: [revise, { ...revise, op: "drop" }], blockers: [] }, incremental, citable).rules.map((rule) => rule.op)).toEqual(["revise"]);
   // A source that is neither shown nor a previous rule's is refused.
   expect(() => validateMineSkill({ summary: "", rules: [{ ...add, sources: ["m1"] }], blockers: [] }, incremental, incremental.materials)).toThrow("MINE_SKILL_RULE_UNSOURCED");
   // Nothing new about the play: no changes and no blocker, every rule stays; a drop removes one; a rule whose material is gone goes.

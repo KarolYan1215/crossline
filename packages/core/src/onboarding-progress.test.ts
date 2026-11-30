@@ -19,3 +19,8 @@ test("a half-written interview answer is counted by section, and its reply read 
   expect(readPartialTurn(mid)).toMatchObject({ questions: 2, facts: 2, dates: 0 });
   expect(readPartialTurn("")).toEqual({ reply: "", questions: 0, facts: 0, dates: 0 });
 });
+
+test("a free-text round streams the reply itself, raw; a JSON answer without its reply yet shows none", () => {
+  expect(readPartialTurn("先说说你这周的课。\n\n- 周二上午")).toEqual({ reply: "先说说你这周的课。\n\n- 周二上午", questions: 0, facts: 0, dates: 0 });
+  expect(readPartialTurn("{\"questions\": [")).toMatchObject({ reply: "" });
+});

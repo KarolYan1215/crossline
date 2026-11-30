@@ -19,6 +19,7 @@ import { announceRound, FailureDetail, TurnProgress } from "./turn-progress";
 import { AssessCard } from "./assess-card";
 import { QuotaNotice } from "./quota-notice";
 import { withLink } from "./rich-text";
+import { Markdown } from "../ui/markdown";
 import { tFor } from "../../lib/i18n";
 import { useLocale } from "../locale-context";
 import { useUploadCheck } from "../upload-limits";
@@ -405,7 +406,7 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
         {message.seq === lastStart ? t("撤回") : t("回退到这里")}</button>}</div>;
     const latest = message.seq === messages.at(-1)?.seq;
     return <div className="ob-turn ob-assistant" key={message.seq}>
-      <p className="gen">{turn.reply}</p>
+      <div className="gen ob-reply"><Markdown text={turn.reply} /></div>
       {insightCards(message, !folded, folded ? "rated" : "all")}
       {latest && !complete && !waiting && <p className="ob-next">
         {/* The round's one question can be passed over (2026-11-22, replacing 「好，往下」): skipped, or not to be talked about at all,

@@ -50,8 +50,6 @@
   "「{{server}}」的 {{tool}} 可能会改动账号数据": "{{tool}} on \"{{server}}\" may change account data",
   "未命名任务": "Untitled task",
   "分析被拒绝：证据要求里没有一条标为必需。至少要把“交付了这件事”的那条核心交付物设为 required=true（次要的佐证才设为 false）。可重新分析。": "Analysis refused: no evidence item is marked as required. At least the core deliverable that shows the work was done must be required=true (only secondary support may be false). You can analyze again.",
-  "分析被拒绝：材料/证据契约的名称里混进了不是给人读的文字 —— {{items}}。可重新分析。": "Analysis refused: text not meant for people slipped into the names of the materials or evidence — {{items}}. You can analyze again.",
-  "分析被拒绝：契约条目被截断，读不完整 —— {{items}}。可重新分析。": "Analysis refused: some requirements were cut off and cannot be read in full — {{items}}. You can analyze again.",
   "分析被拒绝：以下引用不是原文逐字内容，无法核对 —— {{items}}。可重新分析。": "Analysis refused: these quotes are not word for word from what you wrote, so they cannot be checked — {{items}}. You can analyze again.",
   "分析被拒绝：向别人询问时，系统只起草邮件（收件人、主题、正文），发送由本人完成 —— {{items}} 应改为起草，发送放进 humanCore。": "Analysis refused: when asking someone for something, the system only drafts the email (recipient, subject, body) and you send it — {{items}} should be a draft, with sending left in humanCore.",
   "拆分与步骤规划": "Breakdown and step planning",

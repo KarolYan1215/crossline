@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import {
-  DILIGENCE_OUTPUT_SCHEMA, publicHttpsUrl, profileFactId, validateDiligence, withoutIgnoredFacts, backgroundSpend,
+  DILIGENCE_OUTPUT_SCHEMA, publicHttpsUrl, profileFactId, validateDiligence, backgroundSpend,
   type CostSignal, type DiligenceContext, type DiligenceOutput, type DiligenceSource, type DiligenceTopic, tFor
 } from "@crossline/core";
 import { runCodexSkill, webResearchBlocker, type CodexRpcBoundary } from "@crossline/codex";
@@ -32,11 +32,6 @@ export function lineDescriptionFact(store: CrosslineStore, workspaceId: string, 
     return typeof description === "string" && description.trim()
       ? [{ id: `line-description-${id}`, projectId: "", slot: "line_description", value: description.trim().slice(0, 400), status: "inferred" as const }] : [];
   });
-}
-
-/** The answer without the lines that ignore a stated fact, if what is left passes every check; otherwise nothing. */
-function keptWithoutIgnored(output: unknown, context: DiligenceContext): DiligenceOutput | undefined {
-  try { return validateDiligence(withoutIgnoredFacts(output as DiligenceOutput, context), context); } catch { return undefined; }
 }
 
 /** A weekly refresh, not a loop: a line is researched again only once its last report is this old. */
@@ -247,10 +242,7 @@ export function createDiligenceRunner(store: CrosslineStore, workspaceId: string
       skillName: DILIGENCE_SKILL, cwd, developerInstructions: INSTRUCTIONS, outputSchema: DILIGENCE_OUTPUT_SCHEMA,
       webResearch: true, prepareInput: (input) => input, validateOutput: (output) => validateDiligence(output, context),
       optionalTools: { tools: indexed.tools, instructions: indexed.instructions, withoutTools: () => context },
-      // A gap that calls a stated fact unknown is dropped at once (no second web-research run); a proposal that judged eligibility on it
-      // is redone, and once the repairs are spent the proposals still ignoring a fact are dropped and the rest kept (W-250).
-      keepEarly: (rejection, output) => rejection.message === "DILIGENCE_GAP_FACT_IGNORED" ? keptWithoutIgnored(output, context) : undefined,
-      softAccept: (rejection, output) => rejection.message === "DILIGENCE_FACT_IGNORED" ? keptWithoutIgnored(output, context) : undefined,
+      // A gap or a proposal that calls a stated fact unknown is dropped by `validateDiligence` itself (W-250; no repair since 2026-11-30).
       onAudit: () => {}, timeoutMs: 60 * 60_000
     });
     if (!result.ok) {
