@@ -71,13 +71,13 @@ test("approved milestones spanning several identities reach the Skill instead of
  * Degenerate model answers, recorded from real runs, driven through the whole path.
  *
  * Until these existed, every fake answer in the repo was clean JSON somebody typed, and each of these
- * four shapes had to be found by hand during an acceptance run. Three are cleaned in place; two are sent back for repair twice and,
- * when the model still returns them, corrected in the smallest way (brackets stripped, a cut-off line marked as cut) and kept with a
- * warning for the reviewer — a quality problem no longer costs the person the whole task (decided 2026-10-07).
+ * four shapes had to be found by hand during an acceptance run. Three are cleaned in place; the two whose contract label leaked JSON
+ * or was cut off are put right in place without a repair (2026-11-30): such an item is left out, and the one required deliverable is
+ * kept with its brackets stripped and a cut-off line marked as cut.
  */
 const degenerate = [
-  { fixture: "analysis-degenerate-scratch-leak", outcome: "kept with a warning", code: "ANALYSIS_CONTRACT_NOT_PROSE", why: "" },
-  { fixture: "analysis-degenerate-truncated-description", outcome: "kept with a warning", code: "ANALYSIS_CONTRACT_TRUNCATED", why: "" },
+  { fixture: "analysis-degenerate-scratch-leak", outcome: "item dropped", code: "", why: "" },
+  { fixture: "analysis-degenerate-truncated-description", outcome: "item dropped", code: "", why: "" },
   { fixture: "analysis-degenerate-combining-mark-padding", outcome: "normalised", code: "",
     why: "这是本次清单的主要输入，已由用户提供。" },
   // Alternating zero-width characters, a stray Malayalam letter and a leaked token: real, from the 2026-10-03 structured-output run.
@@ -91,18 +91,18 @@ test.each(degenerate)("a $fixture answer is $outcome all the way through to the 
   const { rpc, turns } = fakeRuntime([recordedAnswer(fixture)]);
   const result = await analysis.createCaptureAnalyzer(store, "personal-crossline", "C:\repo")(rpc, "c");
 
-  if (outcome === "kept with a warning") {
-    // Asked to fix it twice first, then kept in corrected form and handed to the reviewer.
-    expect(turns()).toBe(3);
+  if (outcome === "item dropped") {
+    // Put right in the first answer: no repair turn.
+    expect(turns()).toBe(1);
     // Recorded before `needsPerson` (2026-11-22): nothing names a choice of the person's, so the proposal takes effect by itself.
     expect(result.state).toBe("approved");
     const kept = store.listWorkOrders("personal-crossline")[0]!.payload as { materialContract: Array<{ description: string }>; evidenceContract: Array<{ description: string }> };
+    expect(kept.evidenceContract.length).toBeGreaterThan(0);
     for (const item of [...kept.materialContract, ...kept.evidenceContract]) {
       expect(item.description).not.toMatch(/[{}[\]]/);
       expect(item.description.length).toBeLessThan(300);
     }
-    const warned = store.listEvents("personal-crossline", { type: "validation.changed", change: "warned", entityId: "analysis:c" });
-    expect(warned[0]?.payload).toMatchObject({ subject: "analysis", warnings: [{ code }] });
+    expect(code).toBe("");
     return;
   }
 
@@ -115,17 +115,17 @@ test.each(degenerate)("a $fixture answer is $outcome all the way through to the 
 });
 
 test("a rejected answer is sent back with the reason, and the corrected one is accepted", async () => {
-  const { rpc, turns, prompts } = fakeRuntime([
-    recordedAnswer("analysis-degenerate-truncated-description"),
-    recordedAnswer("analysis-clean")
-  ]);
+  // A quote that is not in the capture: a factual claim the app verifies, so it still goes back to the model.
+  const fabricated = JSON.parse(recordedAnswer("analysis-clean")) as { humanCore: Array<{ quote: string }> };
+  fabricated.humanCore[0]!.quote = "原文里没有这句话";
+  const { rpc, turns, prompts } = fakeRuntime([JSON.stringify(fabricated), recordedAnswer("analysis-clean")]);
   const result = await analysis.createCaptureAnalyzer(store, "personal-crossline", "C:\repo")(rpc, "c");
 
   expect(result).toMatchObject({ state: "approved" });
   expect(turns()).toBe(2);
   // The repair turn has to carry what was wrong; without it the model is being asked to guess.
-  expect(prompts()[1]).toContain("ANALYSIS_CONTRACT_TRUNCATED");
-  expect(prompts()[1]).toContain("契约条目被截断");
+  expect(prompts()[1]).toContain("ANALYSIS_EVIDENCE_INVALID");
+  expect(prompts()[1]).toContain("原文里没有这句话");
   // Recorded so a schema that needs repairing every time reads as a schema problem, not a cost.
   expect(result.audit.repairs).toBe(1);
 });

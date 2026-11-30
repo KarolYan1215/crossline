@@ -108,8 +108,8 @@ type Announced = { announcedSources?: string[]; calendarSent?: string; heardAt?:
 
 /**
  * What of the dialogue's last round the person did not see, and what the app put beside it (2026-10-31). Since the 2026-11-14 audit the
- * app removes nothing on its own: an item is left out only when it still failed its check after the repairs ran out (`removed`, with
- * the problem the model was told), and the only thing added is the app's bookkeeping question for a file that came with the reply.
+ * app removes nothing on its own: an item is left out only when it failed its check (`removed`, with the problem, named to the model next
+ * round; since 2026-11-30 a failed item never sends the round back for a rewrite), and the only thing added is the app's bookkeeping question for a file that came with the reply.
  */
 export type RoundEdits = { removed: Array<{ text: string; why: string }>; added: string[] };
 
@@ -620,11 +620,9 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
       if (echo) throw Object.assign(new Error("SKILL_SCHEMA_INVALID"), {
         detail: `回复${echo}。那段经历整场不复述：去掉那句，接着说别的。` }); // i18n-ignore: model-facing repair note
       // A free-text round that never called `mark_round` keeps the part it started in (`asRound`); the Skill asks for the mark every round.
-      // Each question, waiting item, card and research question through its check (verbatim quotes, real links, the ledger's askings):
-      // what fails comes back with why, the rest stands.
-      const desk = deskCheck(valid);
-      if (desk.problems.length) throw Object.assign(new Error("SKILL_SCHEMA_INVALID"), { cards: true,
-        detail: `这一轮有几项要改，其余照旧：\n- ${desk.problems.join("\n- ")}` }); // i18n-ignore: model-facing repair note
+      // Each question, waiting item, card and research question goes through its check (verbatim quotes, real links, the ledger's askings)
+      // after the round, never here: what fails is left out and named to the model next round (`lastRound`), the reply stands as written
+      // (the owner, 2026-11-30: a failed card never makes the model rewrite the whole reply).
       // The person's reply names self-harm and the round is not the safety reply: sent back once, since the words may be about someone
       // else or a research topic, which the model can tell and the pattern cannot (2026-11-14 audit). Its second answer stands.
       if (mentionsSelfHarm(replyText) && !safetyRound(valid) && !safetyAsked) {
@@ -663,10 +661,9 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     };
     // A turn that only needs one or two questions dropped is kept now instead of rewritten in full by a repair; one that lists the research is not.
     const keepEarly = (rejection: Error, output: unknown) => {
-      // The safety question, the items' own problems and the reply's own (its part unmarked) are the model's to answer, never settled by
-      // keeping the answer as it is.
-      const why = rejection as Error & { safety?: boolean; cards?: boolean; reply?: boolean };
-      if (why.safety || why.cards || why.reply) return undefined;
+      // The safety question and the reply's own problems are the model's to answer, never settled by keeping the answer as it is.
+      const why = rejection as Error & { safety?: boolean; reply?: boolean };
+      if (why.safety || why.reply) return undefined;
       const merged = asRound(output);
       const kept = keepOnboardingDialogue(merged, known);
       return kept && droppedOnboardingItems(merged, kept) <= ONBOARDING_KEEP_EARLY_MAX
@@ -760,6 +757,8 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
       // What the person asked is the model's to read in the reply; how long the part has run is in the progress header.
       const parts = [replyId, // i18n-ignore-start: the round's note to the model
         ...(missing.length ? [`画像还差：${missing.join("；")}`] : []),
+        // The items of the last round that failed their check: left out, never sent back for a rewrite (2026-11-30), so said here once.
+        ...(lastRound?.removed.length ? [`上一轮没给本人看的项：${lastRound.removed.map((item) => item.why.replace(/^not shown: /u, "")).join("；")}`] : []),
         ...(newSources.length ? [`新文件 ${newSources.length} 份：${newSources.map((source) => `《${source.fileName}》(${source.id})`).join("、")}，用 read_file 读`] : []),
         ...(waiting > 0 ? [`还有 ${waiting} 份文件排在后面`] : []),
         ...(calendarChanged ? ["日历本周有变化"] : []),
@@ -845,7 +844,7 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     // the start items and a closing question it used to add did not follow from the reply above them). The box stays open.
     const modelDone = !focusLine && result.output.nextAction === "ready_for_milestones";
     if (modelDone) result = { ...result, output: { ...result.output, nextAction: "ask" as const } };
-    // The round's items as they stand after the repairs: what still fails its check is left out and told to the model next round (`lastRound`).
+    // The round's items through their checks: what fails is left out and told to the model next round (`lastRound`).
     const desk = deskCheck(result.output);
     // Questions the dialogue wants looked into on the web go to research threads of their own, in the background.
     if (research && desk.research.length) research.start(sessionId, desk.research);
@@ -871,14 +870,11 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     // questions behind the model's back (plain terms, 「还在记录」, a card said twice, 「除了前面讲过的那件」, the closing question after
     // 「没有了」) are the Skill's alone since the 2026-11-14 audit: each rewrite misread someone (「没什么好说的，但我最近很焦虑」 closed the
     // round), and the person's own 「硬约束」 was replaced in what they read.
-    // A question the round says the reply asked (`mark_round`'s `asked`, the reply's own words) that the reply does not hold: the model's
-    // own words, put at its end, since the person answers what they read (the owner's interview, 2026-11-28: the reply was 「已收到。」 and
-    // the next question was only in `asked`).
-    const unsaid = safetyRound(roundOut) ? [] : desk.asked.map((item) => item.text).filter((text) => !locateQuote(roundOut.reply ?? "", text));
-    const output = { ...roundOut, reply: safetyRound(roundOut) ? safetyReplyOnly(roundOut.reply)
-      : unsaid.length ? [roundOut.reply?.trim() ?? "", ...unsaid].filter(Boolean).join("\n\n") : roundOut.reply };
-    // What the person will not see of what the model wrote (only what still failed after the repairs), and what the app put beside it.
-    const edits: RoundEdits = { removed: desk.problems.map((why) => ({ text: "", why: `not shown: ${why}` })), added: [...filing.map((question) => question.text), ...unsaid] };
+    // The reply is the model's raw output (the owner, 2026-11-30): a question `mark_round`'s `asked` names that the reply does not hold is
+    // not appended to it; the cards and the ledger's askings still carry it.
+    const output = { ...roundOut, reply: safetyRound(roundOut) ? safetyReplyOnly(roundOut.reply) : roundOut.reply };
+    // What the person will not see of what the model wrote (the items that failed their check), and what the app put beside it.
+    const edits: RoundEdits = { removed: desk.problems.map((why) => ({ text: "", why: `not shown: ${why}` })), added: filing.map((question) => question.text) };
     if (edits.removed.length || edits.added.length) store.appendEvent({ ownerId, workspaceId,
       idempotencyKey: `onboarding:round-edited:${sessionId}:${replyId}:${heardAt}`, type: "onboarding.changed", entityId: sessionId,
       payload: { replyId, ...edits, change: "round_edited" } });

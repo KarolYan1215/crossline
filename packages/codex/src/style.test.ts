@@ -40,6 +40,22 @@ test("fields a Skill writes to the person are named in the style, so its 你 and
   expect(styleInstructions("en", ["reply"])).toContain("`reply` speak to the person as \"you\"");
 });
 
+test("the interview and the assistant keep their own voice: only the language, no ids and no invented facts are added to their runs", () => {
+  for (const skill of ["crossline:crossline-onboarding", "crossline:crossline-concierge"]) {
+    const own = styleInstructions("zh", ["reply"], skill);
+    expect(own).toContain("Output language: Simplified Chinese");
+    expect(own).toContain("not ids");
+    expect(own).toContain("Never invent facts");
+    expect(own).not.toContain("noun phrases");
+    expect(own).not.toContain("Plain voice");
+    expect(own).not.toContain("never chatty");
+    expect(styleInstructions("en", [], skill)).toContain("Output language: English");
+  }
+  // A dashboard Skill keeps the dashboard voice.
+  expect(styleInstructions("zh", [], "crossline:crossline-task-planner")).toContain("Plain voice");
+  expect(styleInstructions("zh", [], "crossline:crossline-task-planner:steps")).toContain("noun phrases");
+});
+
 test("a contrast is allowed when it is the finding and its evidence is stated; dashes, metaphors and rhetorical reveals stay banned", () => {
   const zh = styleInstructions("zh");
   expect(zh).toContain("only when the contrast is the finding itself");

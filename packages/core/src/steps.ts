@@ -196,6 +196,8 @@ export const ownerPreferenceKey = (lineId: string, role: string, product: StepPr
 
 /** A first move is one short line: anything longer is a step of its own. */
 export const FIRST_ACTION_MAX = 80;
+/** At most this many steps in one plan: the schema says so (strict decoding holds it), and the shape check only names what still slips. */
+export const MAX_STEPS = 40;
 
 /** The step plan schema; `extraIds` adds the archetypes learned for this workspace to the ones the answer may name. */
 export const stepPlanSchema = (extraIds: readonly string[] = []) => object({
@@ -211,7 +213,7 @@ export const stepPlanSchema = (extraIds: readonly string[] = []) => object({
   questions: { type: "array", items: object({ id: str, text: str, why: str, options: { type: "array", items: str }, assume: str, neededBy: str,
     ask: { type: "boolean" }, ifWrong: object({ waste: num, harm: { type: "string", enum: [...QUESTION_HARMS] }, fixable: { type: "string", enum: [...QUESTION_FIXABLE] } }) }) },
   needs: { type: "array", items: object({ id: str, what: str, why: str, basis: str, kind: { type: "string", enum: ["personal", "reference"] } }) },
-  steps: { type: "array", items: object({
+  steps: { type: "array", minItems: 1, maxItems: MAX_STEPS, items: object({
     id: str, role: { type: "string", enum: Object.keys(STEP_ROLES) }, title: str, deliverable: str, doneCriterion: str, share: num,
     estimate: object({ p25Minutes: num, p50Minutes: num, p85Minutes: num }),
     dependsOn: { type: "array", items: str }, notBefore: str, dueBy: str, schedulable: { type: "boolean" },
@@ -235,7 +237,7 @@ export const VALIDATION_REVIEW_SCHEMA = object({ verdict: { type: "string", enum
 export function validateValidationReview(value: unknown): ValidationReview {
   const review = value as ValidationReview | undefined;
   if (!review || !["dismiss", "redo"].includes(review.verdict) || typeof review.notes !== "string") throw new Error("VALIDATION_REVIEW_INVALID");
-  return { verdict: review.verdict, notes: review.notes.trim().slice(0, 1200) };
+  return { verdict: review.verdict, notes: review.notes.trim() };
 }
 
 /**
@@ -259,12 +261,11 @@ export function validateProgressAssessment(value: unknown, stepIds: string[], cr
   return {
     steps: answer.steps.filter((item) => stepIds.includes(item.stepId)).map((item) => ({ stepId: item.stepId, quarters: quarters(item.quarters) })),
     criteria: answer.criteria.filter((item) => criterionIds.includes(item.criterionId))
-      .map((item) => ({ criterionId: item.criterionId, quarters: quarters(item.quarters), note: String(item.note ?? "").trim().slice(0, 300) })),
-    summary: answer.summary.trim().slice(0, 600)
+      .map((item) => ({ criterionId: item.criterionId, quarters: quarters(item.quarters), note: String(item.note ?? "").trim() })),
+    summary: answer.summary.trim()
   };
 }
 
-export const MAX_STEPS = 40;
 /** A task is 30 minutes to 8 hours of usual work (longer work is split into tasks); a step is 5 minutes to 4 hours. */
 export const TASK_MINUTES = { min: 30, max: 480 } as const;
 export const STEP_MINUTES = { min: 5, max: 240 } as const;
@@ -275,27 +276,36 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** The hard check: the shape. Throws so the runner sends the problem back on the same thread. */
 export function validateStepPlanShape(value: unknown, extra: readonly Archetype[] = []): StepPlan {
   const plan = value as StepPlan | undefined;
-  if (!plan || !archetypeById(plan.archetypeId, extra) || !Array.isArray(plan.steps) || plan.steps.length === 0 || plan.steps.length > MAX_STEPS)
-    throw new Error("STEP_PLAN_SCHEMA_INVALID");
-  for (const step of plan.steps) {
+  // Every rejection names what is wrong (2026-11-30: 11 of 31 runs came back as a bare STEP_PLAN_SCHEMA_INVALID the model could not act on).
+  // i18n-ignore-start: repair messages to the model
+  const shape = !plan || typeof plan !== "object" ? "回答不是一个计划对象"
+    : !archetypeById(plan.archetypeId, extra) ? `archetypeId「${String(plan.archetypeId ?? "")}」不在可选的类型里`
+    : !Array.isArray(plan.steps) ? "steps 不是数组"
+    : plan.steps.length === 0 ? "steps 是空的：至少写一步"
+    : plan.steps.length > MAX_STEPS ? `steps 有 ${plan.steps.length} 步，最多 ${MAX_STEPS} 步：合并相近的步骤` : "";
+  if (shape) throw Object.assign(new Error("STEP_PLAN_SCHEMA_INVALID"), { detail: shape });
+  for (const [index, step] of plan!.steps.entries()) {
     if (!step || typeof step.id !== "string" || !step.id.trim() || !isStepRole(step.role) || typeof step.title !== "string" || !step.title.trim())
-      throw new Error("STEP_PLAN_STEP_INVALID");
+      throw Object.assign(new Error("STEP_PLAN_STEP_INVALID"), { detail: `第 ${index + 1} 步缺 id、角色或标题` });
   }
-  // The questions' shape (2026-11-20, §7.1): code checks, never rewrites; a wrong one goes back to the model with the reason.
-  const ids = new Set(plan.steps.map((step) => step.id));
+  // i18n-ignore-end
+  // The questions' shape (2026-11-20, §7.1). An `assume` outside the options and a `neededBy` that is no step of the plan are put right by
+  // `normalizeStepPlan` (the first option; no neededBy), never sent back (2026-11-30); an asked question with no cost still is.
+  const ids = new Set(plan!.steps.map((step) => step.id));
   const problems: string[] = [];
-  for (const question of Array.isArray(plan.questions) ? plan.questions : []) {
+  for (const question of Array.isArray(plan!.questions) ? plan!.questions : []) {
     if (!question?.text) continue;
     const options = Array.isArray(question.options) ? question.options : [];
+    const assume = Boolean(options.length && question.assume !== undefined && !options.includes(question.assume));
+    const neededBy = Boolean(question.neededBy && !ids.has(question.neededBy));
+    if (assume || neededBy) console.info(JSON.stringify({ type: "steps.question_normalized", assume, neededBy }));
     // i18n-ignore-start: repair messages to the model
-    if (options.length && question.assume !== undefined && !options.includes(question.assume)) problems.push(`问题「${question.text}」的 assume 必须是 options 之一`);
-    if (question.neededBy && !ids.has(question.neededBy)) problems.push(`问题「${question.text}」的 neededBy「${question.neededBy}」不是本计划里的步骤 id`);
     if (question.ask === true && question.ifWrong && question.ifWrong.harm === "none" && !(question.ifWrong.waste > 0))
       problems.push(`问题「${question.text}」要问本人，ifWrong 却是没有代价（waste 0、harm none）：没有代价的就按 assume 做，ask 写 false`);
     // i18n-ignore-end
   }
   if (problems.length) throw Object.assign(new Error("STEP_QUESTION_INVALID"), { detail: problems.slice(0, 6).join("；") });
-  return plan;
+  return plan!;
 }
 
 /** A unit's quote must be in the document it names (letters and digits in order, ignoring spacing and punctuation). */
@@ -345,14 +355,14 @@ export function normalizeStepPlan(plan: StepPlan, toolNames?: string[], options:
     const p50 = raw[1] || raw[0] || raw[2] || 30;
     const p25 = Math.min(raw[0] || Math.round(p50 * 0.7), p50), p85 = Math.max(raw[2] || Math.round(p50 * 1.5), p50);
     if (!raw[1]) warnings.push({ code: "STEP_ESTIMATE_MISSING", detail: `「${step.title}」没有通常耗时，按 ${p50} 分钟计` }); // i18n-ignore
-    return { ...step, id, title: step.title.trim().slice(0, 120), deliverable: text(step.deliverable).trim().slice(0, 300),
-      doneCriterion: text(step.doneCriterion).trim().slice(0, 300), share: Number.isFinite(step.share) && step.share > 0 ? step.share : 0,
+    return { ...step, id, title: step.title.trim().slice(0, 120), deliverable: text(step.deliverable).trim(),
+      doneCriterion: text(step.doneCriterion).trim(), share: Number.isFinite(step.share) && step.share > 0 ? step.share : 0,
       estimate: { p25Minutes: p25, p50Minutes: p50, p85Minutes: p85 },
       notBefore: DAY.test(text(step.notBefore)) ? step.notBefore : "", dueBy: DAY.test(text(step.dueBy)) ? step.dueBy : "",
       schedulable: step.role === "wait" ? false : step.schedulable !== false,
       executor: (["human", "agent", "mixed"] as const).includes(step.executor) ? step.executor : "human",
-      tickOutcome: text(step.tickOutcome).trim().slice(0, 120), dependsOn: list(step.dependsOn),
-      covers: list(step.covers), why: text(step.why).trim().slice(0, 300),
+      tickOutcome: text(step.tickOutcome).trim(), dependsOn: list(step.dependsOn),
+      covers: list(step.covers), why: text(step.why).trim(),
       aiAssist: normalizeAiAssist(step.aiAssist, toolNames, p50),
       firstAction: clipWidth(text(step.firstAction).trim(), FIRST_ACTION_MAX),
       owner: (step.owner === "assistant" || step.owner === "ask" || step.owner === "person" ? step.owner : step.executor === "agent" ? "assistant" : "person") as WorkOwner,
@@ -366,8 +376,8 @@ export function normalizeStepPlan(plan: StepPlan, toolNames?: string[], options:
   // A secret is never material to hand over: the person signs in themselves (2026-11-17 live walk: 「提供Engineering VPN 登录凭据 · 上传文件」).
   const needs = (Array.isArray(plan.needs) ? plan.needs : []).filter((need) => need && text(need.what).trim() && text(need.basis).trim() && !SECRET_MATERIAL.test(text(need.what)))
     .slice(0, MAX_NEEDS)
-    .map((need, index) => ({ id: String(need.id || `n${index + 1}`).slice(0, 40), what: text(need.what).trim().slice(0, 80), why: text(need.why).trim().slice(0, 200),
-      basis: text(need.basis).trim().slice(0, 200), kind: need.kind === "personal" ? "personal" as const : "reference" as const }));
+    .map((need, index) => ({ id: String(need.id || `n${index + 1}`).slice(0, 40), what: text(need.what).trim().slice(0, 80), why: text(need.why).trim(),
+      basis: text(need.basis).trim(), kind: need.kind === "personal" ? "personal" as const : "reference" as const }));
   const needIds = new Set(needs.map((need) => need.id));
   for (const step of steps) step.uses = step.uses.filter((id) => needIds.has(id));
   const provides = needs.map((need, index) => ({ id: `provide${index + 1}`, role: "prepare" as StepRole, title: t("提供{{what}}", { what: need.what }).slice(0, 120),
@@ -387,7 +397,7 @@ export function normalizeStepPlan(plan: StepPlan, toolNames?: string[], options:
     const assume = typeof question.assume === "string" ? question.assume.trim().slice(0, 80) : undefined;
     const neededBy = typeof question.neededBy === "string" && question.neededBy ? idMap.get(question.neededBy) : undefined;
     const cost = question.ifWrong;
-    return { id: String(question.id || `q${index + 1}`).slice(0, 40), text: String(question.text).trim().slice(0, 200), why: String(question.why ?? "").trim().slice(0, 300), options,
+    return { id: String(question.id || `q${index + 1}`).slice(0, 40), text: String(question.text).trim(), why: String(question.why ?? "").trim(), options,
       ...(assume !== undefined ? { assume: options.includes(assume) ? assume : options[0] ?? "" } : {}), ...(neededBy ? { neededBy } : {}),
       ...(typeof question.ask === "boolean" ? { ask: question.ask } : {}),
       ...(cost ? { ifWrong: { waste: Math.max(0, Math.round(Number(cost.waste) || 0)), harm: QUESTION_HARMS.includes(cost.harm) ? cost.harm : "none",
@@ -435,7 +445,7 @@ export function normalizeStepPlan(plan: StepPlan, toolNames?: string[], options:
     // Only the person knows how they work (§7.1): the planner's own wording of the question, with the neutral answer assumed meanwhile.
     { const method = methodQuestion(plan.methodQuestion, options.locale);
       questions.unshift({ ...method, assume: method.options[0] ?? "", ask: true, ifWrong: { waste: 0, harm: "quality", fixable: "before_step" } }); }
-  return { plan: { archetypeId: plan.archetypeId, rationale: stripDrillSentences(text(plan.rationale).trim(), drill.backed).slice(0, 600),
+  return { plan: { archetypeId: plan.archetypeId, rationale: stripDrillSentences(text(plan.rationale).trim(), drill.backed),
     quantity: { basis: text(plan.quantity?.basis).slice(0, 60), amount, unit: text(plan.quantity?.unit).slice(0, 12) }, units,
     questions, needs, steps, ...(readModelFamiliarity(plan.familiarity) ? { familiarity: readModelFamiliarity(plan.familiarity)! } : {}) }, warnings };
 }

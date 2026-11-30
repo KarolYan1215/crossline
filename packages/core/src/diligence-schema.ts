@@ -165,13 +165,11 @@ export function validateDiligence(value: unknown, context: DiligenceContext): Di
       refuse("DILIGENCE_PROPOSAL_REPEATED", `建议「${proposal.title}」你已经回答过了，不要再提。`);
     }
   }
-  // Last, so a broken shape is repaired first. A proposal that judges eligibility on a fact it calls unknown is redone (its judgement may
-  // change with the fact); a gap alone is only dropped (`withoutIgnoredFacts` via the caller's keepEarly), which costs no second run.
-  const inProposals = factsIgnored(out.proposals.flatMap((proposal) => [proposal.title, proposal.why]), context.facts);
-  const inGaps = factsIgnored(out.gaps, context.facts);
-  const first = inProposals[0] ?? inGaps[0];
-  if (first) refuse(inProposals.length ? "DILIGENCE_FACT_IGNORED" : "DILIGENCE_GAP_FACT_IGNORED",
-    `「${first.text.slice(0, 60)}」说本人的${first.label}未知，但 facts 里 ${first.factId} 写着「${first.value}」：按这条事实重新判断，不要再说未记录。`);
-  return out;
+  // Last, so a broken shape is repaired first. A proposal or a gap that calls a stated fact unknown is dropped (2026-11-30: never redone
+  // with a second web-research run); the rest of the report stands.
+  const kept = withoutIgnoredFacts(out, context);
+  if (kept.gaps.length !== out.gaps.length || kept.proposals.length !== out.proposals.length) console.info(JSON.stringify({ type: "diligence.fact_ignored_dropped",
+    gaps: out.gaps.length - kept.gaps.length, proposals: out.proposals.length - kept.proposals.length }));
+  return kept;
 }
 /* i18n-ignore-end */

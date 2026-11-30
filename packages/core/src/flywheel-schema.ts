@@ -115,7 +115,11 @@ export function validateFlywheelExpansion(value: unknown, context: FlywheelConte
   if (!raw || !Array.isArray(raw.findings) || !Array.isArray(raw.blockers)) throw new Error("FLYWHEEL_SCHEMA_INVALID");
   // Tolerated as absent so an older Skill answer is not rejected for lacking a field it never had;
   // anything present is held to the full standard below.
-  const relations = Array.isArray(raw.relations) ? raw.relations : [];
+  // A relation without an explanation or a falsifier is left out, never sent back (2026-11-30): without `refutedWhen` it could never be
+  // shown wrong, so it does not enter the graph, and the night's findings and other relations stand.
+  const given = Array.isArray(raw.relations) ? raw.relations : [];
+  const relations = given.filter((relation) => relation?.explanation?.trim() && relation.refutedWhen?.trim());
+  if (relations.length !== given.length) console.info(JSON.stringify({ type: "flywheel.relations_dropped", given: given.length, kept: relations.length }));
   const known = new Set(context.openMilestones.map((milestone) => milestone.id));
   for (const finding of raw.findings) {
     // A finding that hangs off nothing is the RSS feed this was explicitly not supposed to become.
@@ -142,10 +146,6 @@ export function validateFlywheelExpansion(value: unknown, context: FlywheelConte
     seen.add(key);
     if (!/^https?:\/\/\S+$/.test(relation.sourceUrl ?? "")) throw new Error("FLYWHEEL_SOURCE_REQUIRED");
     if (Number.isNaN(Date.parse(relation.retrievedAt ?? ""))) throw new Error("FLYWHEEL_SOURCE_REQUIRED");
-    if (!relation.explanation?.trim()) throw new Error("FLYWHEEL_RELATION_EXPLANATION_REQUIRED");
-    // Without a falsifier the relation could never be shown wrong, so `refuted` would be unreachable
-    // and the graph could only ever grow.
-    if (!relation.refutedWhen?.trim()) throw new Error("FLYWHEEL_RELATION_FALSIFIER_REQUIRED");
   }
   return { findings: raw.findings, relations, blockers: raw.blockers };
 }

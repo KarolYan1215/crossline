@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import {
   ATTRIBUTE_LONGEST, GOAL_SPLIT_SCHEMA, attributeLength, attributeShapeProblem, checkGoalParts, cleanAttribute, composeGoal, duplicateAttributes, goalCore, guessKind,
-  insertByKind, keepGoalSplit, lineAttributes, notAtomic, orderAttributes, recomposes, validateGoalSplit, type AttributeKind, type GoalSplitContext
+  insertByKind, keepGoalSplit, lineAttributes, orderAttributes, recomposes, validateGoalSplit, type AttributeKind, type GoalSplitContext
 } from "./line-attributes";
 import { structuredOutputProblems } from "./structured-output";
 
@@ -170,8 +170,6 @@ test("English goals: composed, cleaned, split and read by the same rules", () =>
   expect(goalCore("Become a rigorous, prolific Researcher.", "researcher")).toBe("rigorous, prolific");
   expect(recomposes(["rigorous", "prolific"], "researcher", "Become a rigorous, prolific researcher")).toBe(true);
   expect(recomposes(["rigorous", "prolific"], "researcher", "Become a rigorous, prolific and famous researcher")).toBe(false);
-  expect(notAtomic("rigorous as well as prolific")).toBe(true);
-  expect(notAtomic("signal processing")).toBe(false);
   expect(guessKind("good at writing papers")).toBe("ability");
   expect(guessKind("strong experimental skills")).toBe("ability");
   expect(guessKind("financially independent")).toBe("state");

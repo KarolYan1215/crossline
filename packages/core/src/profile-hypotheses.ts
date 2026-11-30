@@ -94,9 +94,9 @@ export const URL_FIELD = { type: "string", minLength: 8, maxLength: 500 } as con
 export const DIMENSION_FIELD = { type: "string", enum: [...DIMENSION_IDS] } as const;
 const HYPOTHESIS_REF = { type: "string", minLength: 1, maxLength: 12 } as const;
 export const HYPOTHESIS_ITEM_FIELD = object({
-  id: HYPOTHESIS_REF, dimension: DIMENSION_FIELD, statement: text(400),
+  id: HYPOTHESIS_REF, dimension: DIMENSION_FIELD, statement: text(1600),
   basis: { type: "array", maxItems: 8, items: object({ kind: { type: "string", enum: [...BASIS_KINDS] }, text: text(300), ref: text(500) }) },
-  falsifier: text(300), alternative: { type: "string", maxLength: 300 }, status: { type: "string", enum: [...HYPOTHESIS_STATUSES] },
+  falsifier: text(1200), alternative: { type: "string", maxLength: 1200 }, status: { type: "string", enum: [...HYPOTHESIS_STATUSES] },
   reference: { anyOf: [object({ text: text(300), url: URL_FIELD }), { type: "null" }] },
   level: { type: "integer", enum: [...HYPOTHESIS_LEVELS] }
 });
@@ -104,14 +104,14 @@ export const HYPOTHESIS_ITEM_FIELD = object({
 export const careerItemSchema = (line: unknown = { type: "string", maxLength: 80 }) => object({
   id: { type: "string", maxLength: 12 }, industry: { type: "string", maxLength: 60 }, function: { type: "string", maxLength: 60 },
   entries: { type: "array", maxItems: 6, items: text(120) }, change: { type: "string", maxLength: 300 }, differs: { type: "string", maxLength: 300 },
-  role: text(120), why: text(600), hypothesisIds: { type: "array", maxItems: 8, items: HYPOTHESIS_REF },
+  role: text(120), why: text(2400), hypothesisIds: { type: "array", maxItems: 8, items: HYPOTHESIS_REF },
   requirements: { type: "array", maxItems: 12, items: object({ requirement: text(200), share: { type: "string", maxLength: 40 },
     has: { type: "string", enum: ["yes", "partial", "no"] }, evidence: { type: "string", maxLength: 300 } }) },
   sources: { type: "array", maxItems: 10, items: URL_FIELD },
   trial: object({ weeks: { type: "integer", minimum: 2, maximum: 4 }, task: text(400), supportsIf: text(300), refutesIf: text(300) }),
   lineId: line
 });
-export const DIMENSION_NOTE_FIELD = object({ id: DIMENSION_FIELD, summary: { type: "string", maxLength: 400 }, evidenced: { type: "boolean" } });
+export const DIMENSION_NOTE_FIELD = object({ id: DIMENSION_FIELD, summary: { type: "string", maxLength: 1600 }, evidenced: { type: "boolean" } });
 
 // ── Keeping what holds ───────────────────────────────────────────────────────────────────────────────────────────────
 

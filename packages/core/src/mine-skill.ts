@@ -158,14 +158,17 @@ export function validateMineSkill(value: unknown, context: MineSkillContext, cit
     throw Object.assign(new Error("MINE_SKILL_RULE_UNSOURCED"), { detail: problems.slice(0, 6)
       .map(([index, problem]) => `第 ${index + 1} 条「${(answer.rules[index]!.text || answer.rules[index]!.ruleId).slice(0, 40)}」：${problem}`).join("；") });
   }
-  const named = answer.rules.filter((rule) => rule.op !== "add").map((rule) => rule.ruleId);
-  const twice = named.find((id, index) => named.indexOf(id) !== index);
-  if (twice) throw Object.assign(new Error("MINE_SKILL_RULE_REPEATED"), { detail: `上一版规则 ${twice} 被处理了两次：每条至多一个操作` });
-  const seen = new Set<string>();
-  const repeated = answer.rules.filter((rule) => rule.op === "add" || rule.op === "revise")
-    .find((rule) => { const key = squash(rule.text); if (seen.has(key)) return true; seen.add(key); return false; });
-  if (repeated) throw Object.assign(new Error("MINE_SKILL_RULE_REPEATED"), { detail: `规则重复：「${repeated.text.slice(0, 60)}」` });
-  return answer;
+  // A previous rule handled twice keeps its first operation, and a rule text written twice its first copy (2026-11-30: put right in code,
+  // never sent back as MINE_SKILL_RULE_REPEATED).
+  const handled = new Set<string>();
+  const texts = new Set<string>();
+  const rules = answer.rules.filter((rule) => {
+    if (rule.op !== "add") { if (handled.has(rule.ruleId)) return false; handled.add(rule.ruleId); }
+    if (rule.op === "add" || rule.op === "revise") { const key = squash(rule.text); if (texts.has(key)) return false; texts.add(key); }
+    return true;
+  });
+  if (rules.length !== answer.rules.length) console.info(JSON.stringify({ type: "mine_skill.repeats_dropped", given: answer.rules.length, kept: rules.length }));
+  return { ...answer, rules };
 }
 /* i18n-ignore-end */
 

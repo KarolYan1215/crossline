@@ -1283,7 +1283,7 @@ async function startIsolatedThread<T>(scope: Scope, options: SkillRunOptions<T>,
     environments: [], runtimeWorkspaceRoots: [], sandbox: "read-only", approvalPolicy: "untrusted", approvalsReviewer: "user",
     dynamicTools: (options.tools?.specs ?? []).map((spec) => ({ type: "function", name: spec.name, description: spec.description, inputSchema: spec.inputSchema })),
     ephemeral: false, experimentalRawEvents: false,
-    developerInstructions: `${options.developerInstructions}${options.skillBody ? `\n\n${options.skillBody}` : ""}\n\n${styleInstructions(runLocale(options.locale, currentUsageWorkspace()), options.secondPerson)}`,
+    developerInstructions: `${options.developerInstructions}${options.skillBody ? `\n\n${options.skillBody}` : ""}\n\n${styleInstructions(runLocale(options.locale, currentUsageWorkspace()), options.secondPerson, options.skillName)}`,
     // Left unset for a Skill with no route, so an unlisted job still runs on the runtime's default.
     ...(context.route ? { model: context.route.model } : {}),
     ...(context.provider ? { modelProvider: context.provider.id } : {})

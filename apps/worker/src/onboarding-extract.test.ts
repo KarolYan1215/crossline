@@ -54,7 +54,8 @@ test("a failed extraction backs off, says so, and is taken up again once its wai
 });
 
 // Since 2026-11-25 (IR-025 retired) code drops only a candidate's shape (a sentence, the line's own name); action-like wording is the Skill's.
-test("sentence-length goal attributes are dropped: a line with none on record keeps the real ones, a fuller one keeps its own", async () => {
+// Since 2026-11-30 they are dropped in code without a repair, and a short list is merged with the ones on record.
+test("sentence-length goal attributes are dropped without a repair: the real ones join what the line has on record", async () => {
   const onRecord = ["科普", "有趣", "稳定更新", "值得信赖"].map((text) => ({ text, kind: "state", sourceRef: "reply-0" }));
   store.setSetting(workspaceId, "lines.profiles", JSON.stringify({ media: { description: "小红书科普", attributes: onRecord } }));
   const attribute = (text: string) => ({ text, kind: "ability", refs: [1] });
@@ -63,11 +64,11 @@ test("sentence-length goal attributes are dropped: a line with none on record ke
     { lineId: "media", description: "", attributeCandidates: [attribute("有影响力"), attribute("在每一条笔记里把难懂的科学讲得好笑又准确")] }] });
   const { rpc, prompts } = runtime([round], [answer]);
   await createOnboardingSessionRunner(store, workspaceId, "C:\\repo", () => rpc, { extract: "await" })({ sessionId: "s", text: "希望自己严谨、独立，三年内发三篇顶会。" });
-  // The model was told what was wrong and how to write an attribute before its answer was kept.
-  expect(prompts().filter((prompt) => prompt.includes("ONBOARDING_ATTRIBUTE_NOT_DESCRIPTIVE")).length).toBeGreaterThan(0);
+  // No repair turn: the answer is kept as it came, its sentences left out.
+  expect(prompts().filter((prompt) => prompt.includes("ONBOARDING_ATTRIBUTE_NOT_DESCRIPTIVE"))).toEqual([]);
   const profiles = JSON.parse(store.getSetting(workspaceId, "lines.profiles")!) as Record<string, { attributes: Array<{ text: string }> }>;
   expect(profiles.research!.attributes.map((item) => item.text)).toEqual(["严谨", "独立"]);
-  expect(profiles.media!.attributes.map((item) => item.text)).toEqual(["科普", "有趣", "稳定更新", "值得信赖"]);
+  expect(profiles.media!.attributes.map((item) => item.text)).toEqual(["有影响力", "科普", "有趣", "稳定更新", "值得信赖"]);
 });
 
 test("files over one run's budget wait for the next run, which follows at once", async () => {

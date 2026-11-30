@@ -587,7 +587,7 @@ test("a 「符合」 for the portrait holds for the portrait the same turn rewri
 test("the question ledger: a round's questions are numbered, an answer is recorded with its sentences, and one the model marks as asked again comes back", async () => {
   const ask = (repeats = 0) => ({ id: "q1", text: "西湖合作的图表清单由谁提供？", kind: "single", allowOther: true, identityId: "research", projectId: "",
     options: [{ id: "a", label: "师兄", detail: "" }, { id: "b", label: "导师", detail: "" }], repeats });
-  const { rpc, prompts } = fakeRuntime([turn({ questions: [ask()] }), turn({ questions: [], nextAction: "ready_for_milestones" }), turn({ questions: [{ ...ask(1), id: "q9" }] })]);
+  const { rpc, prompts } = fakeRuntime([turn({ questions: [ask()] }), turn({ questions: [], nextAction: "ready_for_milestones" }), turn({ questions: [{ ...ask(1), id: "q9" }] }), turn()]);
   const run = createOnboardingSessionRunner(store, workspaceId, "C:\\repo", () => rpc);
   await run({ sessionId: "s1", text: "西湖那篇 10/31 前要投出，数据下周到。" });
   const asked = store.questionByKey(workspaceId, "iq:s1:2:q1")!;
@@ -596,14 +596,15 @@ test("the question ledger: a round's questions are numbered, an answer is record
   await run({ sessionId: "s1", text: "【西湖合作的图表清单由谁提供？】选择：师兄" });
   expect(store.questionByKey(workspaceId, "iq:s1:2:q1")).toMatchObject({ status: "answered", answer: "选择：师兄" });
   expect(store.questionByKey(workspaceId, "iq:s1:2:q1")!.answerSentences.length).toBeGreaterThan(0);
-  // The next round's snapshot shows that answer. A round that names it as the question it asks again (`repeats`), not deeper, is sent back
-  // with the answer the person gave; kept without `followUp`, it is left out once the repairs run out, and told so next round.
+  // The next round's snapshot shows that answer. A round that names it as the question it asks again (`repeats`), not deeper, without
+  // `followUp`, has it left out (never sent back for a rewrite since 2026-11-30), and the next round is told why, with the answer given.
   await run({ sessionId: "s1", text: "继续" });
   expect(dialogue(prompts).some((prompt) => prompt.includes(`#${asked.id} 已答｜西湖合作的图表清单由谁提供？ → 「选择：师兄」`))).toBe(true);
-  expect(dialogue(prompts).some((prompt) => prompt.includes(`#${asked.id}「西湖合作的图表清单由谁提供？」是同一个问题，本人答过：「选择：师兄」`))).toBe(true);
   const last = store.listOnboardingMessages(workspaceId, "s1").at(-1)!.content as { questions: Array<{ id: string }> };
   expect(last.questions.map((question) => question.id)).not.toContain("q9");
   expect(store.listEvents(workspaceId, { type: "onboarding.changed", change: "round_edited" }).at(-1)?.payload).toMatchObject({ removed: [{ why: expect.stringContaining("followUp") }] });
+  await run({ sessionId: "s1", text: "好" });
+  expect(dialogue(prompts).at(-1)).toContain(`#${asked.id}「西湖合作的图表清单由谁提供？」是同一个问题，本人答过：「选择：师兄」`);
 });
 
 test("an app question the model asks in its own words, naming its number, comes back: it goes out by id so its tap settles the fact", async () => {
@@ -1218,13 +1219,13 @@ test("the runners carry only the scenario: the Skill holds the rules, and the la
   }
 });
 
-test("a question still failing its check after the repairs is left out, named to the model next round, and recorded for debugging", async () => {
+test("a question failing its check is left out without a repair, named to the model next round, and recorded for debugging", async () => {
   const kept = turn({ questions: [
     { id: "q-room", text: "组会在哪个房间？", kind: "free", allowOther: true, identityId: "research", projectId: "", options: [] },
     { id: "q1", text: "项目 A 的图表清单在哪？", kind: "single", allowOther: true, identityId: "research", projectId: "",
       options: [{ id: "a", label: "师兄给的文档", detail: "" }, { id: "b", label: "师兄给的文档。", detail: "" }] }] });
-  // The first answer and both repairs keep the repeated option.
-  const { rpc, prompts } = fakeRuntime([kept, kept, kept, turn()]);
+  // The first answer stands as written (2026-11-30): the failing question is dropped, the round is not sent back.
+  const { rpc, prompts } = fakeRuntime([kept, turn()]);
   const run = createOnboardingSessionRunner(store, workspaceId, "C:\\repo", () => rpc);
   await run({ sessionId: "s1", text: "西湖那篇 10/31 前要投出，数据下周到。" });
   const [edited] = store.listEvents(workspaceId, { type: "onboarding.changed", change: "round_edited" });
@@ -1337,8 +1338,9 @@ test("a rebuilt thread is sent the files within the reading budget; the rest are
   expect(announced.length).toBeLessThan(6);
 });
 
-// The owner's interview, 2026-11-28 (seq 166): the reply was only 「已收到。」 and the next question sat in `asked`, so it was never seen.
-test("a question the round says the reply asked but the reply left out is put at the reply's end, in the model's words", async () => {
+// The owner, 2026-11-30: the reply is the model's raw output. A question `asked` names that the reply left out is no longer appended
+// (2026-11-28 had put it at the reply's end); the ledger still records it.
+test("a question the round says the reply asked but the reply left out is not appended: the reply stays as the model wrote it", async () => {
   let calls = 0;
   const marks: AgentScript = async ({ ask }) => {
     calls += 1;
@@ -1351,7 +1353,7 @@ test("a question the round says the reply asked but the reply left out is put at
   await run({ sessionId: "s", text: "先说经历" });
   await run({ sessionId: "s", text: "周末一般在家。" });
   const content = store.listOnboardingMessages(workspaceId, "s").at(-1)!.content as { reply: string };
-  expect(content.reply).toBe("已收到。你备考先做什么？\n\n周末的时间给了哪条线？");
+  expect(content.reply).toBe("已收到。你备考先做什么？");
 });
 
 // 2026-11-28, the owner: the interview opens with the calendar (skippable) and brings it up again where it saves questions.

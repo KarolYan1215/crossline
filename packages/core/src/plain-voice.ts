@@ -3,6 +3,8 @@
  * rejecting an answer: Wikipedia's 「Signs of AI writing」 (negative parallelism, em dashes) and the Chinese humanizer checklists
  * (破折号当万能连接, 「不是 X，而是 Y」, 格言与伪深度, 起跑式铺垫), plus the shapes counted in six candidates' sample interviews.
  * A single hit proves nothing; a model or prompt is compared by hits per thousand characters over many replies.
+ * Since 2026-11-30 the interview speaks in its own voice (`OWN_VOICE_SKILLS` in packages/codex/src/style.ts: the plain-voice rules are no
+ * longer sent to it), so the sponsor's sample-interview rate describes a candidate's native voice rather than its obedience to a rule.
  */
 export const PLAIN_VOICE_PATTERNS = {
   dash: /——|—|(?<=\p{Script=Han}) ?– ?(?=\p{Script=Han})/gu,

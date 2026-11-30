@@ -3,8 +3,9 @@ import type { Locale } from "@crossline/core";
 
 /**
  * How every Skill writes for the person (decided 2026-10-07), appended to every run's developer instructions so no Skill can drift
- * from it: concise standard wording, objective third person, the fixed vocabulary, no conversational padding. Questions in the
- * interview are phrased as neutral questions, not as chat.
+ * from it. Split 2026-11-30 (the owner: 「不要引入太多我们自己的限制模型能力的东西」): every run gets the shared lines (language, no
+ * internal ids, no invented facts); the dashboard voice (concise standard wording, objective third person, the fixed vocabulary, plain
+ * voice) goes to the Skills whose text lands on boards and cards, and not to the two that converse in their own voice (`OWN_VOICE_SKILLS`).
  *
  * In the workspace's language (docs/i18n.md, 2026-10-16): Chinese until the person switches to English, then English for everything
  * written from then on. Each SKILL.md's 「Language」 section defers to the 「Output language」 line here, which comes last and wins.
@@ -27,19 +28,25 @@ export const PLAIN_VOICE = [
   "- Prefer the person's concrete facts (dates, hours, counts, names they used) over adjectives. Short sentences; ordinary words."
 ];
 
-const styleZh = (address: string) => [
-  "Writing style for every human-readable field:",
+/** What every run keeps, its own voice or not: the language, no internal ids, no invented facts (the owner, 2026-11-30). */
+const sharedZh = [
+  "Writing for the person:",
   "- Output language: Simplified Chinese.",
+  "- No internal field names or statistics jargon in text the person reads: not p25/p50/p85, not ids (doc-2, s5, q1, a line's id), codes or the input's keys (materials, units, person.answers, mustDeliver, systemMayPrepare). Name the thing as the person knows it: 「课程大纲」 for doc-1, 「第 5 步」 for s5, 「第 1 个问题」 for q1, 「任务材料」 for materials, and 「通常 180 分钟」「保守 4 小时」 instead of 「p50 180」.",
+  "- Never invent facts about the person; state an assumption as an assumption."
+];
+
+/** The dashboard voice: how text that lands on a board, a card or a list reads. Not for a Skill that converses in its own voice. */
+const voiceZh = (address: string) => [
+  "Dashboard voice for every human-readable field:",
   "- Simplified Chinese, concise, in standard academic or workplace register; prefer noun phrases with figures over sentences.",
   address,
   "- Fixed vocabulary: 主线 (line), 里程碑 (milestone), 任务 (task), 步骤 (step), 长期目标 (long-term goal), 分数线 (score line); verbs 批准, 验收, 撤销.",
   "- The hierarchy, named the same way everywhere: a 主线 is an identity noun (研究者, 创作者, 投资者); a 长期目标 is 「成为 ___ 的 <身份>」 (who the person is becoming; never dated, never \"done\"), its blank short adjectives summarised from what the person said, not necessarily their own words (「严谨、高产的研究者」), never an achievement or an action (「发表三篇论文的」「能独立立项的」 are milestones or 「独立的」); a 里程碑 states an achieved, checkable state (「ECE 555 总评达到 A−」「首条小红书笔记获得 50 次收藏」); a 任务's name is a short action starting with its verb (「完成 ECE 555 作业 2」「起草 MVP 访谈提纲」, at most 24 characters) while its description is free; a 步骤 is a concrete, schedulable action.",
   "- Questions, where the output asks any, are neutral and short (「每周可投入时长？」), never chatty.",
-  "- No internal field names or statistics jargon in text the person reads: not p25/p50/p85, not ids (doc-2, s5, q1, a line's id), codes or the input's keys (materials, units, person.answers, mustDeliver, systemMayPrepare). Name the thing as the person knows it: 「课程大纲」 for doc-1, 「第 5 步」 for s5, 「第 1 个问题」 for q1, 「任务材料」 for materials, and 「通常 180 分钟」「保守 4 小时」 instead of 「p50 180」.",
   "- Do not narrate the rules you were given or how you applied them (「units 计 0」「按 0 个办理环节计数」「按规则先清空内容单元」). Say what the result rests on; when there was nothing to count, say nothing about counting.",
-  "- Never invent facts about the person; state an assumption as an assumption.",
   ...PLAIN_VOICE
-].join("\n");
+];
 
 /** The same plain voice for English output: the shapes that read as machine-made in English, each with what to write instead. */
 const PLAIN_VOICE_EN = [
@@ -52,20 +59,24 @@ const PLAIN_VOICE_EN = [
   "- Prefer the person's concrete facts (dates, hours, counts, names they used) over adjectives. Short sentences; ordinary words."
 ];
 
-const styleEn = (address: string) => [
-  "Writing style for every human-readable field:",
+const sharedEn = [
+  "Writing for the person:",
   "- Output language: English (US spelling). This overrides any instruction elsewhere to write in Chinese: every human-readable field is written in English, and wherever the Skill describes Chinese wording, apply its English equivalent. Text quoted verbatim from the person, a file or a source stays as written, in whatever language it is; ids, codes and enum values stay exactly as the schema defines them.",
+  "- No internal field names or statistics jargon in text the person reads: not p25/p50/p85, not ids (doc-2, s5, q1, a line's id), codes or the input's keys (materials, units, person.answers, mustDeliver, systemMayPrepare). Name the thing as the person knows it: \"the syllabus\" for doc-1, \"step 5\" for s5, \"question 1\" for q1, \"the task's materials\" for materials, and \"usually 180 min\", \"cautiously 4 h\" instead of \"p50 180\".",
+  "- Never invent facts about the person; state an assumption as an assumption."
+];
+
+const voiceEn = (address: string) => [
+  "Dashboard voice for every human-readable field:",
   "- Concise, plain product and workplace register; prefer noun phrases with figures over long sentences.",
   address,
   "- Fixed vocabulary: Track (主线), Milestone (里程碑), Task (任务), Step (步骤), Long-term goal (长期目标), Target score (分数线); verbs Approve, Accept, Undo.",
   "- The hierarchy, named the same way everywhere: a Track is an identity noun (Researcher, Creator, Investor); a Long-term goal is \"Become a ___ <identity>\" (who the person is becoming; never dated, never \"done\"), its blank short adjectives summarised from what the person said, not necessarily their own words (\"rigorous, prolific researcher\"), never an achievement or an action (\"who has published three papers\", \"able to start projects independently\" are milestones or \"independent\"); a Milestone states an achieved, checkable state (\"ECE 555 final grade at A−\", \"First Xiaohongshu note reaches 50 saves\"); a Task's name is a short action starting with its verb (\"Finish ECE 555 Homework 2\", \"Draft MVP interview guide\", at most 60 characters) while its description is free; a Step is a concrete, schedulable action.",
   "- Questions, where the output asks any, are neutral and short (\"Hours available per week?\"), never chatty.",
-  "- No internal field names or statistics jargon in text the person reads: not p25/p50/p85, not ids (doc-2, s5, q1, a line's id), codes or the input's keys (materials, units, person.answers, mustDeliver, systemMayPrepare). Name the thing as the person knows it: \"the syllabus\" for doc-1, \"step 5\" for s5, \"question 1\" for q1, \"the task's materials\" for materials, and \"usually 180 min\", \"cautiously 4 h\" instead of \"p50 180\".",
   "- Do not narrate the rules you were given or how you applied them (\"units counted as 0\", \"cleared the content units per the rules\"). Say what the result rests on; when there was nothing to count, say nothing about counting.",
   "- Times are 24-hour (14:30); durations \"45 min\", \"1 h 30 min\".",
-  "- Never invent facts about the person; state an assumption as an assumption.",
   ...PLAIN_VOICE_EN
-].join("\n");
+];
 
 const THIRD_PERSON_ZH = "- Objective third person. Do not address the reader as 你/您 and do not speak as 我; no greetings, apologies, encouragement or filler.";
 const THIRD_PERSON_EN = "- Objective third person in stored text; no greetings, apologies, encouragement or filler.";
@@ -81,12 +92,23 @@ const addressEn = (fields: string[]) => `- Fields ${fields.map((field) => `\`${f
   + "every other field, and everything stored about the person, is objective third person. Never speak as \"I\"; no greetings, apologies, praise or filler.";
 
 /**
- * The style block for a run in this language. `secondPerson` names the fields that address the person directly; without it every field
- * is third person, as for every Skill but the interview and the portrait.
+ * The Skills that converse with the person in their own voice (the owner, 2026-11-30: 「尽可能保持模型原生模式和能力」): the interview and
+ * the assistant. Their SKILL.md alone says how they speak; the run adds only the shared lines (language, no ids, no invented facts).
  */
-export const styleInstructions = (locale: Locale | undefined, secondPerson: string[] = []): string => locale === "en"
-  ? styleEn(secondPerson.length ? addressEn(secondPerson) : THIRD_PERSON_EN)
-  : styleZh(secondPerson.length ? addressZh(secondPerson) : THIRD_PERSON_ZH);
+export const OWN_VOICE_SKILLS: ReadonlySet<string> = new Set(["crossline:crossline-onboarding", "crossline:crossline-concierge"]);
+
+/**
+ * The style block for a run in this language. `secondPerson` names the fields that address the person directly; without it every field
+ * is third person. A Skill in `OWN_VOICE_SKILLS` gets the shared lines only, without the dashboard voice.
+ */
+export const styleInstructions = (locale: Locale | undefined, secondPerson: string[] = [], skillName?: string): string => {
+  const ownVoice = skillName !== undefined && OWN_VOICE_SKILLS.has(skillName.split(":").slice(0, 2).join(":"));
+  const shared = locale === "en" ? sharedEn : sharedZh;
+  if (ownVoice) return shared.join("\n");
+  const voice = locale === "en" ? voiceEn(secondPerson.length ? addressEn(secondPerson) : THIRD_PERSON_EN)
+    : voiceZh(secondPerson.length ? addressZh(secondPerson) : THIRD_PERSON_ZH);
+  return [...shared, ...voice].join("\n");
+};
 /** The Chinese block, as every run had it before the language could change. */
 export const STYLE_INSTRUCTIONS = styleInstructions("zh");
 

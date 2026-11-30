@@ -43,8 +43,12 @@ function section(text: string, key: (typeof SECTION_KEYS)[number]): string {
 
 const count = (text: string, key: string) => text.match(new RegExp(`"${key}"\\s*:`, "g"))?.length ?? 0;
 
-/** The reply string as far as it has been written, unescaped; an escape cut off at the end is dropped rather than shown half. */
+/**
+ * The reply as far as it has been written. A free-text round (every route that calls functions, 2026-11-22) is the reply itself, shown
+ * raw as the model writes it (the owner, 2026-11-30); a JSON answer's `reply` string is unescaped, an escape cut off at the end dropped.
+ */
 function partialReply(text: string): string {
+  if (!/^\s*(?:```(?:json)?\s*)?\{/u.test(text)) return text.trim();
   const match = /^\s*(?:```(?:json)?\s*)?\{\s*"reply"\s*:\s*"((?:[^"\\]|\\.)*)(\\u[0-9a-fA-F]{0,3}|\\)?/.exec(text);
   if (!match) return "";
   try { return JSON.parse(`"${match[1]}"`) as string; } catch { return ""; }
