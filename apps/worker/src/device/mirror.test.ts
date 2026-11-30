@@ -168,7 +168,7 @@ test("after a snapshot from a site with the feed, the device follows the feed ro
 
 test("a site without the feed (404) keeps the device on the ten-minute snapshot", async () => {
   const state = readDeviceState(path.join(dir, "device"));
-  state.mirror = { seq: 5 };
+  state.mirror = { seq: 5, from: { url: link.url } };
   const paths: string[] = [];
   const fetchImpl = (async (url: URL) => {
     paths.push(url.pathname);
@@ -179,4 +179,139 @@ test("a site without the feed (404) keeps the device on the ten-minute snapshot"
   expect(paths).toEqual(["/api/device/changes", "/api/device/snapshot"]);
   expect(outcome.seq).toBeUndefined();
   expect(nextMirrorDelay(outcome)).toBe(10 * 60_000);
+});
+
+/** A site with the feed and two accounts on it: the token's account answers, `account.ws` names which one now. */
+const twoAccounts = () => {
+  server.installChangeFeed();
+  const other = server.createPrincipalWithWorkspace("owner", "个人").workspace.id;
+  const account = { ws: sw };
+  const calls: Array<{ path: string; etag: string | null; since: string | null }> = [];
+  const fetchImpl = (async (url: URL, init: { headers: Record<string, string> }) => {
+    calls.push({ path: url.pathname, etag: init.headers["if-none-match"] ?? null, since: url.searchParams.get("since") });
+    const body = url.pathname === "/api/device/changes" ? mirrorChanges(server, account.ws, Number(url.searchParams.get("since")))
+      : { ...mirrorSnapshot(server, account.ws), seq: server.changeSeq() };
+    return new Response(new Uint8Array(gzipSync(JSON.stringify(body))), { headers: { etag: `"${account.ws}-${server.changeSeq()}"` } });
+  }) as unknown as typeof fetch;
+  return { other, account, calls, fetchImpl };
+};
+
+/** What this computer keeps of its own whoever it is linked to: a folder's file and its index, a machine setting. */
+const localOnly = () => {
+  const owner = local.getWorkspaceOwnerId(lw)!;
+  local.saveSourceDocument({ id: "folder-doc", ownerId: owner, workspaceId: lw, kind: "text", fileName: "a.txt", mediaType: "text/plain", sha256: "a".repeat(64),
+    uri: "file:///a.txt", extractedText: "a", extractionStatus: "done", createdAt: "2026-11-01T00:00:00.000Z" });
+  local.setSetting(lw, SOURCE_FOLDERS_SETTING, JSON.stringify([{ id: "f1", path: "C:/notes", label: "notes", addedAt: "2026-11-01T00:00:00.000Z" }]));
+  local.setSetting(lw, sourceFolderIndexSetting("f1"), JSON.stringify({ "a.txt": { documentId: "folder-doc", size: 1, mtimeMs: 1 } }));
+  local.setSetting(lw, "localActivity.consent", "on");
+};
+const expectLocalOnlyKept = () => {
+  expect(local.listSourceDocuments(lw).map((doc) => doc.id)).toEqual(["folder-doc"]);
+  expect(local.getSetting(lw, sourceFolderIndexSetting("f1"))).toContain("folder-doc");
+  expect(local.getSetting(lw, "localActivity.consent")).toBe("on");
+};
+
+test("relinked to another account (the incident of 2026-11-29): the copy starts over from a whole snapshot, the old account's rows go, this computer's stay", async () => {
+  const { other, account, calls, fetchImpl } = twoAccounts();
+  localOnly();
+  server.setSetting(sw, "plan.testAccount", "interview of the test account");
+  server.setSetting(other, "plan.owner", "the owner's");
+  const state = readDeviceState(path.join(dir, "device"));
+  const test = { ...link, email: "test@example.com" };
+  await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link: test, state, fetch: fetchImpl, waitSeconds: 0 });
+  server.setSetting(sw, "plan.testLater", "from the feed");
+  const followed = await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link: test, state, fetch: fetchImpl, waitSeconds: 0 });
+  expect(followed.from).toEqual({ url: link.url, email: "test@example.com" });
+  expect(local.getSetting(lw, "plan.testLater")).toBe("from the feed");
+  expect(followed.site?.workspaceId).toBe(sw);
+
+  // Linked to the owner's account: its token answers for the owner's workspace.
+  account.ws = other;
+  server.setSetting(other, "plan.ownerLater", "after relinking");
+  const before = calls.length;
+  const switched = await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link: { ...link, email: "owner@example.com" }, state, fetch: fetchImpl, waitSeconds: 0 });
+  // No feed from the old number and no ETag: the whole ledger of the new account.
+  expect(calls.slice(before)).toEqual([{ path: "/api/device/snapshot", etag: null, since: null }]);
+  expect(switched).toMatchObject({ from: { url: link.url, email: "owner@example.com" }, seq: server.changeSeq(), twins: {}, site: { workspaceId: other } });
+  expect(switched.error).toBeUndefined();
+  expect(local.getSetting(lw, "plan.testAccount")).toBeUndefined();
+  expect(local.getSetting(lw, "plan.testLater")).toBeUndefined();
+  expect(local.getSetting(lw, "plan.owner")).toBe("the owner's");
+  expect(local.getSetting(lw, "plan.ownerLater")).toBe("after relinking");
+  expectLocalOnlyKept();
+});
+
+test("the same account relinked keeps its place in the feed; another site address starts over", async () => {
+  const { calls, fetchImpl } = twoAccounts();
+  localOnly();
+  server.setSetting(sw, "plan.a", "1");
+  const state = readDeviceState(path.join(dir, "device"));
+  const mine = { ...link, email: "owner@example.com" };
+  const first = await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link: mine, state, fetch: fetchImpl, waitSeconds: 0 });
+
+  // Unlinked and linked again with a new token of the same account: the feed goes on from the number held.
+  server.setSetting(sw, "plan.b", "2");
+  const before = calls.length;
+  const again = await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link: { ...mine, token: "u".repeat(32) }, state, fetch: fetchImpl, waitSeconds: 0 });
+  expect(calls.slice(before)).toEqual([{ path: "/api/device/changes", etag: null, since: String(first.seq) }]);
+  expect(again.seq).toBe(server.changeSeq());
+  expect(local.getSetting(lw, "plan.b")).toBe("2");
+
+  // The same account at another address (a test site, say): its numbers are not this site's.
+  const moved = calls.length;
+  const elsewhere = await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link: { ...mine, url: "https://test.crossline.lol" }, state, fetch: fetchImpl, waitSeconds: 0 });
+  expect(calls.slice(moved).map((call) => call.path)).toEqual(["/api/device/snapshot"]);
+  expect(elsewhere.from).toEqual({ url: "https://test.crossline.lol", email: "owner@example.com" });
+  expectLocalOnlyKept();
+});
+
+test("a link that names no account: a feed of another workspace is not applied, a whole snapshot of it replaces the copy", async () => {
+  const { other, account, calls, fetchImpl } = twoAccounts();
+  localOnly();
+  server.setSetting(sw, "plan.testAccount", "1");
+  const state = readDeviceState(path.join(dir, "device"));
+  await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link, state, fetch: fetchImpl, waitSeconds: 0 });
+  account.ws = other;
+  server.setSetting(other, "plan.owner", "2");
+  const before = calls.length;
+  const outcome = await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link, state, fetch: fetchImpl, waitSeconds: 0 });
+  expect(calls.slice(before).map((call) => call.path)).toEqual(["/api/device/changes", "/api/device/snapshot"]);
+  expect(outcome).toMatchObject({ site: { workspaceId: other }, seq: server.changeSeq() });
+  expect(local.getSetting(lw, "plan.testAccount")).toBeUndefined();
+  expect(local.getSetting(lw, "plan.owner")).toBe("2");
+  expectLocalOnlyKept();
+});
+
+test("a copy from before the link was kept (the contaminated one of 2026-11-29) is repaired on the next pass by a whole snapshot", async () => {
+  const { fetchImpl, calls } = twoAccounts();
+  localOnly();
+  server.setSetting(sw, "plan.owner", "the owner's");
+  // What the earlier test account left here, followed since by the owner's feed: same workspace id, wrong rows.
+  local.setSetting(lw, "plan.testAccount", "interview of the test account");
+  const state = readDeviceState(path.join(dir, "device"));
+  state.mirror = { seq: server.changeSeq(), etag: "\"old\"", twins: { "src-site": "src-local" }, site: { workspaceId: sw, ownerId: server.getWorkspaceOwnerId(sw)! } };
+  const repaired = await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link, state, fetch: fetchImpl, waitSeconds: 0 });
+  expect(calls.map((call) => [call.path, call.etag])).toEqual([["/api/device/snapshot", null]]);
+  expect(repaired).toMatchObject({ from: { url: link.url }, twins: {} });
+  expect(local.getSetting(lw, "plan.testAccount")).toBeUndefined();
+  expect(local.getSetting(lw, "plan.owner")).toBe("the owner's");
+  expectLocalOnlyKept();
+  // Repaired once: the next pass follows the feed again.
+  await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link, state, fetch: fetchImpl, waitSeconds: 0 });
+  expect(calls.at(-1)?.path).toBe("/api/device/changes");
+});
+
+test("a snapshot that fails after an account switch leaves no number to follow, so no page renders the old copy", async () => {
+  const { other, account, fetchImpl } = twoAccounts();
+  const state = readDeviceState(path.join(dir, "device"));
+  await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link, state, fetch: fetchImpl, waitSeconds: 0 });
+  expect(typeof state.mirror?.seq).toBe("number");
+  account.ws = other;
+  server.setSetting(other, "plan.owner", "2");
+  const down = (async (url: URL, init: RequestInit) => url.pathname === "/api/device/snapshot"
+    ? new Response("busy", { status: 429 }) : fetchImpl(url, init)) as unknown as typeof fetch;
+  const failed = await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link, state, fetch: down, waitSeconds: 0 });
+  expect(failed).toMatchObject({ error: "DEVICE_MIRROR_HTTP_429", from: { url: link.url } });
+  expect(failed.seq).toBeUndefined();
+  expect(failed.site).toBeUndefined();
 });

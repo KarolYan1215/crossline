@@ -25,7 +25,16 @@ export type MirrorState = { at?: string; etag?: string; checkedAt?: string; erro
   /** Site file id → this computer's id of the same file, so later feed batches name the local one. */
   twins?: Record<string, string>;
   /** The site's ids of the same workspace and owner, so a forwarded write names the site's (`device/forward.ts`). */
-  site?: { workspaceId: string; ownerId: string } };
+  site?: { workspaceId: string; ownerId: string };
+  /**
+   * The link this copy is taken through: the site's address and the account the token belongs to (`link.json`). Another one, or a state
+   * from before it was kept, discards `seq`, `etag`, `twins` and `site` and starts over from a whole snapshot (the incident of 2026-11-29).
+   */
+  from?: { url: string; email?: string } };
+
+/** Whether this copy was taken through this link: same site address, same account (an old link that names no account matches only one that names none). */
+const sameLink = (from: MirrorState["from"], link: { url: string; email?: string | undefined }) =>
+  from?.url === link.url && (from.email ?? "") === (link.email ?? "");
 
 /** How long one feed request waits on the site for a change; the next one goes out as soon as it answers. */
 export const FEED_WAIT_SECONDS = 25;
@@ -79,12 +88,20 @@ export async function backupBeforeLink(store: CrosslineStore, ledger: string, no
  * Fetches the mirror (with the last ETag, so an unchanged ledger is a 304) and replaces this computer's workspace with it. Records the
  * outcome in `state.mirror`, outside the ledger (the ledger is what gets replaced); a failure is said there and tried again next pass.
  */
-export async function mirrorPass(input: { store: CrosslineStore; ledger: string; workspaceId: string | undefined; link: { url: string; token: string | undefined };
+export async function mirrorPass(input: { store: CrosslineStore; ledger: string; workspaceId: string | undefined;
+  link: { url: string; token: string | undefined; email?: string | undefined };
   state: DeviceState; fetch?: typeof fetch; now?: Date; waitSeconds?: number }): Promise<MirrorState> {
   const { store, workspaceId, link, state } = input;
   const now = input.now ?? new Date();
-  const previous = state.mirror ?? {};
-  const { code: _code, outdated: _outdated, ...kept } = previous;
+  // Linked to another site or account since this copy was taken (the incident of 2026-11-29: relinked from a test account to the owner's,
+  // the copy kept its feed number and followed the owner's new changes on top of the test account's whole ledger), or a state from before
+  // the link was kept here (that day's copy, repaired by this on the first start after the update): the copy's place in the feed means
+  // nothing here. It starts over as a first link does: no number, no ETag, no twins, and the next snapshot replaces every mirrored row of
+  // this workspace (`replaceWorkspaceFrom`; what this computer keeps of its own stays). `seq` absent meanwhile, so no page renders it.
+  const from = { url: link.url, ...(link.email ? { email: link.email } : {}) };
+  const previous: MirrorState = sameLink(state.mirror?.from, link) ? state.mirror ?? {} : (state.mirror = { from });
+  const { code: _code, outdated: _outdated, ...rest } = previous;
+  let kept: MirrorState = rest;
   const failed = (error: string) => (state.mirror = { ...kept, error, errorAt: now.toISOString() });
   if (!workspaceId) return failed("DEVICE_NO_LOCAL_WORKSPACE");
   if (!link.token) return failed("DEVICE_TOKEN_UNREADABLE");
@@ -112,6 +129,10 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
         if (!response.ok) return failed(`DEVICE_MIRROR_HTTP_${response.status}`);
         const feed = JSON.parse(gunzipSync(Buffer.from(await response.arrayBuffer())).toString("utf8")) as unknown;
         if (!isMirrorChanges(feed)) return failed("DEVICE_MIRROR_INVALID");
+        // A feed of another workspace than the one this copy holds (the token now belongs to another account on the same site): its rows
+        // must not land on the other's, so a whole snapshot of this one instead, which replaces them.
+        // Dropped from the state at once, so a snapshot that fails leaves no number to follow on from.
+        if (site && (site.workspaceId !== feed.workspaceId || site.ownerId !== feed.ownerId)) { kept = state.mirror = { from }; snapshot = true; break; }
         if (feed.reset) { snapshot = true; break; }
         site = { workspaceId: feed.workspaceId, ownerId: feed.ownerId };
         if (feed.changes.length) {
@@ -140,7 +161,7 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
     let twins: Record<string, string> = {};
     replaceWorkspaceFrom(store, mirror, { workspaceId, keep: deviceKeeps(store, workspaceId), spare: ["activity_segments"], onTwins: (found) => { twins = found; } });
     adoptSiteRecordings(ours);
-    return (state.mirror = { at: now.toISOString(), checkedAt: now.toISOString(), etag: response.headers.get("etag") ?? "",
+    return (state.mirror = { from, at: now.toISOString(), checkedAt: now.toISOString(), etag: response.headers.get("etag") ?? "",
       site: { workspaceId: mirror.workspaceId, ownerId: mirror.ownerId }, ...(typeof mirror.seq === "number" ? { seq: mirror.seq, twins } : {}) });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
