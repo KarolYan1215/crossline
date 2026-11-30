@@ -458,6 +458,8 @@
   "由 {{count}} 次采纳的同类结果生成_other": "Grown from {{count}} accepted results of the same kind",
   "后台服务没有回应。": "The background service did not respond.",
   "{{name}} 超过大小上限（{{mb}}MB）。": "{{name}} is over the size limit ({{mb}} MB).",
+  "大文件请在电脑上的 Crossline 里加：转写和读取在电脑上做，只上传文字。": "Add large files in Crossline on your computer: it transcribes and reads them there and uploads only the text.",
+  "一次上传的文件合计超过 {{mb}}MB，请分几次上传。": "The files in one upload add up to more than {{mb}} MB; upload them in a few goes.",
   "文件路径越界；没有写入。": "The file path is out of bounds; nothing was written.",
   "任务「{{task}}」的标准「{{statement}}」由本人确认达成，未提交成果": "You confirmed task \"{{task}}\" met the standard \"{{statement}}\" without handing anything in",
   "{{when}} 前后自评精力低{{note}}，此时段宜安排低强度任务": "Low energy reported around {{when}}{{note}}; this time suits light work",

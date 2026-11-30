@@ -1,4 +1,5 @@
 import type { CrosslineStore } from "./index";
+import { EXPORT_TABLES } from "./store";
 
 /**
  * Settings that belong to the machine, not the person: a whole-ledger move keeps the target's own values (scripts/migrate-workspace.ts,
@@ -125,13 +126,33 @@ export function applyMirrorChanges(store: CrosslineStore, feed: MirrorChanges,
   return { applied, skipped, twins };
 }
 
+/**
+ * The snapshot's tables one at a time, each read when it is asked for: the hosted route streams them into gzip so the whole ledger is
+ * never in memory at once (on 2026-11-29 building it whole ran the web container out of memory eighteen times).
+ */
+export function* mirrorTables(store: CrosslineStore, workspaceId: string): Generator<[string, Row[]]> {
+  for (const table of EXPORT_TABLES) {
+    if (IDENTITY.has(table)) continue;
+    const rows = store.exportTable(workspaceId, table);
+    yield [table, table === "settings" ? rows.filter((row) => !mirrorLocalSetting(String(row.key))) : rows];
+  }
+}
+
 export function mirrorSnapshot(store: CrosslineStore, workspaceId: string): WorkspaceMirror {
   const ownerId = store.getWorkspaceOwnerId(workspaceId);
   if (!ownerId) throw new Error("MIRROR_WORKSPACE_NOT_FOUND");
-  const tables = Object.fromEntries(Object.entries(store.exportSnapshot(workspaceId).tables).filter(([table]) => !IDENTITY.has(table))
-    .map(([table, rows]) => [table, table === "settings" ? rows.filter((row) => !mirrorLocalSetting(String(row.key))) : rows]));
-  return { format: 1, workspaceId, ownerId, tables };
+  return { format: 1, workspaceId, ownerId, tables: Object.fromEntries(mirrorTables(store, workspaceId)) };
 }
+
+/**
+ * What a snapshot's ETag is made of, read without touching a row: the migration level and the number of the workspace's last change a
+ * device would receive. A content hash meant building the whole body on every poll just to answer 304. Tables the feed leaves out
+ * (`model_usage`, `beta_invites`; `activity_segments` the device spares) do not move it — the feed does not carry them either. A ledger
+ * without the feed (anything but the hosted beta) falls back to the file's change token, which moves with every write: never a 304 there,
+ * but never a stale one.
+ */
+export const mirrorVersion = (store: CrosslineStore, workspaceId: string) =>
+  `${store.schemaVersion()}:${store.hasChangeFeed() ? lastTravellingSeq(store, workspaceId) : `t${store.changeToken()}`}`;
 
 export function isWorkspaceMirror(value: unknown): value is WorkspaceMirror {
   const mirror = value as Partial<WorkspaceMirror> | null;

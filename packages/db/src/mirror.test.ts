@@ -1,7 +1,7 @@
 import type { EventType } from "@crossline/core";
 import type { LedgerEventInput } from "./store";
 import { expect, test } from "vitest";
-import { CrosslineStore, isWorkspaceMirror, mirrorLocalSetting, mirrorSnapshot, replaceWorkspaceFrom, type StoredSourceDocument } from "./index";
+import { CrosslineStore, isWorkspaceMirror, mirrorLocalSetting, mirrorSnapshot, mirrorTables, mirrorVersion, replaceWorkspaceFrom, type StoredSourceDocument } from "./index";
 
 const doc = (store: CrosslineStore, workspaceId: string, id: string, sha: string, text: string): StoredSourceDocument =>
   store.saveSourceDocument({ id, ownerId: store.getWorkspaceOwnerId(workspaceId)!, workspaceId, kind: "text", fileName: `${id}.txt`, mediaType: "text/plain",
@@ -27,6 +27,29 @@ test("the hosted side leaves out machine settings, token hashes and identity tab
   // computer's own Outlook choice for its fallback read does not.
   for (const key of ["calendar.write.account", "calendar.publish.failure", "calendar.sync.failure", "calendar.graph.read"]) expect(mirrorLocalSetting(key), key).toBe(false);
   for (const key of ["calendar.sources", "calendar.sources.seeded", "calendar.graph.owner"]) expect(mirrorLocalSetting(key), key).toBe(true);
+  server.close();
+});
+
+test("the mirror's version moves only with a change a device receives, and without the feed with every write", () => {
+  const server = new CrosslineStore(":memory:");
+  const ws = server.createPrincipalWithWorkspace("hosted", "个人").workspace.id;
+  // Without the feed (anything but the hosted beta) every write moves it: never a stale 304.
+  const before = mirrorVersion(server, ws);
+  server.setSetting(ws, "device.recent", "{}");
+  expect(mirrorVersion(server, ws)).not.toBe(before);
+  server.installChangeFeed();
+  server.setSetting(ws, "schedule.lineShares", "{}");
+  const travelled = mirrorVersion(server, ws);
+  // The device's bookkeeping, a machine setting and another account's change never reach this account's device.
+  server.setSetting(ws, "device.recent", "{\"1\":1}");
+  server.setSetting(ws, "deployment.runtimeOwner", "x");
+  const other = server.createPrincipalWithWorkspace("other", "个人").workspace.id;
+  server.setSetting(other, "schedule.lineShares", "{}");
+  expect(mirrorVersion(server, ws)).toBe(travelled);
+  event(server, ws, "task-1", "op.applied");
+  expect(mirrorVersion(server, ws)).not.toBe(travelled);
+  // Read table by table, the same rows as the whole snapshot.
+  expect(Object.fromEntries(mirrorTables(server, ws))).toEqual(mirrorSnapshot(server, ws).tables);
   server.close();
 });
 

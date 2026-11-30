@@ -266,6 +266,8 @@ test("the mirror goes to the device token only, without the machine's settings o
   expect((await snapshot(new Request("https://app.crossline.lol/api/device/snapshot"))).status).toBe(401);
   expect((await get(issueDeviceToken(ctx, "capture"))).status).toBe(401);
   const device = issueDeviceToken(ctx, "device");
+  // The hosted beta's ledger writes the change feed; the ETag is read from it.
+  store.installChangeFeed();
   store.setSetting(ctx.workspaceId, "schedule.lineShares", "{}");
   store.setSetting(ctx.workspaceId, RUNTIME_OWNER_SETTING, "1");
   const first = await get(device);
@@ -279,7 +281,34 @@ test("the mirror goes to the device token only, without the machine's settings o
   expect(body.tables.principals).toBeUndefined();
   // The same ledger is a 304, though this very request wrote the device's own bookkeeping; a change is a new body (not before a minute).
   const etag = first.headers.get("etag")!;
+  // Neither a 304 nor a refusal within the minute reads a single table (2026-11-29: every poll built the whole ledger and ran the
+  // hosted web container out of memory).
+  const read = vi.spyOn(store, "exportTable");
   expect((await get(device, etag)).status).toBe(304);
   store.setSetting(ctx.workspaceId, "schedule.lineShares", "{\"research\":50}");
   expect((await get(device, etag)).status).toBe(429);
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("the streamed mirror carries every table, the feed's number, and an ETag that moves only with what a device receives", async () => {
+  const device = issueDeviceToken(ctx, "device");
+  const get = (etag?: string) => snapshot(new Request("https://app.crossline.lol/api/device/snapshot",
+    { headers: { authorization: `Bearer ${device}`, ...(etag ? { "if-none-match": etag } : {}) } }));
+  store.installChangeFeed();
+  // More rows than one write takes, so the table is written in pieces.
+  for (let index = 0; index < 450; index++) store.setSetting(ctx.workspaceId, `test.row${index}`, String(index));
+  const first = await get();
+  const body = JSON.parse(gunzipSync(Buffer.from(await first.arrayBuffer())).toString("utf8")) as { seq: number; ownerId: string; tables: Record<string, Array<{ key?: string }>> };
+  expect(body.seq).toBeGreaterThan(450);
+  expect(body.seq).toBeLessThanOrEqual(store.changeSeq());
+  expect(body.ownerId).toBe(ctx.principalId);
+  expect(body.tables.settings!.filter((row) => row.key!.startsWith("test.row"))).toHaveLength(450);
+  expect(Object.keys(body.tables)).toEqual(expect.arrayContaining(["events", "work_orders", "source_documents"]));
+  const etag = first.headers.get("etag")!;
+  // The device's own bookkeeping (written by every request) and a machine setting never travel: still a 304.
+  store.setSetting(ctx.workspaceId, RUNTIME_OWNER_SETTING, "1");
+  expect((await get(etag)).status).toBe(304);
+  store.setSetting(ctx.workspaceId, "test.row0", "changed");
+  // A change a device receives moves the ETag: no longer a 304, and within the minute not a body either.
+  expect((await get(etag)).status).toBe(429);
 });

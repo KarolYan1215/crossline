@@ -54,6 +54,8 @@ test("only the device token of the account opens it, and a figure comes from tha
   const answer = await ask(device, "portrait", "u1-character.png");
   expect(answer.status).toBe(200);
   expect(answer.headers.get("content-type")).toBe("application/octet-stream");
+  // Streamed from disk, its length said up front.
+  expect(answer.headers.get("content-length")).toBe("4");
   expect(await answer.text()).toBe("mine");
   // Another account's figure is not in this account's folder.
   expect((await ask(device, "portrait", "u2-character.png")).status).toBe(404);

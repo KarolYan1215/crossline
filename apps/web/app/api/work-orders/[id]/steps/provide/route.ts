@@ -1,5 +1,5 @@
 import { getStore } from "../../../../../../lib/crossline";
-import { uploadSources } from "../../../../../../lib/sources";
+import { uploadSources, uploadTooLarge } from "../../../../../../lib/sources";
 import { settleProvideStep } from "../../../../../../lib/steps";
 import { rejectUnsafeRequest } from "../../guard";
 
@@ -17,6 +17,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { ctx } = guard;
   const order = getStore().getWorkOrder(ctx.workspaceId, id);
   if (!order) return Response.json({ ok: false, code: "WORK_ORDER_NOT_FOUND" }, { status: 404 });
+  const tooLarge = uploadTooLarge(request, ctx);
+  if (tooLarge) return Response.json({ ok: false, ...tooLarge }, { status: 413 });
   const form = await request.formData().catch(() => null);
   const stepId = form?.get("stepId");
   const files = (form?.getAll("file") ?? []).filter((entry): entry is File => entry instanceof File && entry.size > 0);

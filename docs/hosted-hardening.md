@@ -176,3 +176,7 @@
   - Chromium 加 `--js-flags=--max-old-space-size` 和 `--renderer-process-limit`。
   - 闲着的 app-server 定时回收。
 - §4 之后服务器不再开小红书浏览器，最大的一块已经去掉。这一项等下一次诊断看到实际占用再定。
+- **web 容器（550 MB、2 核）2026-11-29 内存溢出 18 次之后：** 大块活不在 web 进程里一次性做。
+  - 设备镜像 `/api/device/snapshot`：304 和每分钟一次的限流都在读表之前，ETag 不读行；整份边读边发（docs/device-mode.md 「镜像」）。`/api/device/file` 从磁盘边读边发。
+  - 上传（`/api/onboarding/sources`、`/api/conversation/files`、任务步骤的 `steps/provide`）：`Content-Length` 超过一次能带的最大文件（对话导出 200 MB）加 1 MB 时，在 `request.formData()` 之前就拒（`uploadTooLarge`，413）；超过本类上限的文件不再从表单里读出来（`formFiles` 只带大小，`saveSourceFiles` 按大小拒）。托管站上按大小拒绝时，拒绝的话里加一句「大文件请在电脑上的 Crossline 里加：转写和读取在电脑上做，只上传文字。」——只在那条拒绝里，不推送、不进简报、不算待确认。各类上限没有按部署区分的机制，托管站的录音和对话导出上限没有单独调低。
+  - Word 预览：托管站上已经读出文字的 .docx 按读出的文字显示，不再每次打开都用 mammoth 解包（最大 25 MB）；本机安装版照旧用 mammoth 保留排版。
