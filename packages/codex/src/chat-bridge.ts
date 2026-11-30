@@ -16,6 +16,12 @@ export type BridgeUpstream = {
    * the schema in the system message instead, and the validators behind the repair loop do the checking.
    */
   responseFormat?: "json_schema" | "json_object";
+  /**
+   * Models on a `json_object` endpoint that enforce a JSON schema (`strictSchemaModel`, 2026-11-30): a run of one with no functions on
+   * offer gets the strict `json_schema` form instead. With functions on offer the schema stays in words, as for JSON mode: a format the
+   * endpoint enforces would leave the model no way to call one (see `responsesToChat`).
+   */
+  strictModels?: readonly string[];
   /** Passes `reasoning.effort` on as `reasoning_effort`; off by default because most compatible endpoints reject the field. */
   reasoningEffort?: boolean;
   /**
@@ -48,7 +54,8 @@ function userContent(content: unknown): unknown {
 
 /** What a flat Chat Completions function name stands for on the Codex side. */
 export type ToolName = { name: string; namespace?: string; custom: boolean };
-export type ChatRequest = { body: Json; dropped: string[]; tools: Record<string, ToolName> };
+/** `strictByModel`: the strict form went out only because the model is in `strictModels` (the gateway retries in JSON mode on a 400). */
+export type ChatRequest = { body: Json; dropped: string[]; tools: Record<string, ToolName>; strictByModel?: true };
 
 /** Chat Completions has no namespaces: `skills.list` travels as `skills__list` and is put back on the way out. */
 const flatName = (name: string, namespace?: string) =>
@@ -83,7 +90,7 @@ export function stableFirst(messages: Json[]): void {
 }
 
 /** One Responses request as one Chat Completions request. `dropped` names what had no Chat Completions form. */
-export function responsesToChat(request: Json, upstream: Pick<BridgeUpstream, "responseFormat" | "reasoningEffort" | "thinkingControl"> = {}): ChatRequest {
+export function responsesToChat(request: Json, upstream: Pick<BridgeUpstream, "responseFormat" | "strictModels" | "reasoningEffort" | "thinkingControl"> = {}): ChatRequest {
   const dropped = new Set<string>();
   const system: string[] = [];
   if (text(request.instructions)) system.push(text(request.instructions));
@@ -146,8 +153,10 @@ export function responsesToChat(request: Json, upstream: Pick<BridgeUpstream, "r
 
   const format = record(record(request.text)?.format);
   let responseFormat: Json | undefined;
+  const byModel = (upstream.responseFormat ?? "json_schema") !== "json_schema" && !tools.length
+    && Boolean(upstream.strictModels?.includes(thinkingVariant(text(request.model)).base));
   if (format?.type === "json_schema") {
-    if ((upstream.responseFormat ?? "json_schema") === "json_schema")
+    if ((upstream.responseFormat ?? "json_schema") === "json_schema" || byModel)
       responseFormat = { type: "json_schema", json_schema: { name: text(format.name) || "output", schema: format.schema, strict: format.strict !== false } };
     else {
       // JSON mode makes every reply a JSON object, so a model offered functions could never call one first: on SiliconFlow's DeepSeek
@@ -178,7 +187,7 @@ export function responsesToChat(request: Json, upstream: Pick<BridgeUpstream, "r
     ...(upstream.reasoningEffort && effort ? { reasoning_effort: effort } : {}),
     ...(variant?.thinking ? { enable_thinking: variant.thinking.enable, ...(variant.thinking.budget ? { thinking_budget: variant.thinking.budget } : {}) } : {})
   };
-  return { body, dropped: [...dropped], tools: names };
+  return { body, dropped: [...dropped], tools: names, ...(byModel && responseFormat ? { strictByModel: true as const } : {}) };
 }
 
 /** One server-sent event in the Responses stream format. */

@@ -91,6 +91,50 @@ test("a planning Skill runs on the owner's planning model only when that model p
   expect(sponsorModelForSkill("crossline-automation-stripper", "main", models, evaluations, undefined, "glm")).toBe("main");
 });
 
+test("a Skill with a schema moves to a model that enforces it when that costs at most twice as much per run (2026-11-30)", () => {
+  const models = parseSponsorModels("main=2:8:1024,strict=3:12:1024,dear=8:32:1024");
+  const evaluations = [
+    { model: "main", record: record("main"), yuanPerRun: 0.02 },
+    { model: "strict", record: record("strict"), yuanPerRun: 0.03 },
+    { model: "dear", record: record("dear"), yuanPerRun: 0.05 }
+  ];
+  const onlyStrict = (model: string) => model === "strict";
+  // 0.03 ≤ 2 × 0.02: planning and the interview move to it.
+  for (const skill of ["crossline-task-planner:steps", "crossline-goal-backplanner:backplan", "crossline-onboarding", "crossline-onboarding-extract"]) {
+    expect(sponsorModelForSkill(skill, "main", models, evaluations, undefined, undefined, onlyStrict)).toBe("strict");
+  }
+  // Without the predicate, nothing moves.
+  expect(sponsorModelForSkill("crossline-onboarding", "main", models, evaluations)).toBe("main");
+  // Free text has no schema to enforce.
+  expect(sponsorModelForSkill("crossline-portrait:narrative", "main", models, evaluations, undefined, undefined, onlyStrict)).toBe("main");
+  // More than twice as much: the cheaper JSON-mode model is kept.
+  const onlyDear = (model: string) => model === "dear";
+  expect(sponsorModelForSkill("crossline-onboarding", "main", models, evaluations, undefined, undefined, onlyDear)).toBe("main");
+  // A strict model that failed the Skill's own case is not used for it.
+  const failing = evaluations.map((item) => item.model === "strict" ? { ...item, record: record("strict", SKILL_NEEDS["crossline-task-planner:steps"]!.schemas[0]!) } : item);
+  expect(sponsorModelForSkill("crossline-task-planner:steps", "main", models, failing, undefined, undefined, onlyStrict)).toBe("main");
+  // When the model it would use already enforces it, it stays.
+  expect(sponsorModelForSkill("crossline-onboarding", "main", models, evaluations, undefined, undefined, () => true)).toBe("main");
+});
+
+test("the input box runs one candidate below the interview's model: the next cheaper one that passed it (2026-11-30)", () => {
+  const models = parseSponsorModels("main=2:8:1024,glm=0.8:2.8:1024,qwen=0.4:3.2:1024,tiny=0.1:0.2:1024");
+  const evaluations = [
+    { model: "main", record: record("main"), yuanPerRun: 0.02 },
+    { model: "glm", record: record("glm"), yuanPerRun: 0.015 },
+    { model: "qwen", record: record("qwen"), yuanPerRun: 0.01 },
+    { model: "tiny", record: record("tiny"), yuanPerRun: 0.001 }
+  ];
+  expect(sponsorModelForSkill("crossline-concierge", "main", models, evaluations)).toBe("glm");
+  // The interview moved (to a model that enforces schemas): the box follows it, one below.
+  expect(sponsorModelForSkill("crossline-concierge", "main", models, evaluations, undefined, undefined, (model) => model === "glm")).toBe("qwen");
+  // A candidate that failed the box's own case is skipped.
+  const failing = evaluations.map((item) => item.model === "glm" ? { ...item, record: record("glm", SKILL_NEEDS["crossline-concierge"]!.schemas[0]!) } : item);
+  expect(sponsorModelForSkill("crossline-concierge", "main", models, failing)).toBe("qwen");
+  // Nothing cheaper than the interview's model: the same model.
+  expect(sponsorModelForSkill("crossline-concierge", "tiny", models, evaluations.filter((item) => item.model === "tiny"))).toBe("tiny");
+});
+
 test("the off-peak hours are 02:00–08:00 Beijing time, and the time to their end counts to this window or the next", () => {
   // 18:00 UTC is 02:00 in Beijing; 23:59 UTC is 07:59; 00:00 UTC is 08:00.
   expect(sponsorOffPeak(new Date("2026-10-19T18:00:00Z"))).toBe(true);

@@ -69,6 +69,7 @@ export * from "./effectiveness";
 export * from "./plan-churn";
 export * from "./interview-quota";
 export * from "./sponsor";
+export * from "./model-routing";
 export * from "./quota-saver";
 import type { EvidenceQuestionTemplate } from "./milestone-templates";
 import { tFor, type Locale } from "./i18n";

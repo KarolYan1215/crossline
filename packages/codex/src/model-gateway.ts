@@ -214,12 +214,14 @@ export async function startModelGateway(options: {
     let release: (outcome: Outcome, waitMs?: number) => void;
     let quickRetried = false;
     let attempt = 0;
+    // The strict schema form sent to a model listed as enforcing it was refused once: the rest of this request goes in JSON mode.
+    let plainJson = false;
     // Refused for load: background work waits (the refusal's Retry-After, else growing pauses) and tries the same model again; a person's
     // turn tries again once at once, then the next model that passed this Skill's checks. Anything else is answered as it came.
     for (;;) {
       const asked = model === parsed.model ? parsed : { ...parsed, model };
-      forward = upstream.kind === "chat" ? responsesToChat(asked, upstream) : undefined;
-      if (forward && attempt === 0) {
+      forward = upstream.kind === "chat" ? responsesToChat(asked, plainJson ? { ...upstream, strictModels: [] } : upstream) : undefined;
+      if (forward && attempt === 0 && !plainJson) {
         dumpRequest(parsed, forward.body);
         if (forward.dropped.length) options.onDropped?.(route.workspaceId, route.providerId, forward.dropped);
       }
@@ -234,6 +236,13 @@ export async function startModelGateway(options: {
       }
       if (answer.ok || answer.status === 401 || answer.status === 403) break;
       const text = await answer.text().catch(() => "");
+      // A schema the endpoint will not take (a keyword it does not support): asked again at once in JSON mode, the validators check.
+      if (answer.status === 400 && forward?.strictByModel && !plainJson) {
+        release("error");
+        plainJson = true;
+        log({ type: "gateway.strict_refused", model, message: upstreamFailure(answer.status, text).message.slice(0, 200) });
+        continue;
+      }
       if (!overloaded(answer.status, text)) { release("error"); answer = new Response(text, { status: answer.status, headers: answer.headers }); break; }
       const waitMs = retryAfterMs(answer);
       release("overloaded", waitMs);

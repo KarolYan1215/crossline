@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { agentLanguageLine, runLocale, schemaForLocale, styleInstructions } from "./style";
 import { join } from "node:path";
 import { looksLooping, mergeSplitObjects, repairJsonBrackets } from "./json-repair";
-import { cleanAnswerStrings, designNoteText, instructionsText, modeField, privateLeak, skillBase, skillKey, skillModeOf, tFor, UNTRUSTED_WEB_INSTRUCTION, untrustedWebBlock, urlKnown, urlsIn, validateWebScout,
+import { cleanAnswerStrings, designNoteText, instructionsText, modeField, ONE_TIER_BELOW, privateLeak, skillBase, skillKey, skillModeOf, tFor, UNTRUSTED_WEB_INSTRUCTION, untrustedWebBlock, urlKnown, urlsIn, validateWebScout,
   WEB_RESEARCH_LIMITS, WEB_SCOUT_SCHEMA, QUERY_REVIEW_SCHEMA, validateQueryReview, webQueryProblem, type Locale, type PrivateGuard, type QueryReview,
   type WebScoutAnswer } from "@crossline/core";
 import type { CodexRpcBoundary } from "./index";
@@ -12,7 +12,7 @@ import { createUsageCollector, currentCodexChoice, currentEffortPreference, curr
 import { currentProviderRouting, decideRoute, noteChatgptUsageLimit, type RouteDecision, type ThreadProvider } from "./providers";
 import { markClientBusy, priorityForSkill, withModelSlot, type ModelPriority } from "./model-gate";
 import { bindForRun } from "./runtime-pool";
-import { accountModels, fitRoute, routeForChoice } from "./model-catalog";
+import { accountModels, fitBelow, fitRoute, routeForChoice } from "./model-catalog";
 
 import { registerAgentThread, SANDBOX_PROFILE, sandboxProfile, WINDOWS_SHELL_PROFILE, windowsShellConfig, type AgentMode } from "./agent-mode";
 
@@ -864,7 +864,10 @@ async function runRouted<T>(client: CodexRpcBoundary, options: { skillName: stri
   if (chosen && "unavailable" in chosen) {
     return { ok: false, blocker: { code: "MODEL_CHOICE_UNAVAILABLE", message: said()("选定的模型 {{model}} 这个账号用不了；在访谈输入框旁或 设置 → 模型 改选一个，或恢复默认。", { model: choice!.model }) }, audit: {} };
   }
-  const fitted = chosen ? chosen.route : provider ? wanted : fitRoute(wanted, options.tier ?? tierForSkill(options.skillName), models);
+  let fitted = chosen ? chosen.route : provider ? wanted : fitRoute(wanted, options.tier ?? tierForSkill(options.skillName), models);
+  // A Skill one tier below another (the input box below the interview) stays below where that one landed on this account.
+  const anchor = chosen || provider || options.tier ? undefined : ONE_TIER_BELOW[skillKey(options.skillName)];
+  if (anchor) fitted = fitBelow(fitted, fitRoute(routeForSkill(anchor, process.env, spendMode), tierForSkill(anchor), models), models);
   // The person's 模型强度 moves only their own Codex; 更强 is not taken while the quota is tight, so it cannot undo economy's step down.
   // A model and effort the person chose themselves are not moved either.
   const preference = provider || chosen ? "default" : currentEffortPreference();

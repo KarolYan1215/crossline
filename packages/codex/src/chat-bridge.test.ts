@@ -49,6 +49,25 @@ test("with functions on offer, JSON mode is not forced: the model may call them 
   expect(system).toContain(JSON.stringify(schema));
 });
 
+test("a model that enforces schemas on a JSON-mode endpoint gets the strict form, unless functions are on offer (2026-11-30)", () => {
+  const schema = { type: "object", properties: { a: { type: "string" } }, required: ["a"], additionalProperties: false };
+  const format = { format: { type: "json_schema", strict: true, schema, name: "s" } };
+  const upstream = { responseFormat: "json_object" as const, strictModels: ["org/Strict"], thinkingControl: true };
+  const strict = responsesToChat({ model: "org/Strict@think:off", input: [], text: format }, upstream);
+  expect(strict.body.response_format).toEqual({ type: "json_schema", json_schema: { name: "s", schema, strict: true } });
+  expect(strict.strictByModel).toBe(true);
+  expect((strict.body.messages as unknown[] | undefined) ?? []).toEqual([]);
+  // Another model on the same endpoint keeps JSON mode.
+  const plain = responsesToChat({ model: "org/Plain", input: [], text: format }, upstream);
+  expect(plain.body.response_format).toEqual({ type: "json_object" });
+  expect(plain.strictByModel).toBeUndefined();
+  // With functions on offer the schema stays in words: an enforced format would leave no way to call one.
+  const tools = [{ type: "function", name: "read_file", description: "", parameters: { type: "object", properties: {} } }];
+  const withTools = responsesToChat({ model: "org/Strict", input: [], tools, text: format }, upstream);
+  expect(withTools.body.response_format).toBeUndefined();
+  expect(withTools.strictByModel).toBeUndefined();
+});
+
 test("tools: namespaces flatten to ns__name and come back with their namespace; earlier calls and outputs replay as tool messages", () => {
   const chat = responsesToChat({ model: "m", tools: [
     { type: "function", name: "lookup", description: "d", parameters: { type: "object", properties: {} } },

@@ -1,4 +1,5 @@
-import { admittedSkills, skillRepairRate, THIRD_PARTY_CAPABILITIES, type ConformanceRecord, type ProviderCapabilities } from "./provider-conformance";
+import { ONE_TIER_BELOW, STRICT_PRICE_RATIO } from "./model-routing";
+import { admittedSkills, skillNeedsOf, skillRepairRate, THIRD_PARTY_CAPABILITIES, type ConformanceRecord, type ProviderCapabilities } from "./provider-conformance";
 
 /**
  * The developer's model for invited accounts (2026-10-18, the owner's decision): accounts that redeemed an invite code run every Skill on
@@ -164,15 +165,32 @@ export const SPONSOR_PLANNING_SKILLS: readonly string[] = ["crossline-task-plann
 
 /**
  * The model one Skill runs on: the cheapest candidate that passed it for a simple background Skill, the planning model for a planning
- * Skill when that model passed it, the chosen model for the rest.
+ * Skill when that model passed it, the chosen model for the rest. Then two rules of 2026-11-30 (the owner):
+ * - A Skill set one tier below another (`ONE_TIER_BELOW`: the input box below the interview) runs on the next cheaper candidate that
+ *   passed it below the other's model, priced for its own Skill; with none cheaper, on the same model.
+ * - Any other Skill with a schema moves from a model that does not enforce it (`strict`, from `strictSchemaModel`) to the cheapest one
+ *   that does and passed it, when that costs at most `STRICT_PRICE_RATIO` times as much per run as the model it would have used.
  */
 export function sponsorModelForSkill(skill: string, chosen: string, models: SponsorModel[], evaluations: SponsorEvaluation[],
-  capabilities: ProviderCapabilities = THIRD_PARTY_CAPABILITIES, planningModel?: string): string {
-  if (SPONSOR_PLANNING_SKILLS.includes(skill)) {
-    return planningModel && admittedFor(skill, models, evaluations, capabilities).some((item) => item.model === planningModel) ? planningModel : chosen;
+  capabilities: ProviderCapabilities = THIRD_PARTY_CAPABILITIES, planningModel?: string, strict?: (model: string) => boolean): string {
+  const anchor = ONE_TIER_BELOW[skill];
+  const pool = admittedFor(skill, models, evaluations, capabilities);
+  const cost = (model: string) => {
+    const evaluation = evaluations.find((item) => item.model === thinkingVariant(model).base);
+    return evaluation ? skillYuanPerRun(evaluation, skill, models) : undefined;
+  };
+  if (anchor) {
+    const above = sponsorModelForSkill(anchor, chosen, models, evaluations, capabilities, planningModel, strict);
+    const ceiling = cost(above);
+    if (ceiling === undefined) return above;
+    return pool.filter((item) => item.model !== thinkingVariant(above).base && skillYuanPerRun(item, skill, models) < ceiling).at(-1)?.model ?? above;
   }
-  if (!SPONSOR_SIMPLE_SKILLS.includes(skill)) return chosen;
-  return admittedFor(skill, models, evaluations, capabilities)[0]?.model ?? chosen;
+  const picked = SPONSOR_PLANNING_SKILLS.includes(skill)
+    ? planningModel && pool.some((item) => item.model === planningModel) ? planningModel : chosen
+    : SPONSOR_SIMPLE_SKILLS.includes(skill) ? pool[0]?.model ?? chosen : chosen;
+  if (!strict || strict(picked) || skillNeedsOf(skill)?.freeText) return picked;
+  const own = cost(picked);
+  return own === undefined ? picked : pool.find((item) => strict(item.model) && skillYuanPerRun(item, skill, models) <= own * STRICT_PRICE_RATIO)?.model ?? picked;
 }
 
 /** Where a person's turn refused for load goes next: other candidates that passed this Skill, cheapest first. */

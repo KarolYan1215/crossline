@@ -68,6 +68,30 @@ test("a route that names its models refuses any other before it reaches the upst
   expect(provider.seen).toHaveLength(1);
 });
 
+test("a strict schema the endpoint refuses (400) is asked again at once in JSON mode, and the refusal is logged", async () => {
+  const provider = await upstream((seen, response) => {
+    if ((seen.body.response_format as { type?: string } | undefined)?.type === "json_schema") {
+      response.writeHead(400, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "unsupported keyword: pattern" } }));
+      return;
+    }
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(sse([{ choices: [{ delta: { content: "{\"a\":\"x\"}" }, finish_reason: "stop" }] }]));
+  });
+  const logged: Array<Record<string, unknown>> = [];
+  const gw = await startModelGateway({ log: (event) => logged.push(event),
+    resolve: () => ({ kind: "chat", baseUrl: provider.base, key: "k", responseFormat: "json_object", strictModels: ["org/Strict"] }) });
+  closers.push(gw.close);
+  const schema = { type: "object", properties: { a: { type: "string", pattern: "^x$" } }, required: ["a"], additionalProperties: false };
+  const answer = await fetch(`${gw.urlFor("ws", "sponsor")}/responses`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "org/Strict", stream: true, input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] }],
+      text: { format: { type: "json_schema", strict: true, schema, name: "s" } } }) });
+  expect(answer.status).toBe(200);
+  expect(await answer.text()).toContain("event: response.completed");
+  expect(provider.seen.map((item) => (item.body.response_format as { type: string }).type)).toEqual(["json_schema", "json_object"]);
+  expect(logged).toContainEqual(expect.objectContaining({ type: "gateway.strict_refused", model: "org/Strict", message: "unsupported keyword: pattern" }));
+});
+
 test("responses: passed through unchanged to /responses, with the key", async () => {
   const provider = await upstream((_seen, response) => {
     response.writeHead(200, { "content-type": "text/event-stream" });

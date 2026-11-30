@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { accountModels, fitRoute, forgetAccountModels, routeForChoice, type CatalogModel } from "./model-catalog";
+import { accountModels, fitBelow, fitRoute, forgetAccountModels, routeForChoice, tierOfModel, type CatalogModel } from "./model-catalog";
 import { DEFAULT_TIERS } from "./model-policy";
 
 const model = (name: string, extra: Partial<CatalogModel> = {}): CatalogModel =>
@@ -18,6 +18,22 @@ test("a model the account has is kept; one it lacks falls down the tier ladder, 
   expect(fitRoute({ model: "gpt-6.2-sol", effort: "medium", maxRepairs: 3 }, "top", other, DEFAULT_TIERS)).toEqual({ model: "gpt-5.5", effort: "medium", maxRepairs: 3 });
   // Nothing known: the route stands.
   expect(fitRoute({ model: "gpt-6.2-sol" }, "top", null, DEFAULT_TIERS)).toEqual({ model: "gpt-6.2-sol" });
+});
+
+test("a Skill one tier below the interview is fitted below where the interview landed on the account", () => {
+  const interview = (models: CatalogModel[]) => fitRoute(DEFAULT_TIERS.top, "top", models, DEFAULT_TIERS);
+  const box = (models: CatalogModel[]) => fitBelow(fitRoute(DEFAULT_TIERS.mid, "mid", models, DEFAULT_TIERS), interview(models), models, DEFAULT_TIERS);
+  const plus = [model("gpt-6.2-sol"), model("gpt-6.1-terra"), model("gpt-6-luna")];
+  expect(box(plus)).toEqual(DEFAULT_TIERS.mid);
+  // No sol on the plan: the interview runs on terra, so the input box runs on luna rather than meeting it there.
+  const free = [model("gpt-6.1-terra"), model("gpt-6-luna", { isDefault: true })];
+  expect(interview(free)?.model).toBe("gpt-6.1-terra");
+  expect(box(free)).toEqual(DEFAULT_TIERS.low);
+  // An older sol still counts as the top tier.
+  expect(tierOfModel("gpt-6.1-sol", DEFAULT_TIERS)).toBe("top");
+  expect(box([model("gpt-6.1-sol"), model("gpt-6.1-terra"), model("gpt-6-luna")])).toEqual(DEFAULT_TIERS.mid);
+  // Nothing lower offered: the box stays where it can run.
+  expect(box([model("gpt-6.1-terra")])?.model).toBe("gpt-6.1-terra");
 });
 
 test("a missing model takes the newest listed one of its family before stepping down a tier", () => {

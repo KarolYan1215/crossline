@@ -249,6 +249,37 @@ export interface RuntimeRegistry {
 - **检验只证明能按 schema 回答，不证明判断质量。** 8B 本地模型能拿到验收判定的准入，只是因为它的格式靠得住；本地模型不该承担验收判定和收集分析，这一点仍然成立（见第 5 节）。
 - **chat 接法用 Ollama 的 Chat Completions 接口代替「只有 Chat Completions 的厂商」。** 这证明了转换层能用。DeepSeek、Kimi、通义千问、GLM、Claude、Gemini 这些真实云端厂商还没有实测：各家对 `response_format` 的支持不同（例如 DeepSeek 只有 JSON 模式），上线某一家之前，要先用它的密钥跑一遍这个脚本。
 
+### 3.8 严格格式：哪些服务商强制 JSON schema，贵多少（调研与决定，2026-11-30）
+
+本人的决定：「是否只用支持严格格式的服务商？调研，贵太多就不用」。背景：账号自己的 Codex 路线发 `outputSchema`，格式失败为零；开发者模型（SiliconFlow）和 JSON 模式的自带提供方发的是 `response_format: json_object`，schema 只写在说明里，靠校验器和修正循环兜底。
+
+**调研表**（各家官方文档与价目页，2026-11-30 查；价格为每百万 token，输入 / 输出（缓存命中））：
+
+| 服务商 | 模型 | 严格 json_schema | 文档 | 价格 | 价目页 |
+|---|---|---|---|---|---|
+| SiliconFlow（开发者模型所在） | 所有在线大语言模型；本账号候选 DeepSeek-V4.1-Flash、GLM-5.3-Flash、Qwen3.5-122B-A10B、Qwen3.5-35B-A3B | **是（文档保证，机制未写明）**：Structured Outputs「可以确保模型始终生成符合你提供的 JSON Schema 的响应」，「目前线上提供的大语言类模型都支持」；不写 `strict` 字段；「支持大部分 JSON Schema」，根不能是 `anyOf`；没写与函数调用能否同用 | docs.siliconflow.com/cn/userguide/guides/structured_outputs | V4.1-Flash ¥2 / ¥8（¥0.04），02–08 点半价；GLM-5.3-Flash ¥0.8 / ¥2.8（¥0.23）；Qwen3.5-35B ¥0.4 / ¥3.2（≤128k）；Qwen3.5-122B ¥0.8 / ¥6.4（取自 `CROSSLINE_SPONSOR_MODELS`，价目页折叠未见） | siliconflow.cn/pricing |
+| DeepSeek 官方 | deepseek-flash（V4.1-Flash）、deepseek-v4-pro | **否**：`response_format` 只有 text / json_object。函数调用有 `strict`（beta，`/beta`，不支持 min/max 长度与条数） | api-docs.deepseek.com/zh-cn/guides/json_mode、/guides/tool_calls | flash ¥2 / ¥8（¥0.04）；v4-pro ¥9 / ¥27（¥0.30）；夜间半价 | api-docs.deepseek.com/zh-cn/quick_start/pricing |
+| 阿里云百炼（DashScope） | qwen3.7-flash、qwen3.8-flash、qwen3.7-plus、qwen3.7-max、qwen3.8-max、qwen4-max，及托管的 deepseek-v4.1-flash、v4-pro | **部分是**：上列模型 `json_schema` + `strict:true`；qwen-plus（旧）、qwen3.6-max、VL 与托管的 Kimi/GLM 只有 json_object；`multipleOf`、`uniqueItems` 等关键字报 400 | help.aliyun.com/zh/model-studio/json-mode | 最便宜的严格模型 qwen3.7-flash ¥0.2 / ¥0.8（≤32K）；qwen3.8-flash ¥0.8 / ¥2.7；qwen3.7-plus ¥2 / ¥2（思考 ¥8 出）；缓存命中为输入的 10% | help.aliyun.com/zh/model-studio/model-pricing |
+| Moonshot / Kimi | kimi-k3、kimi-k3.1-pro | **是**：`json_schema` + `strict:true`，schema 须合「MFJS」，未列不支持的关键字。K2 全系 12 月底下线（预设仍是 `kimi-k2-turbo-preview`） | platform.kimi.com/docs/guide/response_format.md | kimi-k3 $3 / $15（$0.30），人民币价未能确认 | platform.kimi.com/docs/pricing/chat |
+| 智谱 BigModel | GLM-5.3、GLM-5.3-Flash、GLM-4.7-Flash | **否**：只有 text / json_object；工具无 `strict` | docs.bigmodel.cn/cn/guide/capabilities/struct-output.md | GLM-4.7-Flash 免费；5.3-Flash ¥0.8 / ¥2.8（¥0.23）；5.3 ¥8 / ¥28（¥2） | docs.bigmodel.cn/cn/guide/start/pricing.md |
+| 火山方舟（豆包） | doubao-seed 250615 及以后 | **beta，不算**：接受 `json_schema` + `strict`，但文档说输出「仍可能出错」；TPM 保障包不可用 | docs.volcengine.com/docs/82379/1568221 | seed-2.0-mini ¥0.2 / ¥2（¥0.04）；2.1-lite ¥0.8 / ¥2.7；2.1-pro ¥6 / ¥30 | docs.volcengine.com/docs/82379/1544106 |
+| MiniMax | M3.1-Flash、M3 | **否**：OpenAI 兼容接口没有 `response_format` | platform.minimaxi.com/docs/api-reference/text-chat-openai.md | M3.1-Flash ¥1 / ¥4（¥0.1）；M3 ¥2.1 / ¥8.4 | platform.minimaxi.com/docs/pricing/overview.md |
+| OpenRouter | 按端点 | **看端点**：透传 `strict`，部分端点只当提示；要 `provider.require_parameters: true` 才只发给支持的端点 | openrouter.ai/docs/guides/features/structured-outputs | 底层服务商的价 | openrouter.ai/models |
+| Gemini（OpenAI 兼容） | gemini-3.1-flash-lite、3.8-flash | **是（兼容层 beta）**：原生是受限解码；`minLength`/`maxLength`/`uniqueItems` 被悄悄去掉 | aistudio.google.com/docs/structured-output | flash-lite $0.25 / $1.50；3.8-flash $0.75 / $3.75 | aistudio.google.com/docs/pricing |
+| Anthropic（OpenAI 兼容层） | 所有 Claude | **只有严格**：`response_format` 只收 `json_schema` + `strict:true`，`json_object` 与 `text` 直接 400；工具 `strict` 被忽略 | platform.claude.com/docs/en/api/openai-sdk | 未查 | — |
+| OpenAI API | gpt-6-luna 起 | **是**（Structured Outputs） | developers.openai.com/api/docs/guides/structured-outputs | luna $0.10 / $0.50（$0.01） | developers.openai.com/api/docs/pricing |
+| Ollama（本机） | 本机模型 | **是**：`format` / `response_format` 带 schema | docs.ollama.com/capabilities/structured-outputs | 免费 | — |
+
+**门槛：每次运行预计花费 ≤ 2 倍**（`STRICT_PRICE_RATIO`，`packages/core/src/model-routing.ts`）。比的是这个 Skill 原本要用的模型的每次运行花费（`skillYuanPerRun`：按当前价格、按这个 Skill 自己的修正率），不是标价。取 2 倍，是因为 JSON 模式下一次要修正的运行本来就约等于两次。
+
+**结论与实施：**
+
+- **开发者模型：不换模型，只换格式。** SiliconFlow 文档说每个在线模型都按 schema 输出，所以四个候选都算严格，严格模型就是原来那个，价格一样。`sponsorModelForSkill` 仍带上规则：有 schema 的 Skill（规划、访谈及其余，自由文本的画像叙事除外）在不强制 schema 的模型上，如果有通过该 Skill 检验、每次花费不超过 2 倍的强制模型，就改用其中最便宜的；超过就留在便宜的那个。换到别的服务商（`CROSSLINE_SPONSOR_BASE_URL`）时，这条规则才会真正挪动模型。
+- **格式**：表中算「是」的主机与模型记在 `strictSchemaModel`（`model-routing.ts`）。网关上游带 `strictModels`，对这些模型、**这一轮没有提供函数时**发 `json_schema` + `strict: true`（`chat-bridge.ts`）。**提供函数时仍用文字写 schema**：受限解码会让模型没法先调用函数（2026-10-19 SiliconFlow 的 DeepSeek 在 JSON 模式下就一次也没调用）。所以带函数的运行——访谈对话（卡片工具）、整理层、输入框、带资料与事实查阅的步骤拆分——在开发者模型上仍靠校验器；不带函数的运行（任务命名、归类、目标拆分这类，以及访谈在检验记录不调用卡片工具时的单 JSON 模式）拿到严格格式。要让带函数的运行也严格，得把最终答案改成一次 `strict` 的「交答案」函数调用（DeepSeek `/beta` 的做法），这次没有做。
+- **端点拒收 schema**（不支持的关键字，400）：网关立刻用 JSON 模式重发同一请求，记一行 `gateway.strict_refused`（只进日志，不进账本），校验器照旧把关。
+- **重新检验**：`SPONSOR_EVAL_VERSION` 7 → 8，每个候选按实际要发的格式重测一遍；测的期间沿用上次的选择。
+- **自带提供方**：配置成 JSON 模式、但模型在表里（如百炼 qwen3.7-plus、Kimi K3）的，同样在无函数的运行上发严格格式。Claude 预设去掉了 `json_object`（Anthropic 兼容层收到它就 400）。DeepSeek 官方、智谱、MiniMax 没有严格格式，保持 `json_object` + 校验器；方舟是 beta，不算。
+
 ## 4. 安全与隐私
 
 | 提供方 | 离开本机的内容 | 同意 |

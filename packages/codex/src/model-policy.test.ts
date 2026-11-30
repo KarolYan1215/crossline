@@ -58,6 +58,15 @@ test("the interview's Skills run on the top tier and never step down (2026-11-17
   }
 });
 
+test("the input box runs exactly one tier below the interview, also when the quota is tight (2026-11-30)", () => {
+  expect(SKILL_TIERS["crossline-concierge"]).toBe("mid");
+  expect(routeForSkill("crossline:crossline-concierge", {}, "normal")).toEqual(DEFAULT_TIERS.mid);
+  // The interview never steps down, so neither does the tier below it.
+  expect(routeForSkill("crossline:crossline-concierge", {}, "economy")).toEqual(DEFAULT_TIERS.mid);
+  // A tier swapped by environment moves both.
+  expect(routeForSkill("crossline-concierge", { CROSSLINE_MODEL_MID: "other-mid" })).toEqual({ model: "other-mid" });
+});
+
 test("one Skill can be pinned by environment, and a pin wins over the tier and the budget", () => {
   const env = { CROSSLINE_ROUTE_CROSSLINE_ONBOARDING: "local-llama:low" };
   expect(routeForSkill("crossline:crossline-onboarding", env)).toEqual({ model: "local-llama", effort: "low" });
