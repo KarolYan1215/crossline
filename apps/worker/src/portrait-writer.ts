@@ -149,9 +149,11 @@ export function createPortraitWriter(store: CrosslineStore, workspaceId: string,
     const check = { replies: replyText, ratedOf: (id: string) => rated.get(id) };
     // Outside data comes from the interview's research threads alone: the writer does not search (see `researchFindings`).
     const research = session ? researchFindings(readResearch(store, workspaceId, session.id)) : [];
-    const context = { version: "crossline.portrait.v1", lines, profile, facts, replies, documents, doing,
+    const withoutDocuments = { version: "crossline.portrait.v1", lines, profile, facts, replies, doing,
       ...(workHistory.length ? { workHistory } : {}), ...(cards.length ? { cards } : {}), ...(valueScores.length ? { valueScores } : {}), ...(research.length ? { research } : {}),
       ...(rejected.length ? { rejectedClaims: rejected.map(([, entry]) => entry.statement).filter(Boolean).slice(0, 30) } : {}) };
+    // The narrative's text is added to this context after its run: it is counted as room to spare.
+    const context = { ...withoutDocuments, documents: fitDocuments(documents, withoutDocuments) };
     // Step one (2026-11-22, docs/plans/portrait-depth-1122.md §三): the narrative in free text, the reasoning the report's fields are
     // then filled from. Its sections name the points and hypotheses they rest on; nothing it says is printed with a quote or a score.
     const points = readPoints(profile.points).filter((point) => !point.retracted);
@@ -160,11 +162,12 @@ export function createPortraitWriter(store: CrosslineStore, workspaceId: string,
     const pattern = ratingPattern(rows);
     const ids = new Set([...points.map((point) => point.id), ...hypotheses.map((item) => item.id)]);
     const safety = sensitiveReplies(conversation).size > 0;
-    const narrativeContext = { version: "crossline.portrait.narrative.v1", replies, documents,
+    const narrativeRest = { version: "crossline.portrait.narrative.v1", replies,
       profile: { points: points.map(({ id, section, text, dimension, source }) => ({ id, section, text, ...(dimension ? { dimension } : {}), source })),
         hypotheses: hypotheses.map((item) => ({ id: item.id, dimension: item.dimension, statement: item.statement, status: item.status, level: levelOf(item) })) },
       ...(rows.length ? { ratings: rows } : {}), ...(pattern ? { ratingPattern: pattern } : {}), ...(safety ? { safety: true } : {}),
       ...(rejected.length ? { rejectedClaims: rejected.map(([, entry]) => entry.statement).filter(Boolean).slice(0, 30) } : {}) };
+    const narrativeContext = { ...narrativeRest, documents: fitDocuments(documents, narrativeRest) };
     const narrated = await runCodexSkill<string>(client, narrativeContext, { skillName: PORTRAIT_NARRATIVE, cwd, ...languageOf(),
       developerInstructions: withProfileFramework(NARRATIVE_INSTRUCTIONS), outputSchema: undefined, prepareInput: () => narrativeContext,
       validateOutput: (output) => {
@@ -217,6 +220,30 @@ export function createPortraitWriter(store: CrosslineStore, workspaceId: string,
  * core conflict, the values, the direction) and the checklist's 「画像各部分已写出」 — takes them from the report, copied field by field.
  * The life story's fields (`careerTheme`…) have no counterpart in the report and stay as they are; the points and the log are untouched.
  */
+/** The runtime refuses a turn's input over 1,048,576 characters (`input_too_large`); the files get what the rest leaves, with room to spare. */
+const INPUT_MAX_CHARS = 1_048_576;
+const DOCUMENTS_MAX_CHARS = 400_000;
+/** A file that no longer fits whole still shows how it opens, this much of it. */
+const DOCUMENT_HEAD_CHARS = 4_000;
+
+/**
+ * The person's own files within what the input can still hold (2026-11-29: sixty unfiled papers, notes and a CSV made the report's input
+ * 4.4 million characters and both runs failed before the model read a word). The smallest go whole first — a CV or a profile is short,
+ * a paper or a textbook long and already read by the interview's extraction into facts — and a file that does not fit sends its opening
+ * and its full length. Their order is kept.
+ */
+export function fitDocuments<T extends { fileName: string; text: string }>(documents: T[], rest: unknown): Array<T | (T & { cut: number })> {
+  let left = Math.max(0, Math.min(DOCUMENTS_MAX_CHARS, INPUT_MAX_CHARS - JSON.stringify(rest).length - 120_000));
+  const fitted = new Map<T, T | (T & { cut: number })>();
+  for (const doc of [...documents].sort((a, b) => a.text.length - b.text.length)) {
+    if (doc.text.length <= left) { left -= doc.text.length; fitted.set(doc, doc); continue; }
+    const head = doc.text.slice(0, Math.min(left, DOCUMENT_HEAD_CHARS));
+    left -= head.length;
+    fitted.set(doc, { ...doc, text: head, cut: doc.text.length });
+  }
+  return documents.map((doc) => fitted.get(doc)!);
+}
+
 export function projectReport(profile: ProfileModel, report: PortraitReport): ProfileModel {
   // A field the report left empty (an older report's) keeps what the profile had.
   const text = (next: string | undefined, kept: string) => next?.trim() ? next : kept;

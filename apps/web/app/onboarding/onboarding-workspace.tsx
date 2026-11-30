@@ -107,9 +107,15 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
   live.current = { busy, background };
   const asked = useRef<HTMLDivElement>(null);
 
+  // Whether the state was read once: after that a read that fails (the site restarting, a dropped connection) keeps what is shown and the
+  // next poll or turn reads it again — it used to put 「请刷新」 over an interview that was fine (2026-11-29).
+  const shown = useRef(false);
   const load = useCallback(async () => {
-    const response = await fetch(`/api/onboarding/state${line ? `?line=${encodeURIComponent(line)}` : ""}`, { cache: "no-store" }).catch(() => undefined);
-    if (!response?.ok) { setError(t("读不到访谈状态，请刷新。")); return undefined; }
+    const read = () => fetch(`/api/onboarding/state${line ? `?line=${encodeURIComponent(line)}` : ""}`, { cache: "no-store" }).catch(() => undefined);
+    let response = await read();
+    if (!response?.ok && !shown.current) response = await new Promise<Response | undefined>((resolve) => setTimeout(() => void read().then(resolve), 2000));
+    if (!response?.ok) { if (!shown.current) setError(t("读不到访谈状态，请刷新。")); return undefined; }
+    shown.current = true;
     const loaded = await response.json() as OnboardingState;
     // Before the opening card is answered a new account still reads as the four built-in lines: none of them is the person's yet.
     const next: OnboardingState = loaded.setupLines ? { ...loaded, lines: [], identities: [], lineProfiles: {}, startMissing: [], startTotal: 0 } : loaded;

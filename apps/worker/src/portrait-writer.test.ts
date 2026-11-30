@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { CrosslineStore } from "@crossline/db";
 import { LINE_SETTING } from "@crossline/identity-packs";
 import { ENERGY_CATEGORIES, PORTRAIT_SCHEMA_VERSION, SAY_DO_DIMENSIONS, SCHWARTZ_VALUES, type PortraitReport } from "@crossline/core";
-import { createPortraitWriter, PORTRAIT_REWRITE_MARKER, PORTRAIT_WRITER, portraitRewriteDue } from "./portrait-writer";
+import { createPortraitWriter, fitDocuments, PORTRAIT_REWRITE_MARKER, PORTRAIT_WRITER, portraitRewriteDue } from "./portrait-writer";
 import { fakeRuntime } from "./testing/fake-runtime";
 
 const SKILL = readFileSync(path.resolve(import.meta.dirname, "../../../skills/marketplace/plugins/crossline/skills/crossline-portrait/SKILL.md"), "utf8");
@@ -199,4 +199,20 @@ test("the values' scores come from TwIVI, over whatever the writer wrote; an unm
   expect(values.map((value) => value.evidence)).toEqual(report().compass.values!.map((value) => value.evidence));
   const after = projectReport({ ...EMPTY_PROFILE_MODEL, values: [{ value: unmeasured, score: 77 }] }, saved().report);
   expect(after.values.find((value) => value.value === unmeasured)).toEqual({ value: unmeasured, score: 77 });
+});
+
+test("the person's files fit the runtime's input limit: the short ones whole, a long one by its opening and length, in their order", () => {
+  const cv = { fileName: "cv.md", text: "简历".repeat(500) };
+  const book = { fileName: "book.pdf", text: "x".repeat(4_000_000) };
+  const paper = { fileName: "paper.pdf", text: "y".repeat(300_000) };
+  const fitted = fitDocuments([book, cv, paper], { replies: [] });
+  expect(fitted.map((doc) => doc.fileName)).toEqual(["book.pdf", "cv.md", "paper.pdf"]);
+  expect(fitted[1]).toEqual(cv);
+  expect(fitted[2]).toEqual(paper);
+  expect(fitted[0]).toMatchObject({ cut: 4_000_000 });
+  expect(fitted[0]!.text.length).toBe(4_000);
+  expect(JSON.stringify(fitted).length).toBeLessThan(1_048_576);
+  // What the rest of the input already takes leaves less for the files.
+  const crowded = fitDocuments([paper], { replies: ["z".repeat(700_000)] });
+  expect(crowded[0]).toMatchObject({ cut: 300_000 });
 });

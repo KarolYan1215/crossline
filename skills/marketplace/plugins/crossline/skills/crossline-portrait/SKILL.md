@@ -86,7 +86,7 @@ Every run's input carries `mode`: `narrative` (The person's model as one narrati
 - `profile`：访谈的画像草稿。可能带 `narrative`（`careerTheme`、`roleModels`、`motto`、`turningPoints`、`futureScript`，访谈的人生故事部分），以及契约 B 的三份记录：`hypotheses`（假设日志，每条带 `basis`、`falsifier`、`alternative`、`status`、可能的 `reference`，本人评过的带 `rated`：`fits` 是本人说「准」，`off` 是「不准」，`partial` 是「部分对」）、`careers`（职业方向，带 JD 要求矩阵和试做；新访谈的方向有 `id`、`industry`、`function` 和进入途径 `entries`，同一个方向的不同途径写在一项里，不拆成几个方向）、`dimensions`（D0–D9 各维度目前知道了什么）。新访谈还有 `points`（要点账本）：已经确定的关于本人的事，一条一项，`source` 是 `stated`（本人原话）、`confirmed`（本人在观察卡上说「准」的推断）或 `corrected`（本人写的更正），每条带它依据的原话 `quotes` 和外部来源 `external`；`retracted` 的已撤回，不用。
 - `facts[]`：确认过的事实。
 - `replies[]`：本人的全部回复，按顺序，每条 `{id: "reply-N", text}`。
-- `documents[]`：本人交来的关于自己的文件（简介、简历、笔记），当本人的话读，全文给出。
+- `documents[]`：本人交来的关于自己的文件（简介、简历、笔记），当本人的话读。短的全文给出；放不下的只给开头，并带 `cut`（原文总字数），别把开头当成全文。
 - `workHistory`（有时有）：本人在各个文件夹里用编程助手的时长，按一天里的时段记录，只有时间：是习惯和注意力实际去向的证据。
 - `doing` = `{sufficient, days, executions, does}`：应用自己的执行记录在五个说做维度上显示本人实际做了什么（`does` 按维度 id 0–100，没统计到时为 null；`days` 是从第一次计时起的天数，`executions` 是次数）。
 - `cards`（有时有）：本人在画像卡片上的回答（大五人格、工作兴趣、生活满意度、价值取舍），用文字写的水平，每项带回答方式（点选，或从本人的话里读出）。卡片的数字由应用报告，不要把某个水平写成你的结论；卡片只用来理解本人，描述一种倾向在本人日常里怎么表现。

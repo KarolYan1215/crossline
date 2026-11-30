@@ -145,6 +145,17 @@ test("after a snapshot from a site with the feed, the device follows the feed ro
   const quiet = await run();
   expect(quiet.at).toBe(second.at);
 
+  // The site fails a pass (a redeploy): the next pass follows the feed again from the same number, never a whole snapshot.
+  const failing = await mirrorPass({ store: local, ledger: ledger(), workspaceId: lw, link, state, waitSeconds: 0,
+    fetch: (async () => new Response("bad gateway", { status: 502 })) as unknown as typeof fetch });
+  expect(failing).toMatchObject({ error: "DEVICE_MIRROR_HTTP_502", seq: second.seq });
+  server.setSetting(sw, "plan.c", "3");
+  const afterFailure = paths.length;
+  const recovered = await run();
+  expect(paths.slice(afterFailure)).toEqual(["/api/device/changes"]);
+  expect(recovered.error).toBeUndefined();
+  expect(local.getSetting(lw, "plan.c")).toBe("3");
+
   // The feed no longer reaches back: a whole snapshot, without the ETag, and its number taken.
   resetNext = true;
   server.setSetting(sw, "schedule.lineShares", "after reset");

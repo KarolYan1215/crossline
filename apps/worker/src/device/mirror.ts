@@ -99,7 +99,11 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
   try {
     // Following the feed (docs/plans/realtime-sync-1128.md §2.1): changes after the number held, applied row by row, until the site has
     // no more. A site without the feed (404) or one whose feed no longer reaches back (`reset`) sends a whole snapshot instead.
-    if (previous.seq !== undefined && !previous.error) {
+    // A site that answered with an error or did not answer (a redeploy, a restart) is asked for the feed again: a whole snapshot after every
+    // such failure built the site's whole ledger in memory each pass, and on 2026-11-29 that ran its web container out of memory eighteen
+    // times in twenty minutes, so the feed never came back. Only a failure of this ledger's own (a body it could not take) starts over.
+    const siteFailed = /^DEVICE_MIRROR_HTTP_|fetch failed|timeout|aborted|ECONN|socket/i.test(previous.error ?? "");
+    if (previous.seq !== undefined && (!previous.error || siteFailed)) {
       let seq = previous.seq, twins = previous.twins ?? {}, applied = 0, snapshot = false, site = previous.site;
       for (let round = 0; round < 20; round++) {
         const wait = round === 0 ? input.waitSeconds ?? FEED_WAIT_SECONDS : 0;
@@ -121,7 +125,8 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
         seq = feed.seq;
         if (!feed.more) break;
       }
-      if (!snapshot) return (state.mirror = { ...kept, seq, twins, ...(site ? { site } : {}), checkedAt: now.toISOString(), ...(applied ? { at: now.toISOString() } : {}) });
+      const { error: _error, errorAt: _errorAt, ...ok } = kept;
+      if (!snapshot) return (state.mirror = { ...ok, seq, twins, ...(site ? { site } : {}), checkedAt: now.toISOString(), ...(applied ? { at: now.toISOString() } : {}) });
     }
     // A whole snapshot. The ETag only while not following a feed: after a reset the whole body is needed, and its `seq` with it.
     const useEtag = previous.etag && !previous.error && previous.seq === undefined;
