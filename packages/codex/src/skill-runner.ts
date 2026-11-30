@@ -1277,7 +1277,9 @@ async function startIsolatedThread<T>(scope: Scope, options: SkillRunOptions<T>,
     ...(context.provider ? { [`model_providers.${context.provider.id}`]: context.provider.definition, ...contextWindowConfig(context.provider),
       // The catalog of every skill on this runtime is not needed (the run names its own) and changes with what other runs hold on, which
       // would make each request's opening differ and miss the provider's cache.
-      "skills.include_instructions": false } : {})
+      "skills.include_instructions": false } : {}),
+    ...(options.keepThread && keptCompactTokens(options.skillName) ? { model_auto_compact_token_limit: Math.min(keptCompactTokens(options.skillName)!,
+      context.provider ? contextWindowConfig(context.provider).model_auto_compact_token_limit! : Infinity) } : {})
   };
   const threadParams = {
     environments: [], runtimeWorkspaceRoots: [], sandbox: "read-only", approvalPolicy: "untrusted", approvalsReviewer: "user",
@@ -1708,6 +1710,29 @@ export function revertThread(client: CodexRpcBoundary, threadId: string, beforeT
   });
 }
 
+/**
+ * Tells a kept thread something as a developer message, outside any turn (Codex `thread/inject_items`, 2026-11-30: the person withdrew one
+ * exchange of 小帮手, and the thread keeps everything else). Waits in the thread's own line and goes to the runtime the thread lives on; a
+ * thread the runtime unloaded is loaded from its rollout first, as `revertThread` does, and let go again after `threadKeepMs`. Resolves
+ * false when the runtime refused (a thread it no longer has, a runtime without the method): the caller then starts the next turn afresh.
+ */
+export function injectDeveloperNote(client: CodexRpcBoundary, threadId: string, text: string, skillName: string): Promise<boolean> {
+  return inLane(threadLanes, threadId, async () => {
+    const bound = bindForRun(client, { threadId });
+    const inject = () => bound.client.request("thread/inject_items", { threadId, items: [{ type: "message", role: "developer", content: [{ type: "input_text", text }] }] });
+    try {
+      try { await inject(); } catch {
+        await bound.client.request("thread/resume", { threadId, excludeTurns: true });
+        // Subscribed again by the resume: let go after the conversation's keep time, as after a turn.
+        releasedOf(bound.client).delete(threadId);
+        releaseThread(bound.client, threadId, threadKeepMs(skillName));
+        await inject();
+      }
+      return true;
+    } catch { return false; } finally { bound.release(); }
+  });
+}
+
 /** Turns whatever ended a run into the blocker the person sees, and stops the turn if one is still going. */
 function failureResult<T>(client: CodexRpcBoundary, error: unknown, audit: AnalysisAudit, locale?: Locale): SkillRunResult<T> {
   const t = said(locale);
@@ -1822,9 +1847,22 @@ export async function runCodexSkill<T>(client: CodexRpcBoundary, input: unknown,
   if (!options.redoOnRepair || options.mainModel || !first.ok || !first.audit.repairs || !onSkillModel(options)) return first;
   console.log(JSON.stringify({ type: "skill.redo_on_main_model", skill: options.skillName, repairs: first.audit.repairs }));
   const main = { ...options, mainModel: true };
-  const second = await executeSkill(client, main, (context) => runSkillTurn(context.client, input, main, context));
+  // The same thread, one more turn naming the main model (Codex takes `model` per turn, 2026-11-30): the input is not sent again, and
+  // the main model sees what the first answers got wrong. A thread the runtime let go, or a turn that fails, is redone afresh as before.
+  const threadId = first.audit.threadId;
+  let second = threadId ? await executeSkill(client, { ...main, threadId }, (context) => runSkillTurn(context.client, input, main, context,
+    { threadId, prompt: redoPrompt(first.audit.repairs ?? 1) })) : undefined;
+  if (!second?.ok) {
+    if (second) console.log(JSON.stringify({ type: "skill.redo_fresh", skill: options.skillName, code: second.blocker.code }));
+    second = await executeSkill(client, main, (context) => runSkillTurn(context.client, input, main, context));
+  }
   return second.ok ? { ...second, audit: { ...second.audit, redone: { repairs: first.audit.repairs } } } : first;
 }
+
+/** The redo's one turn: the whole answer again from the top of the thread, on the model this turn names. */
+const redoPrompt = (repairs: number) => `Your answer above passed the receiving layer's checks only after ${repairs} repair${repairs === 1 ? "" : "s"}. `
+  + "This turn runs on a stronger model: answer the original request again from the start. Re-read the instructions and the input at the top of "
+  + "this thread, treat the earlier answers as drafts rather than constraints, and return your complete answer in full.";
 
 /** Whether this run goes to a model the provider keeps for this Skill rather than its own (what `redoOnRepair` redoes). */
 function onSkillModel<T>(options: SkillRunOptions<T>): boolean {
@@ -1859,6 +1897,17 @@ export const INTERVIEW_COMPACT_AT = 0.75;
  * Since 2026-11-28 the whole snapshot goes once per stretch of context and the rounds between carry a delta (`threadCompactions`).
  */
 export const INTERVIEW_COMPACT_TOKENS = 120_000;
+/** 小帮手's kept thread: about where `COMPACT_AT` of ChatGPT's 272k window compacts it between turns. */
+export const CONCIERGE_COMPACT_TOKENS = 160_000;
+/**
+ * The runtime's own compaction as the fallback of a kept conversation (2026-11-30): `model_auto_compact_token_limit` at the line the app
+ * compacts it between turns (`queueCompaction`), so a turn that fills its context within itself (long reads) is compacted by Codex there
+ * rather than near the window. Codex caps it at 90% of the model's window (vendor/codex `ModelInfo::auto_compact_token_limit`); a
+ * provider's own limit (`contextWindowConfig`) is lower still where the window is small.
+ */
+function keptCompactTokens(skillName: string): number | undefined {
+  return interviewThread(skillName) ? INTERVIEW_COMPACT_TOKENS : skillName.replace(/^crossline:/, "") === "crossline-concierge" ? CONCIERGE_COMPACT_TOKENS : undefined;
+}
 export const threadKeepMs = (skillName: string) => interviewThread(skillName) ? Math.max(THREAD_KEEP_MS, INTERVIEW_THREAD_KEEP_MS) : THREAD_KEEP_MS;
 const releaseTimers = new WeakMap<object, Map<string, ReturnType<typeof setTimeout>>>();
 /** Threads this client unsubscribed from: a later turn on one must subscribe again first (`resubscribe`). */
@@ -1975,7 +2024,12 @@ export function firstPromptTexts(skillName: string, extraSkills: readonly string
     ...(note ? [`${RUN_NOTE_LEAD}\n${note}`] : [])];
 }
 
-async function runSkillTurn<T>(client: CodexRpcBoundary, given: unknown, wanted: SkillRunOptions<T>, context: RunContext): Promise<SkillRunResult<T>> {
+/**
+ * One run of a Skill: a thread of its own and its first prompt, then the repairs. `redo` goes on with a thread an earlier run of the same
+ * Skill and input left instead (`redoOnRepair`): one more turn, under this run's route, with the earlier answers as its context.
+ */
+async function runSkillTurn<T>(client: CodexRpcBoundary, given: unknown, wanted: SkillRunOptions<T>, context: RunContext,
+  redo?: { threadId: string; prompt: string }): Promise<SkillRunResult<T>> {
   const { options: requested, input } = withOptionalTools(wanted, given, context);
   const egress = newEgress();
   const sourced = withSourceDefaults(requested, context);
@@ -1993,7 +2047,7 @@ async function runSkillTurn<T>(client: CodexRpcBoundary, given: unknown, wanted:
     const webGuard = options.allowWebSearch && !context.provider ? await hostedSearchGuard(options.skillName) : undefined;
     scope = openScope(client, options);
     await requireLogin(scope, context);
-    const threadId = await openRunThread(client, scope, options, context, audit);
+    const threadId = redo ? await goOnWith(client, scope, redo.threadId, context) : await openRunThread(client, scope, options, context, audit);
     audit.threadId = threadId;
     rememberThreadRoute(client, threadId, context);
     options.onAudit({ ...audit });
@@ -2014,8 +2068,8 @@ async function runSkillTurn<T>(client: CodexRpcBoundary, given: unknown, wanted:
       ...(options.onConnectorCall ? { onConnectorCall: options.onConnectorCall } : {}),
       ...(options.connectorAllowed ? { connectorAllowed: options.connectorAllowed } : {}),
       ...(webGuard ? { webGuard } : {}),
-      firstPrompt: firstPromptTexts(options.skillName, context.extraSkills, prepared, { ...options, runNote: withDesignNote(options.runNote, options.skillName) }),
-      ...(options.images?.length ? { images: options.images } : {}),
+      firstPrompt: redo ? redo.prompt : firstPromptTexts(options.skillName, context.extraSkills, prepared, { ...options, runNote: withDesignNote(options.runNote, options.skillName) }),
+      ...(options.images?.length && !redo ? { images: options.images } : {}),
       validate: (answer) => options.validateOutput(answer, prepared), onAudit: options.onAudit, ...(options.idleMs ? { idleMs: options.idleMs } : {}),
       ...(options.onProgress ? { onProgress: options.onProgress } : {}),
       ...(options.softAccept ? { soften: (rejection: Error, answer: unknown) => options.softAccept!(rejection, answer, prepared) } : {}),
@@ -2029,6 +2083,14 @@ async function runSkillTurn<T>(client: CodexRpcBoundary, given: unknown, wanted:
     if (audit.threadId) releaseThread(client, audit.threadId, options.keepThread ? threadKeepMs(options.skillName) : 0);
     if (audit.threadId && options.keepThread) queueCompaction(client, audit.threadId, options.skillName);
   }
+}
+
+/** A thread an earlier run left, gone on with by a run on the same provider (`redoOnRepair`): subscribed again if that run let it go. */
+async function goOnWith(client: CodexRpcBoundary, scope: Scope, threadId: string, context: RunContext): Promise<string> {
+  if (threadRouteMoved(client, threadId, context)) fail("SKILL_THREAD_LOST");
+  holdThread(client, threadId);
+  await resubscribe(client, scope, threadId);
+  return threadId;
 }
 
 /** The run's thread: a new one, or `resumeThreadId` gone on with — and a new one when the runtime no longer has it. */

@@ -6,7 +6,7 @@ import {
   CONCIERGE_SCHEMA, CONCIERGE_TOOL_SPECS, answerFromPack, queryLedger, conciergeRefs, keepUsable, validateConciergeTurn,
   instructionsText, tFor, type ConciergePack, type ConciergeTurn
 } from "@crossline/core";
-import { continueSkillTurn, runCodexSkill, threadCompactions, type CodexRpcBoundary, type SkillTools } from "@crossline/codex";
+import { continueSkillTurn, injectDeveloperNote, runCodexSkill, threadCompactions, type CodexRpcBoundary, type SkillTools } from "@crossline/codex";
 import { currentInstructionsOf, type CrosslineStore } from "@crossline/db";
 import { localeOf } from "./locale";
 
@@ -173,6 +173,22 @@ export function createConcierge(store: CrosslineStore, workspaceId: string, cwd:
     if (!result.ok) return { state: "blocked", code: result.blocker.code, message: result.blocker.message };
     return { state: "replied", turn: result.output, warnings: (result.audit.warnings ?? []).map((warning) => warning.code) };
   };
+}
+
+/**
+ * The person withdrew one exchange of 小帮手 — a line and its reply — anywhere in the conversation (2026-11-30, apps/web/lib/conversation-withdraw.ts
+ * undid what it did and deleted both). The conversation keeps its thread, and the thread is told natively (`thread/inject_items`) to treat the
+ * two as never said. False when there is no thread or the runtime could not be told: the web then lets the thread go.
+ */
+export async function tellWithdrawn(store: CrosslineStore, workspaceId: string, client: CodexRpcBoundary | undefined,
+  request: { conversationId: string; said: string; replied: string }): Promise<{ told: boolean }> {
+  const threadId = store.getConversation(workspaceId, request.conversationId)?.codexThreadId;
+  if (!client || !threadId) return { told: false };
+  // i18n-ignore-start: model context
+  const note = ["本人撤回了下面这句话和你对它的回复：回复做过的事已经撤销，它提出的事不会再执行。把这一来一回当作从没发生过：之后不要再提起、引用或据此行动，其余对话照旧。",
+    `撤回的话：「${request.said.slice(0, 2000)}」`, ...(request.replied.trim() ? [`你当时的回复：「${request.replied.slice(0, 2000)}」`] : [])].join("\n");
+  // i18n-ignore-end
+  return { told: await injectDeveloperNote(client, threadId, note, CONCIERGE_SKILL) };
 }
 
 /**

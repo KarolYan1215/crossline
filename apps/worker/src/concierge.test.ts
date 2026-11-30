@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { ConciergePack } from "@crossline/core";
 import { CrosslineStore } from "@crossline/db";
-import { CONCIERGE_SKILL, createConcierge } from "./concierge";
+import { CONCIERGE_SKILL, createConcierge, tellWithdrawn } from "./concierge";
 import { fakeRuntime } from "./testing/fake-runtime";
 
 const pack = (over: Partial<ConciergePack> = {}): ConciergePack => ({
@@ -144,4 +144,27 @@ test("「给 Crossline 的话」: a continued thread is told a version it has no
   expect(store.getConversation("w", conversation.id)?.instructionsSeen).toBe(1);
   await ask("好");
   expect(fake.prompts().at(-1)).not.toContain("回答先给结论");
+});
+
+test("a withdrawn exchange is told to the conversation's own thread with thread/inject_items, and the next turn goes on that thread", async () => {
+  const { store, conversation } = setup();
+  const fake = fakeRuntime([answer([], "一"), answer([], "二")], CONCIERGE_SKILL);
+  const run = createConcierge(store, "w", "C:\repo", () => fake.rpc);
+  const ask = (text: string) => run({ conversationId: conversation.id, text, mentions: [], snapshot: "", pack: pack(), history: [] });
+  await ask("把作业 2 归档");
+  const thread = store.getConversation("w", conversation.id)!.codexThreadId!;
+  // The kept thread compacts itself at the line the app compacts it between turns (Codex `model_auto_compact_token_limit`).
+  expect((fake.threadStarts()[0]!.config as Record<string, unknown>).model_auto_compact_token_limit).toBe(160_000);
+  expect(await tellWithdrawn(store, "w", fake.rpc, { conversationId: conversation.id, said: "把作业 2 归档", replied: "一" })).toEqual({ told: true });
+  expect(fake.injected()).toEqual([{ threadId: thread, text: expect.stringContaining("撤回的话：「把作业 2 归档」") }]);
+  await ask("明天几点开会");
+  expect(fake.threadStarts()).toHaveLength(1);
+  expect(store.getConversation("w", conversation.id)?.codexThreadId).toBe(thread);
+  expect(fake.prompts().at(-1)).toContain("当作从没发生过");
+
+  // A runtime that cannot take the note (it is tried again after loading the thread from disk), or none at all: the web lets the thread go.
+  const refusing = fakeRuntime([answer([])], CONCIERGE_SKILL, { injectFails: true });
+  expect(await tellWithdrawn(store, "w", refusing.rpc, { conversationId: conversation.id, said: "x", replied: "" })).toEqual({ told: false });
+  expect(refusing.resumes()).toEqual([thread]);
+  expect(await tellWithdrawn(store, "w", undefined, { conversationId: conversation.id, said: "x", replied: "" })).toEqual({ told: false });
 });

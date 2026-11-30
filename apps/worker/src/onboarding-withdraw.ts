@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { LESSON_QUESTION, ONBOARDING_LAST_FAILURE, tFor, type DateExtraction, type ProfilePoint, type StoredVerdict } from "@crossline/core";
+import { interviewWithdrawFloor, LESSON_QUESTION, ONBOARDING_LAST_FAILURE, tFor, type DateExtraction, type InterviewRoundTurn, type ProfilePoint,
+  type StoredVerdict } from "@crossline/core";
 import { revertThread, type CodexRpcBoundary } from "@crossline/codex";
 import { EXTRACT_STATE_SETTING, interviewLocale, readExtractState, writeExtractState, type CrosslineStore } from "@crossline/db";
 import { localeOf } from "./locale";
@@ -8,9 +9,10 @@ import { readProfileModel } from "./onboarding-persist";
 import { forgetSentSnapshot } from "./onboarding-session";
 
 /**
- * The person's 「撤回」 of their last interview message (2026-11-29). The round from that message on — the person's words (with any put into
- * the round while it ran) and the reply to them — is taken back from the ledger, and from the dialogue's thread (`thread/revert` back to
- * the round's first turn, or, when that cannot be done, a thread rebuilt from the ledger by the next round). Taken back with it: the
+ * The person's 「撤回」 of their last interview message (2026-11-29), and since 2026-11-30 their 「回退到这里」 on any earlier one the thread
+ * can go back before (`interviewWithdrawFloor`). The rounds from that message on — the person's words (with any put into a round while it
+ * ran) and the replies to them — are taken back from the ledger, and from the dialogue's thread (`thread/revert` back to the first round's
+ * first turn, or, for the round that started the thread or when that cannot be done, a thread rebuilt from the ledger by the next round). Taken back with it: the
  * sentences, the questions it answered (open again) and asked (dropped), the facts it alone gave (an earlier value it overwrote is not
  * restored), the points resting only on its words (retracted, with a log entry), the cards it showed that are not rated yet, the dates
  * still waiting for the person, and the extraction's watermarks. What the person already accepted (a rated card, dates added to the
@@ -23,18 +25,22 @@ export type WithdrawOutcome =
 /** The extraction's watermarks of a conversation: a single run and the ledger lane, the portrait's lane, and the two portrait lanes before 2026-11-28. */
 const LANE_KEYS = (sessionId: string) => [sessionId, `${sessionId}#portrait`, `${sessionId}#sections`, `${sessionId}#insights`];
 
-type Turn = { stage?: string; progress?: unknown; coverage?: unknown; nextAction?: string; questions?: Array<{ id?: string }>; codexTurn?: { threadId?: string; turnId?: string } };
+type Turn = { stage?: string; progress?: unknown; coverage?: unknown; nextAction?: string; questions?: Array<{ id?: string }>; codexTurn?: InterviewRoundTurn };
+type Held = { announcedSources?: string[]; pendingTurn?: { seq: number; threadId: string; turnId: string } };
 
 export async function withdrawRound(store: CrosslineStore, workspaceId: string, sessionId: string, fromSeq: number,
   client: CodexRpcBoundary | undefined, now = new Date()): Promise<WithdrawOutcome> {
   const t = tFor(interviewLocale(store, workspaceId) ?? localeOf(store, workspaceId));
   const blocked = (code: string, message: string): WithdrawOutcome => ({ state: "blocked", sessionId, code, message });
-  if (!store.getOnboardingSession(workspaceId, sessionId)) return blocked("ONBOARDING_SESSION_UNKNOWN", t("找不到这次访谈。"));
+  const opened = store.getOnboardingSession(workspaceId, sessionId);
+  if (!opened) return blocked("ONBOARDING_SESSION_UNKNOWN", t("找不到这次访谈。"));
   const before = store.listOnboardingMessages(workspaceId, sessionId);
-  const lastUser = before.filter((message) => message.role === "user").at(-1);
-  if (!lastUser || lastUser.seq !== fromSeq) return blocked("WITHDRAW_NOT_LAST", t("只能撤回最后一条回答。"));
+  const chosen = before.find((message) => message.seq === fromSeq && message.role === "user");
+  if (!chosen) return blocked("WITHDRAW_NOT_FOUND", t("找不到这条回答。"));
+  const floor = interviewWithdrawFloor(before, opened.codexThreadId);
+  if (floor === undefined || fromSeq < floor) return blocked("WITHDRAW_TOO_EARLY", t("这条之前的对话已经重新整理过，只能回退到更近的回答。"));
   // A message put into the running round (「插入本轮」) belongs to the round it went into: the round is taken back from its first message.
-  let start = before.indexOf(lastUser);
+  let start = before.indexOf(chosen);
   while (start > 0 && before[start - 1]!.role === "user") start -= 1;
   const from = before[start]!.seq;
 
@@ -129,22 +135,37 @@ export async function withdrawRound(store: CrosslineStore, workspaceId: string, 
       .filter(([id]) => !asked.some((question) => String(question.id) === id)));
     if (previous?.questions?.some((question) => question.id === LESSON_QUESTION.id)) coverage.lesson = "asked";
     else if (coverage.lesson === "asked") delete coverage.lesson;
+    // What the reverted thread no longer holds: the files the withdrawn rounds showed it are shown again, and the part's checklist and the
+    // calendar week are sent again (a thread rebuilt instead resets all three itself).
+    const shown = new Set(rounds.flatMap((round) => (round.content as Turn).codexTurn?.shown ?? []));
+    if (Array.isArray(coverage.announcedSources)) coverage.announcedSources = (coverage.announcedSources as string[]).filter((ref) => !shown.has(ref));
+    delete coverage.guide;
+    delete coverage.calendarSent;
+    // A round that failed (no reply) began where its first attempt did.
+    const pending = (coverage as Held).pendingTurn;
+    delete coverage.pendingTurn;
     const ended = rounds.some((round) => (round.content as Turn).nextAction === "ready_for_milestones");
     store.saveOnboardingSession({ ...session, ...(ended ? { state: "active" as const } : {}), coverage, updatedAt: at });
 
     store.appendEvent({ ownerId, workspaceId, idempotencyKey: `onboarding:withdrawn:${sessionId}:${from}:${at}`, type: "onboarding.changed", entityId: sessionId,
       payload: { change: "withdrawn", fromSeq: from, toSeq: tail.at(-1)!.seq, facts: facts.length, points } });
-    return { toSeq: tail.at(-1)!.seq, text: replies.map((message) => String((message.content as { text?: string }).text ?? "")).filter(Boolean).join("\n\n"),
-      facts: facts.length, points, rounds };
+    // The words of the message chosen (with any put into its round) go back into the box; later answers are gone with their rounds.
+    const firstReply = tail.findIndex((message) => message.role === "assistant");
+    const own = firstReply < 0 ? replies : tail.slice(0, firstReply);
+    const turn: InterviewRoundTurn | undefined = rounds.length ? (rounds[0]!.content as Turn).codexTurn
+      : pending && pending.seq >= from ? { threadId: pending.threadId, turnId: pending.turnId } : undefined;
+    return { toSeq: tail.at(-1)!.seq, text: own.map((message) => String((message.content as { text?: string }).text ?? "")).filter(Boolean).join("\n\n"),
+      facts: facts.length, points, turn };
   });
 
-  // The thread: back to before the round's first turn, or rebuilt from the ledger by the next round.
+  // The thread: back to before the first withdrawn round's first turn, or rebuilt from the ledger by the next round. A round that started
+  // the thread has nothing before it to go back to (the Skill's first input would be gone with it): the thread is rebuilt.
   const session = store.getOnboardingSession(workspaceId, sessionId)!;
   const threadId = session.codexThreadId;
   let thread: "reverted" | "rebuild" | "none" = "none";
   if (threadId) {
-    const turn = (counted.rounds[0]?.content as Turn | undefined)?.codexTurn;
-    const reverted = Boolean(client && turn?.turnId && turn.threadId === threadId && await revertThread(client, threadId, turn.turnId));
+    const turn = counted.turn;
+    const reverted = Boolean(client && turn?.turnId && turn.threadId === threadId && !turn.first && await revertThread(client, threadId, turn.turnId));
     if (reverted) { forgetSentSnapshot(threadId); thread = "reverted"; }
     else {
       const current = store.getOnboardingSession(workspaceId, sessionId)!;

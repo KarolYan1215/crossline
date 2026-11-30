@@ -120,6 +120,8 @@ export type OnboardingState = {
   week: import("../../lib/onboarding-board").WeekSkeleton;
   timeline: import("../../lib/onboarding-board").ProjectTimeline;
   messages: Message[];
+  /** The earliest of the person's messages 「回退到这里」 may take back, or null (the state route's `interviewWithdrawFloor`). */
+  withdrawFrom?: number | null;
   projects: Project[];
   facts: Fact[];
   documents: DocumentRow[];

@@ -11,7 +11,7 @@ import {
   CALENDAR_SUBSCRIPTIONS_SETTING, readSubscriptions,
   tFor, flowOf, INTERVIEW_FLOW_STAGES, INTERVIEW_ROUND_LIMIT, ONBOARDING_STAGES, readCardAnswers, mergeInstrumentAnswers, readInstrumentAnswers,
   PROFILE_INSTRUMENTS_SETTING, type InterviewFlow, type ProfileCard, checkChecklistVerdicts, judgedItems, renderInterviewSnapshot, renderSnapshotDelta, datesWritten,
-  type StoredVerdict
+  type StoredVerdict, type InterviewRoundTurn
 } from "@crossline/core";
 import { continueSkillTurn, runCodexSkill, steerTurn, threadCompactions, type CodexRpcBoundary, type SkillProgress, type SkillTools } from "@crossline/codex";
 import {
@@ -104,7 +104,12 @@ type Announced = { announcedSources?: string[]; calendarSent?: string; heardAt?:
   /** The stage whose checklist (`stageGuide`) the thread holds: another stage's is sent when the round starts in it (2026-11-15). */
   guide?: string;
   /** A thread the person's 「撤回」 could not take the round back from (onboarding-withdraw.ts): while it is the session's, the next round rebuilds. */
-  rebuildFrom?: string };
+  rebuildFrom?: string;
+  /**
+   * The first turn the round now running put on its thread, written as the turn starts: a round that fails and is retried keeps it, so
+   * the round's `codexTurn` names the turn its first attempt began with (onboarding-withdraw.ts reverts before it). Cleared when the round ends.
+   */
+  pendingTurn?: { seq: number; threadId: string; turnId: string } };
 
 /**
  * What of the dialogue's last round the person did not see, and what the app put beside it (2026-10-31). Since the 2026-11-14 audit the
@@ -728,7 +733,14 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     const firstTurns = new Map<string, string>();
     function onAudit(audit: { threadId?: string; turnId?: string }) {
       if (audit.threadId) threadId = audit.threadId;
-      if (audit.threadId && audit.turnId && !firstTurns.has(audit.threadId)) firstTurns.set(audit.threadId, audit.turnId);
+      if (audit.threadId && audit.turnId && !firstTurns.has(audit.threadId)) {
+        firstTurns.set(audit.threadId, audit.turnId);
+        // Kept at once, so a retry of this reply after a failure still knows where its first attempt began (`pendingTurn`).
+        const current = store.getOnboardingSession(workspaceId, sessionId);
+        const pending = (current?.coverage as Announced | undefined)?.pendingTurn;
+        if (current && (pending?.seq !== userMessage.seq || pending.threadId !== audit.threadId)) store.saveOnboardingSession({ ...current,
+          coverage: { ...current.coverage, pendingTurn: { seq: userMessage.seq, threadId: audit.threadId, turnId: audit.turnId } }, updatedAt: new Date().toISOString() });
+      }
       if (audit.threadId && audit.turnId && client && cardMode === "tools") activeTurns.set(activeKey, { client, threadId: audit.threadId, turnId: audit.turnId });
     }
     /** Everything a later round's input carried as JSON, now read through `read_interview_state` (and sent whole on a fallback route). */
@@ -903,9 +915,19 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     }
     const progress = readTurnProgress(result.output.progress);
     const { insights: _raw, progress: _rawProgress, openItems: _items, ...rest } = output;
-    // The round's first turn on a thread it continued (not one it started, and not after an earlier attempt at this reply, which left its own
-    // turn on the thread): what the person's 「撤回」 reverts the thread to (onboarding-withdraw.ts).
-    const codexTurn = !retrying && threadId && threadId === session.codexThreadId && firstTurns.get(threadId) ? { threadId, turnId: firstTurns.get(threadId)! } : undefined;
+    // A file the model opened itself this turn (`read_file`, `read_folder_file`) counts as shown: the next turn does not announce it as
+    // new. One it had not been shown yet goes to the extraction as a shown file would (the next extraction run takes it).
+    // Shown files are kept by their reference (`src-N`); a folder file read on demand got its row during the turn, so it is looked up now.
+    const sentIds = new Set(sent.map(([id]) => id));
+    const openedNew = [...sourceIds(store.listSourceDocuments(workspaceId))].filter(([ref, doc]) => readTools.opened.has(doc.id) && !announcedNow.has(ref) && !sentIds.has(ref));
+    // The round's first turn, on every round (2026-11-30): what 「回退到这里」 reverts the thread to (onboarding-withdraw.ts). A reply tried
+    // again after a failure began where its first attempt did (`pendingTurn`); a round that started its thread says so (`first`). The files it
+    // showed the thread go with it, so a revert shows them again.
+    const pending = (store.getOnboardingSession(workspaceId, sessionId)?.coverage as Announced | undefined)?.pendingTurn;
+    const turnId = threadId && pending?.seq === userMessage.seq && pending.threadId === threadId ? pending.turnId : threadId ? firstTurns.get(threadId) : undefined;
+    const shown = [...sentIds, ...openedNew.map(([ref]) => ref)].filter((ref) => !announcedNow.has(ref));
+    const codexTurn: InterviewRoundTurn | undefined = threadId && turnId ? { threadId, turnId, ...(threadId !== session.codexThreadId ? { first: true } : {}),
+      ...(shown.length ? { shown } : {}) } : undefined;
     const stored = { ...rest, ...(observed.length ? { insight: observed[0]!, ...(observed.length > 1 ? { moreInsights: observed.slice(1) } : {}) } : {}),
       ...(progress ? { progress } : {}), ...(codexTurn ? { codexTurn } : {}) };
     const roundSeq = store.appendOnboardingMessage({ sessionId, workspaceId, role: "assistant", content: stored, createdAt: new Date().toISOString() });
@@ -923,18 +945,14 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     const askedIds = recordAsked(store, workspaceId, sessionId, roundSeq, desk.asked, recordedAt);
     const newGists = [...cardIds.map((id, index) => [id, (output.questions[index] as TurnQuestion | undefined)?.gist ?? ""] as const),
       ...askedIds.map((id, index) => [id, desk.asked[index]!.gist] as const)].filter(([, gist]) => gist.trim());
-    // A file the model opened itself this turn (`read_file`, `read_folder_file`) counts as shown: the next turn does not announce it as
-    // new. One it had not been shown yet goes to the extraction as a shown file would (the next extraction run takes it).
-    // Shown files are kept by their reference (`src-N`); a folder file read on demand got its row during the turn, so it is looked up now.
-    const sentIds = new Set(sent.map(([id]) => id));
-    const openedNew = [...sourceIds(store.listSourceDocuments(workspaceId))].filter(([ref, doc]) => readTools.opened.has(doc.id) && !announcedNow.has(ref) && !sentIds.has(ref));
     if (openedNew.length) queueExtractDocs(store, workspaceId, openedNew.map(([, doc]) => doc.id).filter((id) => !(extracted[id]! > 0)));
     // Saved over the session as it is now, so a stage the extraction never writes is not lost to the copy read at the start.
     const current = store.getOnboardingSession(workspaceId, sessionId) ?? session;
+    const { pendingTurn: _ended, ...kept } = current.coverage as Announced & Record<string, unknown>;
     store.saveOnboardingSession({
       ...current, ...(threadId ? { codexThreadId: threadId } : {}),
       state: output.nextAction === "ready_for_milestones" ? "complete" : "active",
-      coverage: { ...current.coverage, coverage: output.coverage, ...(output.stage ? { stage: output.stage } : {}), ...(progress ? { progress } : {}),
+      coverage: { ...kept, coverage: output.coverage, ...(output.stage ? { stage: output.stage } : {}), ...(progress ? { progress } : {}),
         announcedSources: [...announcedNow, ...sentIds, ...openedNew.map(([ref]) => ref)], heardAt, ...(week.length ? { calendarSent: weekSent } : {}), lastRound: edits,
         ...(cardMode ? { cardTools: cardMode } : {}), ...(startMetRound !== null ? { startMetRound } : {}),
         ...(hidden.size ? { redacted: [...hidden] } : {}), ...(lessonAsked ? { lesson: "asked" as const } : lesson !== "unasked" ? { lesson } : {}),

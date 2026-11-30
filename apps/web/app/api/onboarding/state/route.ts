@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { instrumentLevels, PROFILE_INSTRUMENTS_SETTING, PROFILE_SECTIONS_SETTING, readInstrumentAnswers, sectionClosed, type SectionRecord } from "@crossline/core";
-import { INTERVIEW_FLOW_STAGES, flowOf, ONBOARDING_INSIGHTS, progressView, readInsightRatings, readTurnProgress, FIRST_DRAFTS_SETTING, ONBOARDING_LAST_FAILURE, readOnboardingFailure, firstDraftsState, interviewCompleteness, questionKind, type StoredLineProfile, type TurnQuestion } from "@crossline/core";
+import { INTERVIEW_FLOW_STAGES, flowOf, ONBOARDING_INSIGHTS, progressView, readInsightRatings, readTurnProgress, FIRST_DRAFTS_SETTING, ONBOARDING_LAST_FAILURE, readOnboardingFailure, firstDraftsState, interviewCompleteness, interviewWithdrawFloor, questionKind, type StoredLineProfile, type TurnQuestion } from "@crossline/core";
 import { INTERVIEW_LOCALE_SETTING, extractBacklog, interviewLocale } from "@crossline/db";
 import { isLocale } from "@crossline/i18n";
 import { resolveAccessContext } from "../../../../lib/access-guard";
@@ -115,6 +115,8 @@ export async function GET(request: Request) {
     interviewLocale: (() => { const locked = session ? store.getSetting(workspaceId, `${INTERVIEW_LOCALE_SETTING}:${session.id}`) : undefined;
       return isLocale(locked) ? locked : focus ? null : interviewLocale(store, workspaceId) ?? null; })(),
     messages,
+    // The earliest of the person's messages 「回退到这里」 may take back (the thread can be reverted before it), or null.
+    withdrawFrom: session ? interviewWithdrawFloor(raw, session.codexThreadId) ?? null : null,
     dateBatch: loadPendingDateBatch(access.ctx),
     diligence: loadDiligence(access.ctx),
     projects: store.listProjects(workspaceId),
