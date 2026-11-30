@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { CrosslineStore } from "@crossline/db";
 import { LINE_SETTING } from "@crossline/identity-packs";
 import { ENERGY_CATEGORIES, PORTRAIT_SCHEMA_VERSION, SAY_DO_DIMENSIONS, SCHWARTZ_VALUES, type PortraitReport } from "@crossline/core";
-import { createPortraitWriter, fitDocuments, PORTRAIT_REWRITE_MARKER, PORTRAIT_WRITER, portraitRewriteDue } from "./portrait-writer";
+import { createPortraitWriter, DOCUMENT_OPENING, documentIndex, PORTRAIT_REWRITE_MARKER, PORTRAIT_WRITER, portraitRewriteDue } from "./portrait-writer";
 import { fakeRuntime } from "./testing/fake-runtime";
 
 const SKILL = readFileSync(path.resolve(import.meta.dirname, "../../../skills/marketplace/plugins/crossline/skills/crossline-portrait/SKILL.md"), "utf8");
@@ -157,6 +157,23 @@ test("the portrait reads the files the person uploaded about themselves, not the
   expect(runtime.prompts()[0]).not.toContain("下载的讲义正文");
 });
 
+test("a long file goes in as its opening, and the runs are given read_file and search_evidence to read the rest (input_too_large, 2026-11-29)", async () => {
+  const owner = store.getWorkspaceOwnerId(workspaceId)!;
+  store.saveOnboardingSession({ id: "s1", ownerId: owner, workspaceId, state: "complete", coverage: {}, createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() });
+  const tail = "全书最后一句。";
+  store.saveSourceDocument({ id: "book", ownerId: owner, workspaceId, kind: "text", fileName: "book.pdf", mediaType: "text/plain", sha256: "book",
+    uri: "file:///x/book", extractedText: `${"正文".repeat(1_200_000)}${tail}`, extractionStatus: "done", createdAt: "2026-10-19T00:00:00Z" });
+  const runtime = writerRuntime([JSON.stringify(report())]);
+  expect(await createPortraitWriter(store, workspaceId, "C:\repo", () => runtime.rpc)()).toMatchObject({ state: "written" });
+  for (const prompt of runtime.prompts()) {
+    expect(prompt.length).toBeLessThan(1_048_576);
+    expect(prompt).not.toContain(tail);
+  }
+  expect(reportPrompt(runtime)).toContain("\"chars\":2400007");
+  const tools = reportThreads(runtime).flatMap((start) => (start.dynamicTools as Array<{ name: string }> | undefined ?? []).map((tool) => tool.name));
+  expect(tools).toEqual(expect.arrayContaining(["read_file", "search_evidence", "read_sentences", "read_ledger"]));
+});
+
 // The owner, 2026-11-26: under the points rules the interview's end no longer rewrites the sections whole; the report written then is
 // what the profile's sections read, and what the report left empty keeps the profile's.
 test("the report written at the end is projected into the profile; a field it left empty keeps the profile's", async () => {
@@ -201,18 +218,14 @@ test("the values' scores come from TwIVI, over whatever the writer wrote; an unm
   expect(after.values.find((value) => value.value === unmeasured)).toEqual({ value: unmeasured, score: 77 });
 });
 
-test("the person's files fit the runtime's input limit: the short ones whole, a long one by its opening and length, in their order", () => {
-  const cv = { fileName: "cv.md", text: "简历".repeat(500) };
-  const book = { fileName: "book.pdf", text: "x".repeat(4_000_000) };
-  const paper = { fileName: "paper.pdf", text: "y".repeat(300_000) };
-  const fitted = fitDocuments([book, cv, paper], { replies: [] });
-  expect(fitted.map((doc) => doc.fileName)).toEqual(["book.pdf", "cv.md", "paper.pdf"]);
-  expect(fitted[1]).toEqual(cv);
-  expect(fitted[2]).toEqual(paper);
-  expect(fitted[0]).toMatchObject({ cut: 4_000_000 });
-  expect(fitted[0]!.text.length).toBe(4_000);
-  expect(JSON.stringify(fitted).length).toBeLessThan(1_048_576);
-  // What the rest of the input already takes leaves less for the files.
-  const crowded = fitDocuments([paper], { replies: ["z".repeat(700_000)] });
-  expect(crowded[0]).toMatchObject({ cut: 300_000 });
+test("the person's files reach the portrait as an index — every file, its length and its opening — and are read whole on demand, never pasted in", () => {
+  const cv = { id: "d1", fileName: "cv.md", text: "简历".repeat(500) };
+  const book = { id: "d2", fileName: "book.pdf", text: "x".repeat(4_000_000) };
+  const index = documentIndex([book, cv]);
+  expect(index).toEqual([
+    { id: "d2", fileName: "book.pdf", chars: 4_000_000, opening: "x".repeat(DOCUMENT_OPENING) },
+    { id: "d1", fileName: "cv.md", chars: 1_000, text: cv.text }
+  ]);
+  // Sixty long files still fit one input with room for the rest (the runtime refuses more than 1,048,576 characters).
+  expect(JSON.stringify(documentIndex(Array.from({ length: 60 }, (_, at) => ({ ...book, id: `d${at}` })))).length).toBeLessThan(150_000);
 });

@@ -2,13 +2,16 @@ import { folderDocuments } from "./source-folders";
 import { PORTRAIT_GAP_SCHEMA, PORTRAIT_SCHEMA, PORTRAIT_SCHEMA_VERSION, validatePortrait, type PortraitReport, AGENT_HISTORY_SUMMARY, agentHistoryLines, tFor, type AgentHistorySummary, ACTIVITY_HOURLY, atComputerLines, type ActivityHour,
   PROFILE_CLAIMS_SETTING, PROFILE_CLAIM_STATUS_SETTING, PROFILE_INSTRUMENTS_SETTING, instrumentReadings, readClaimStatus, sensitiveReplies, withoutDisclosures, readInstrumentAnswers, resolveWrittenClaims, scaleValueScores, withScaleValues, withProfileFramework,
   PORTRAIT_NARRATIVE_SETTING, narrativeProblems, parseNarrative, ratingPattern, ratingRows, readPoints, levelOf, type Hypothesis, type SavedNarrative, pointsRules, type ProfileModel } from "@crossline/core";
-import { runCodexSkill, type CodexRpcBoundary } from "@crossline/codex";
+import { runCodexSkill, type CodexRpcBoundary, type SkillTools } from "@crossline/codex";
 import { interviewLocale, sayDoFor, type CrosslineStore } from "@crossline/db";
 import { identityLines } from "./lines";
 import { ownerOf } from "./owner";
 import { readResearch, researchFindings } from "./onboarding-research";
 import { localeOf } from "./locale";
 import { readProfileModel } from "./onboarding-persist";
+import { interviewReadTools } from "./onboarding-read-tools";
+import { evidenceTools } from "./onboarding-extract";
+import { mergeTools } from "./ledger-index";
 
 export const PORTRAIT_WRITER = "crossline:crossline-portrait:report";
 export const PORTRAIT_NARRATIVE = "crossline:crossline-portrait:narrative";
@@ -128,7 +131,7 @@ export function createPortraitWriter(store: CrosslineStore, workspaceId: string,
     // lecture notes among them (docs/archive/onboarding-prompts.md).
     const fromFolders = folderDocuments(store, workspaceId);
     const documents = store.listSourceDocuments(workspaceId).filter((doc) => !doc.projectId && !fromFolders.has(doc.id) && doc.extractionStatus === "done" && doc.extractedText.trim())
-      .map((doc) => ({ fileName: doc.fileName, text: doc.extractedText }));
+      .map((doc) => ({ id: doc.id, fileName: doc.fileName, text: doc.extractedText }));
     // How the person actually spends their working hours with coding agents (time only, when they allowed it): evidence of habit, not a plan.
     const workHistory = [...agentHistoryLines(json<AgentHistorySummary | null>(AGENT_HISTORY_SUMMARY, null)),
       ...atComputerLines(json<ActivityHour[]>(ACTIVITY_HOURLY, []), process.env.CROSSLINE_TIME_ZONE ?? "America/Chicago")];
@@ -149,11 +152,9 @@ export function createPortraitWriter(store: CrosslineStore, workspaceId: string,
     const check = { replies: replyText, ratedOf: (id: string) => rated.get(id) };
     // Outside data comes from the interview's research threads alone: the writer does not search (see `researchFindings`).
     const research = session ? researchFindings(readResearch(store, workspaceId, session.id)) : [];
-    const withoutDocuments = { version: "crossline.portrait.v1", lines, profile, facts, replies, doing,
+    const context = { version: "crossline.portrait.v1", lines, profile, facts, replies, documents: documentIndex(documents), doing,
       ...(workHistory.length ? { workHistory } : {}), ...(cards.length ? { cards } : {}), ...(valueScores.length ? { valueScores } : {}), ...(research.length ? { research } : {}),
       ...(rejected.length ? { rejectedClaims: rejected.map(([, entry]) => entry.statement).filter(Boolean).slice(0, 30) } : {}) };
-    // The narrative's text is added to this context after its run: it is counted as room to spare.
-    const context = { ...withoutDocuments, documents: fitDocuments(documents, withoutDocuments) };
     // Step one (2026-11-22, docs/plans/portrait-depth-1122.md §三): the narrative in free text, the reasoning the report's fields are
     // then filled from. Its sections name the points and hypotheses they rest on; nothing it says is printed with a quote or a score.
     const points = readPoints(profile.points).filter((point) => !point.retracted);
@@ -162,14 +163,16 @@ export function createPortraitWriter(store: CrosslineStore, workspaceId: string,
     const pattern = ratingPattern(rows);
     const ids = new Set([...points.map((point) => point.id), ...hypotheses.map((item) => item.id)]);
     const safety = sensitiveReplies(conversation).size > 0;
-    const narrativeRest = { version: "crossline.portrait.narrative.v1", replies,
+    const narrativeContext = { version: "crossline.portrait.narrative.v1", replies, documents: documentIndex(documents),
       profile: { points: points.map(({ id, section, text, dimension, source }) => ({ id, section, text, ...(dimension ? { dimension } : {}), source })),
         hypotheses: hypotheses.map((item) => ({ id: item.id, dimension: item.dimension, statement: item.statement, status: item.status, level: levelOf(item) })) },
       ...(rows.length ? { ratings: rows } : {}), ...(pattern ? { ratingPattern: pattern } : {}), ...(safety ? { safety: true } : {}),
       ...(rejected.length ? { rejectedClaims: rejected.map(([, entry]) => entry.statement).filter(Boolean).slice(0, 30) } : {}) };
-    const narrativeContext = { ...narrativeRest, documents: fitDocuments(documents, narrativeRest) };
+    // Both runs read the files as Codex reads a repository: on demand, page by page. A route that calls no functions gets the index alone.
+    const reading = session ? { optionalTools: { tools: portraitTools(store, workspaceId, session.id, documents), instructions: PORTRAIT_READ_INSTRUCTIONS,
+      withoutTools: (input: unknown) => input } } : {};
     const narrated = await runCodexSkill<string>(client, narrativeContext, { skillName: PORTRAIT_NARRATIVE, cwd, ...languageOf(),
-      developerInstructions: withProfileFramework(NARRATIVE_INSTRUCTIONS), outputSchema: undefined, prepareInput: () => narrativeContext,
+      developerInstructions: withProfileFramework(NARRATIVE_INSTRUCTIONS), outputSchema: undefined, prepareInput: () => narrativeContext, ...reading,
       validateOutput: (output) => {
         const narrative = parseNarrative(String(output ?? ""));
         const problems = narrativeProblems(narrative, { ids, safety });
@@ -182,7 +185,7 @@ export function createPortraitWriter(store: CrosslineStore, workspaceId: string,
     if (narrative) Object.assign(context, { narrative: narrative.text });
     const write = () => runCodexSkill<PortraitReport>(client, context, { skillName: PORTRAIT_WRITER, cwd, ...languageOf(),
       developerInstructions: withProfileFramework(INSTRUCTIONS),
-      outputSchema: PORTRAIT_SCHEMA, prepareInput: () => context, validateOutput: (output) => validatePortrait(output, lineIds, check),
+      outputSchema: PORTRAIT_SCHEMA, prepareInput: () => context, ...reading, validateOutput: (output) => validatePortrait(output, lineIds, check),
       softAccept: (rejection, output) => keepIncomplete(rejection, () => validatePortrait(output, lineIds, { ...check, lenient: true })),
       onAudit: () => {}, timeoutMs: 60 * 60_000 });
     let result = await write();
@@ -214,36 +217,39 @@ export function createPortraitWriter(store: CrosslineStore, workspaceId: string,
   };
 }
 
+/** Characters of each file's opening the portrait's input carries; the rest is read through `read_file` and `search_evidence`. */
+export const DOCUMENT_OPENING = 1_500;
+
+/**
+ * The person's files as the portrait sees them up front (2026-11-29): an index — id, name, length and how each opens — and the whole text on
+ * demand, as Codex reads a repository (the read tools below), never pasted in whole. Sixty unfiled papers, notes and a CSV pasted whole made
+ * the input 4.4 million characters and both runs failed (`input_too_large`, the runtime's limit is 1,048,576 per input) before the model read
+ * a word; a cap would have dropped what the person handed over. Nothing is left out: every file is listed and every page can be read.
+ */
+export function documentIndex(documents: Array<{ id: string; fileName: string; text: string }>) {
+  return documents.map((doc) => ({ id: doc.id, fileName: doc.fileName, chars: doc.text.length,
+    ...(doc.text.length <= DOCUMENT_OPENING ? { text: doc.text } : { opening: doc.text.slice(0, DOCUMENT_OPENING) }) }));
+}
+
+/* i18n-ignore-start: instructions to the model */
+export const PORTRAIT_READ_INSTRUCTIONS = "documents 只列出每个文件的 id、名字、总字数和开头（短文件给全文 text）。要读全文，用 read_file（文件 id，从 offset 字起，每次 14000 字，按提示翻页）；"
+  + "要在文件里找本人说过的某件事，用 search_evidence（按词查句子）和 read_sentences（按编号读上下文）；问过的题、事实、假设、调研和量表用 read_ledger。"
+  + "先看目录再决定读哪些：讲本人的（简历、简介、计划、本人写的东西）读全；下载的论文、课件、数据只在需要核对时查。";
+/* i18n-ignore-end */
+
+/** The portrait's lookups: the interview's read tools (files page by page, the ledger) and a search over the files' sentences. */
+function portraitTools(store: CrosslineStore, workspaceId: string, sessionId: string, documents: Array<{ id: string; fileName: string; text: string }>): SkillTools {
+  const corpus = () => documents.flatMap((doc) => store.ensureEvidence(workspaceId, "document", doc.id, doc.text)
+    .map((sentence) => ({ ...sentence, ref: doc.id, label: doc.fileName })));
+  return mergeTools(interviewReadTools(store, workspaceId, sessionId), evidenceTools(corpus, () => {}));
+}
+
 /**
  * The portrait's sections as the report wrote them (2026-11-26): under the points rules the extraction no longer rewrites them whole when
  * the interview ends, so the working profile — what planning reads (`planningProfile`: the energy map, what they do, the allocation, the
  * core conflict, the values, the direction) and the checklist's 「画像各部分已写出」 — takes them from the report, copied field by field.
  * The life story's fields (`careerTheme`…) have no counterpart in the report and stay as they are; the points and the log are untouched.
  */
-/** The runtime refuses a turn's input over 1,048,576 characters (`input_too_large`); the files get what the rest leaves, with room to spare. */
-const INPUT_MAX_CHARS = 1_048_576;
-const DOCUMENTS_MAX_CHARS = 400_000;
-/** A file that no longer fits whole still shows how it opens, this much of it. */
-const DOCUMENT_HEAD_CHARS = 4_000;
-
-/**
- * The person's own files within what the input can still hold (2026-11-29: sixty unfiled papers, notes and a CSV made the report's input
- * 4.4 million characters and both runs failed before the model read a word). The smallest go whole first — a CV or a profile is short,
- * a paper or a textbook long and already read by the interview's extraction into facts — and a file that does not fit sends its opening
- * and its full length. Their order is kept.
- */
-export function fitDocuments<T extends { fileName: string; text: string }>(documents: T[], rest: unknown): Array<T | (T & { cut: number })> {
-  let left = Math.max(0, Math.min(DOCUMENTS_MAX_CHARS, INPUT_MAX_CHARS - JSON.stringify(rest).length - 120_000));
-  const fitted = new Map<T, T | (T & { cut: number })>();
-  for (const doc of [...documents].sort((a, b) => a.text.length - b.text.length)) {
-    if (doc.text.length <= left) { left -= doc.text.length; fitted.set(doc, doc); continue; }
-    const head = doc.text.slice(0, Math.min(left, DOCUMENT_HEAD_CHARS));
-    left -= head.length;
-    fitted.set(doc, { ...doc, text: head, cut: doc.text.length });
-  }
-  return documents.map((doc) => fitted.get(doc)!);
-}
-
 export function projectReport(profile: ProfileModel, report: PortraitReport): ProfileModel {
   // A field the report left empty (an older report's) keeps what the profile had.
   const text = (next: string | undefined, kept: string) => next?.trim() ? next : kept;
