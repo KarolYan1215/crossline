@@ -724,6 +724,11 @@ const DEFAULT_MAX_REPAIRS = 2;
 /** No event of any kind for this long means a hung turn. Generous: slow work still produces events, silence does not. */
 const DEFAULT_IDLE_MS = 20 * 60_000;
 const MAX_STALL_RETRIES = 2;
+/**
+ * The most text characters a turn's input may carry. The app-server refuses over 1,048,576 (-32602 `input_too_large`), which used to
+ * end the run as a bare SKILL_RUNTIME_FAILED; this stops short of it, with room for what the runtime adds, and says what happened.
+ */
+export const INPUT_CHAR_LIMIT = 900_000;
 
 /**
  * Everything the two entry points share: waiting in the right lane, switching the Skill on, running, switching
@@ -1048,6 +1053,8 @@ export function skillErrorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   if (RUNTIME_GONE.has(message)) return "SKILL_RUNTIME_EXITED";
   if (/^[A-Z][A-Z_]{2,}$/.test(message)) return message;
+  // The runtime's own refusal of an oversized turn (-32602, `input_error_code: input_too_large`), should one pass the guard in `runTurn`.
+  if (/input_too_large/.test(message)) return "SKILL_INPUT_TOO_LARGE";
   return isThreadLost(error) ? "SKILL_THREAD_LOST" : "SKILL_RUNTIME_FAILED";
 }
 
@@ -1496,8 +1503,14 @@ async function runTurnsUntilValid<T>(client: CodexRpcBoundary, scope: Scope, con
     // Attach a rejection handler immediately, including events that beat the RPC response.
     void completed.catch(() => {});
     const route = context.route;
+    const parts = Array.isArray(text) ? text : [text];
+    const chars = parts.reduce((sum, part) => sum + part.length, 0);
+    if (chars > INPUT_CHAR_LIMIT) {
+      console.info(JSON.stringify({ type: "skill.input_too_large", skill: run.skillName, chars }));
+      fail("SKILL_INPUT_TOO_LARGE");
+    }
     const turn = record(record(await scope.rpc("turn/start", {
-      threadId: run.threadId, ...(run.agent ? {} : { environments: [] }), input: [...(Array.isArray(text) ? text : [text]).map((part) => ({ type: "text", text: part, text_elements: [] })), ...images.map((path) => ({ type: "localImage", path }))], outputSchema: run.outputSchema,
+      threadId: run.threadId, ...(run.agent ? {} : { environments: [] }), input: [...parts.map((part) => ({ type: "text", text: part, text_elements: [] })), ...images.map((path) => ({ type: "localImage", path }))], outputSchema: run.outputSchema,
       // Re-stated every turn: a continued turn inherits the thread's model unless told otherwise.
       ...(route ? { model: route.model, ...(route.effort ? { effort: route.effort } : {}) } : {})
     }))?.turn);
@@ -1685,7 +1698,8 @@ function failureResult<T>(client: CodexRpcBoundary, error: unknown, audit: Analy
     SKILL_TIMEOUT: "运行超时，可重试。",
     SKILL_STALLED: "Codex 长时间没有任何输出，已中断重发仍无响应；稍后重试。",
     SKILL_RUNTIME_EXITED: "Codex 运行时已退出；恢复后可重试。",
-    SKILL_THREAD_LOST: "Codex 里这段对话已经不存在（运行时重启过）；需要开一段新的。"
+    SKILL_THREAD_LOST: "Codex 里这段对话已经不存在（运行时重启过）；需要开一段新的。",
+    SKILL_INPUT_TOO_LARGE: "这次要读的材料太多，超出了 Codex 单次输入的上限；这不是操作上的问题，重试也会一样。已记录，开发者会改成按需读取。"
   };
   // A caller's validator may attach `detail` when the Skill itself explained the refusal; that text is the only thing the
   // person can act on, so it beats the generic fallback.

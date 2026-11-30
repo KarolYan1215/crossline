@@ -20,9 +20,9 @@ import path from "node:path";
  * - `remote` (server asks, node answers with `remote-answer`) and `remote-event` (node reports): remote control from the person's phone
  *   (remote.ts), offered only by a node whose `hello` says `remote`; what runs is checked against the phone's signature on the computer.
  *
- * The node does not trust the server blindly: only the methods the runners use pass (`ALLOWED_METHODS`), and a thread may not ask for a
- * shell, full access or a permission profile (`refusal`), nor change them on a turn. The one exception is the person's own: with 「允许在这台
- * 电脑上执行命令」 on, the server's assistant may start a thread with the shell and full access in one of this computer's task directories,
+ * The node does not trust the server blindly: only the methods the runners use pass (`ALLOWED_METHODS`), and a thread (started, resumed
+ * or forked) may not ask for a shell, full access or a permission profile (`refusal`), nor change them on a turn or a steer. The one
+ * exception is the person's own: with 「允许在这台电脑上执行命令」 on, the server's assistant may start a thread with the shell and full access in one of this computer's task directories,
  * under the `untrusted` approval policy, so every command not on the runtime's own short harmless list comes back to the server's guard.
  */
 export const NODE_PROTOCOL = 1;
@@ -93,12 +93,19 @@ export const TOKEN_GONE = new Set(["NODE_TOKEN_INVALID", "NODE_TOKEN_REVOKED"]);
 /** What the server's runners send to a runtime (skill-runner.ts, model-catalog.ts, cost.ts, the plugin install); nothing else reaches the node's. */
 export const ALLOWED_METHODS = new Set([
   // `thread/inject_items` only adds a developer message to a thread the server already runs here (the interview's ledger, 2026-11-28);
-  // it cannot change the thread's settings.
-  "thread/start", "thread/resume", "thread/loaded/list", "thread/unsubscribe", "thread/compact/start", "thread/inject_items", "turn/start", "turn/interrupt",
+  // it cannot change the thread's settings. `thread/fork` (a `cacheGroup`'s shared prompt cache) is checked like `thread/start`;
+  // `turn/steer` (the interview's 「插入本轮」) carries only text into the turn named; `thread/revert` only drops a thread's later turns.
+  "thread/start", "thread/resume", "thread/fork", "thread/revert", "thread/loaded/list", "thread/unsubscribe", "thread/compact/start", "thread/inject_items",
+  "turn/start", "turn/steer", "turn/interrupt",
   "config/read", "skills/list", "skills/config/write", "plugin/install", "plugin/installed", "plugin/list",
   "model/list", "account/read", "account/rateLimits/read", "app/installed", "app/read", "mcpServer/tool/call"
 ]);
 
+/** What `turn/steer` may carry: the thread, the turn it must still be, and the person's words (vendor `TurnSteerParams`). */
+const STEER_KEYS = new Set(["threadId", "expectedTurnId", "input"]);
+const textItem = (item: unknown) => !!item && typeof item === "object" && (item as { type?: unknown }).type === "text"
+  && typeof (item as { text?: unknown }).text === "string" && Object.keys(item).every((key) => key === "type" || key === "text" || key === "text_elements")
+  && ((item as { text_elements?: unknown }).text_elements === undefined || Array.isArray((item as { text_elements?: unknown }).text_elements));
 /** What a turn may not change about its thread: the thread's settings were checked when it started, and stay as they were. */
 const TURN_FIXED = ["cwd", "approvalPolicy", "approvalsReviewer", "sandboxPolicy", "permissions", "runtimeWorkspaceRoots"];
 /** Configuration keys that would set the sandbox or approval policy through the back door. */
@@ -194,11 +201,25 @@ export function refusal(method: string, params: unknown, shell?: { tasksRoot: st
     if (value.environments !== undefined && !(Array.isArray(value.environments) && value.environments.length === 0)) return "NODE_TURN_REFUSED: environments";
     return undefined;
   }
-  if (method !== "thread/start" && method !== "thread/resume") return undefined;
+  if (method === "turn/steer") {
+    const extra = Object.keys(value).find((key) => !STEER_KEYS.has(key));
+    if (extra) return `NODE_STEER_REFUSED: ${extra}`;
+    if (!Array.isArray(value.input) || !value.input.every(textItem)) return "NODE_STEER_REFUSED: input";
+    return undefined;
+  }
+  if (method === "thread/revert") {
+    const extra = Object.keys(value).find((key) => key !== "threadId" && key !== "beforeTurnId");
+    return extra ? `NODE_REVERT_REFUSED: ${extra}` : undefined;
+  }
+  if (method !== "thread/start" && method !== "thread/resume" && method !== "thread/fork") return undefined;
+  // A fork or resume by rollout path would read whatever file of this computer's runtime the server named.
+  if ((method === "thread/fork" || method === "thread/resume") && value.path !== undefined && value.path !== null && value.path !== "") return "NODE_PATH_REFUSED: path";
   const config = value.config ?? {};
   const features = (config.features ?? {}) as Record<string, unknown>;
   if (CONFIG_FIXED.some((key) => config[key] !== undefined)) return "NODE_SHELL_REFUSED: config";
-  if (value.sandbox === "workspace-write" || config.default_permissions !== undefined || config.permissions !== undefined) return "NODE_SHELL_REFUSED: sandbox";
+  if (value.sandbox === "workspace-write" || value.permissions !== undefined || config.default_permissions !== undefined || config.permissions !== undefined) return "NODE_SHELL_REFUSED: sandbox";
+  // A fork left without a sandbox would carry its parent's: it says read-only, or asks for the shell under the rules below.
+  if (method === "thread/fork" && value.sandbox !== "read-only" && value.sandbox !== "danger-full-access") return "NODE_SHELL_REFUSED: sandbox";
   const unknown = Object.entries(config).find(([key, item]) => !configAllowed(key, item));
   if (unknown) return `NODE_CONFIG_REFUSED: ${unknown[0]}`;
   const wantsShell = value.sandbox === "danger-full-access" || config["features.shell_tool"] === true || features.shell_tool === true;

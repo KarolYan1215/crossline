@@ -121,9 +121,9 @@ export function nodeEnvironmentNote(hello: Pick<Extract<NodeFrame, { t: "hello" 
   ].filter(Boolean).join(" ");
 }
 
-/** A shell thread (the assistant's: full access) started or resumed here gets the note after its own instructions; structured runs are untouched. */
+/** A shell thread (the assistant's: full access) started, resumed or forked here gets the note after its own instructions; structured runs are untouched. */
 export function withNote(method: string, params: unknown, note: string | undefined): unknown {
-  if (!note || (method !== "thread/start" && method !== "thread/resume") || !params || typeof params !== "object") return params;
+  if (!note || (method !== "thread/start" && method !== "thread/resume" && method !== "thread/fork") || !params || typeof params !== "object") return params;
   const value = params as { sandbox?: unknown; developerInstructions?: unknown };
   if (value.sandbox !== "danger-full-access") return params;
   const own = typeof value.developerInstructions === "string" ? value.developerInstructions : "";

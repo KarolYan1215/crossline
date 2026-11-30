@@ -68,7 +68,47 @@ test("a thread's configuration may hold only the keys the server's runners send,
     ["profile", "danger"], ["compact_prompt", { text: "x" }], ["compact_prompt", "x".repeat(20_001)], ["approval_policy", "never"], ["sandbox_mode", "danger-full-access"], ["default_permissions", ":workspace"]
   ] as Array<[string, unknown]>) {
     expect(refusal("thread/start", { sandbox: "read-only", config: { [key]: value } }), key).toMatch(/NODE_(CONFIG|SHELL)_REFUSED/);
+    expect(refusal("thread/fork", { threadId: "t", sandbox: "read-only", config: { [key]: value } }), key).toMatch(/NODE_(CONFIG|SHELL)_REFUSED/);
   }
+});
+
+test("a fork is checked like a fresh thread; a steer carries only text; a revert only names the turn", () => {
+  const on = { tasksRoot: TASKS };
+  // What skill-runner's `cacheGroup` fork sends (`FORKED_PARAMS`).
+  const fork = { threadId: "t", beforeTurnId: "u", ephemeral: true, excludeTurns: true, config: { "features.shell_tool": false, web_search: "disabled" },
+    runtimeWorkspaceRoots: [], sandbox: "read-only", approvalPolicy: "untrusted", approvalsReviewer: "user", developerInstructions: "x", model: "gpt-5.5" };
+  expect(refusal("thread/fork", fork)).toBeUndefined();
+  // Without a sandbox it would carry its parent's.
+  expect(refusal("thread/fork", { ...fork, sandbox: undefined })).toMatch(/NODE_SHELL_REFUSED: sandbox/);
+  expect(refusal("thread/fork", { ...fork, sandbox: "workspace-write" })).toMatch(/NODE_SHELL_REFUSED: sandbox/);
+  expect(refusal("thread/fork", { ...fork, permissions: ":workspace" })).toMatch(/NODE_SHELL_REFUSED: sandbox/);
+  expect(refusal("thread/start", { sandbox: "read-only", permissions: ":workspace" })).toMatch(/NODE_SHELL_REFUSED: sandbox/);
+  expect(refusal("thread/fork", { ...fork, config: { approval_policy: "never" } })).toMatch(/NODE_SHELL_REFUSED: config/);
+  expect(refusal("thread/fork", { ...fork, config: { "features.unified_exec": true } })).toMatch(/NODE_CONFIG_REFUSED/);
+  expect(refusal("thread/fork", { ...fork, cwd: "/srv/repo/../etc" })).toMatch(/NODE_PATH_REFUSED/);
+  expect(refusal("thread/fork", { ...fork, path: "C:\\Users\\x\\.codex\\sessions\\other.jsonl" })).toMatch(/NODE_PATH_REFUSED: path/);
+  expect(refusal("thread/resume", { threadId: "t", path: "/home/x/.codex/sessions/other.jsonl" })).toMatch(/NODE_PATH_REFUSED: path/);
+  // A shell fork only under the shell's own rules.
+  expect(refusal("thread/fork", { threadId: "t", ...shellThread() })).toMatch(/NODE_SHELL_REFUSED: shell/);
+  expect(refusal("thread/fork", { threadId: "t", ...shellThread() }, on)).toBeUndefined();
+  expect(refusal("thread/fork", { threadId: "t", ...shellThread({ cwd: undefined }) }, on)).toMatch(/cwd/);
+  expect(refusal("thread/fork", { threadId: "t", ...shellThread({ approvalPolicy: "never" }) }, on)).toMatch(/approval/);
+
+  // What `steerTurn` sends.
+  const steer = { threadId: "t", expectedTurnId: "u", input: [{ type: "text", text: "插一句", text_elements: [] }] };
+  expect(refusal("turn/steer", steer, on)).toBeUndefined();
+  expect(refusal("turn/steer", { ...steer, input: [{ type: "text", text: "x" }] })).toBeUndefined();
+  expect(refusal("turn/steer", { ...steer, sandboxPolicy: { type: "dangerFullAccess" } }, on)).toMatch(/NODE_STEER_REFUSED: sandboxPolicy/);
+  expect(refusal("turn/steer", { ...steer, additionalContext: { a: {} } })).toMatch(/NODE_STEER_REFUSED/);
+  expect(refusal("turn/steer", { ...steer, responsesapiClientMetadata: { a: "b" } })).toMatch(/NODE_STEER_REFUSED/);
+  expect(refusal("turn/steer", { ...steer, input: [{ type: "localImage", path: "C:\\secret.png" }] })).toMatch(/NODE_STEER_REFUSED: input/);
+  expect(refusal("turn/steer", { ...steer, input: [{ type: "text", text: "x", extra: 1 }] })).toMatch(/NODE_STEER_REFUSED: input/);
+  expect(refusal("turn/steer", { threadId: "t", expectedTurnId: "u" })).toMatch(/NODE_STEER_REFUSED: input/);
+
+  expect(refusal("thread/revert", { threadId: "t", beforeTurnId: "u" })).toBeUndefined();
+  expect(refusal("thread/revert", { threadId: "t", beforeTurnId: "u", config: { sandbox_mode: "danger-full-access" } })).toMatch(/NODE_REVERT_REFUSED: config/);
+  // Still refused: what no runner sends.
+  expect(refusal("thread/rollback", { threadId: "t" })).toMatch(/NODE_METHOD_REFUSED/);
 });
 
 test("a path with .. is refused anywhere, and only a resolved path inside the task root is kept as it is", () => {

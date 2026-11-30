@@ -231,7 +231,11 @@ provider 线程的 `base_url` 现在是 `http://127.0.0.1:<port>/<HMAC 路由>`�
 
 服务器一旦被攻破，节点就是一条进入本人电脑的路。所以节点不全信服务器发来的东西，在转给本机 app-server 之前逐条过滤：
 
-- 只放行运行器用到的 JSON-RPC 方法，其他一律拒绝：`thread/start|resume|unsubscribe|compact/start`、`turn/start|interrupt`、`config/read`、`skills/list`、`plugin/*` 安装、`model/list`、`account/*`、`mcpServer/tool/call`。
+- 只放行运行器用到的 JSON-RPC 方法，其他一律拒绝：`thread/start|resume|fork|revert|unsubscribe|compact/start|inject_items|loaded/list`、`turn/start|steer|interrupt`、`config/read`、`skills/list`、`plugin/*` 安装、`model/list`、`account/*`、`app/installed|read`、`mcpServer/tool/call`。
+- **2026-11-29 加了三个方法，规矩不放宽：**
+  - `thread/fork`：同一 `cacheGroup` 的运行接在第一个运行的线程上，共用提示缓存（`skill-runner.ts` 的 `forkRefused`）；以前节点拒绝它，节点上跑的抽取每次都开新线程，缓存用不上。它和 `thread/start`/`thread/resume` 走同一套检查（配置只过 `CONFIG_ALLOWED`、沙箱、审批、路径、shell 规则），另外必须写明沙箱（只读，或按 shell 规则的完全访问）——不写就会沿用父线程的；按 rollout 路径分叉（`path`）一律拒绝，`thread/resume` 的 `path` 同样拒绝（会读本机运行时里服务器指定的文件）。顶层 `permissions`（权限档案）在三者上都拒绝。
+  - `turn/steer`：访谈的「插入本轮」（`steerTurn`）；以前在节点上静默失败，只能排到下一轮。只能带 `threadId`、`expectedTurnId` 和纯文本的 `input`（`type: "text"`，`text`，`text_elements`），别的字段或图片一律拒绝（`NODE_STEER_REFUSED`）：它只往正在跑的那一轮里加一句话，改不了线程的任何设置。
+  - `thread/revert`：只带 `threadId` 和 `beforeTurnId`（`NODE_REVERT_REFUSED`），只截掉这条线程某一轮及以后的历史，不动设置，也不回退文件；给回滚用。
 - **`danger-full-access` 和 `features.shell_tool` 只在本人在节点上打开「允许在这台电脑上执行命令（shell 助手）」之后放行**（默认关，存在节点本机，服务器改不了），而且线程的 `cwd` 必须是节点任务根下的一个任务文件夹（`<节点目录>/tasks/<名字>`），审批策略必须是 `untrusted`（审批者为空或 `user`）。没打开时这两项一律拒绝（`NODE_SHELL_REFUSED`）。
 - 配置里的 `sandbox_mode`、`approval_policy`、`sandbox_workspace_write`、`approvals_reviewer` 一律拒绝；`turn/start` 不能改 `cwd`、审批、沙箱、权限和工作区根，`environments` 只能为空：一个以只读开始的线程，不能靠后面的轮次放宽。
 - 其他线程的 `cwd` 改写到节点自己的工作目录，服务器给的路径不用；任务文件夹的路径按原样保留。

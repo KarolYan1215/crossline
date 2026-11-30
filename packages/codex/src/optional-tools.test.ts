@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import * as codex from "./index";
 import type { ProviderConfig, ProviderRouting } from "./providers";
 
@@ -7,7 +7,7 @@ import type { ProviderConfig, ProviderRouting } from "./providers";
  * functions — the account's own Codex, or a provider whose conformance record shows it calling one — and elsewhere left out, with the
  * input replaced by the passages code picked.
  */
-function runtime() {
+function runtime(turnError?: unknown) {
   const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
   let enabled = false;
   const client = new codex.JsonLineRpcClient((line) => {
@@ -20,6 +20,10 @@ function runtime() {
     if (req.method === "model/list") result = { data: [] };
     if (req.method === "config/read") result = { config: {} };
     if (req.method === "thread/start") result = { thread: { id: "thread-1" }, approvalPolicy: "untrusted", sandbox: { type: "readOnly" }, instructionSources: [] };
+    if (req.method === "turn/start" && turnError) {
+      queueMicrotask(() => client.receiveLine(JSON.stringify({ id: req.id, error: turnError })));
+      return;
+    }
     if (req.method === "turn/start") {
       result = { turn: { id: "turn-1", status: "inProgress" } };
       setTimeout(() => {
@@ -34,9 +38,9 @@ function runtime() {
 
 const tools: codex.SkillTools = { specs: [{ name: "search_material", description: "Search the files.", inputSchema: { type: "object", properties: {} } }], call: () => "c1" };
 
-async function run(client: codex.CodexRpcBoundary) {
+async function run(client: codex.CodexRpcBoundary, candidates: string[] = ["c2"]) {
   const modes: string[] = [];
-  const result = await codex.runCodexSkill(client, { materials: { passages: ["top"], candidates: ["c2"] } }, {
+  const result = await codex.runCodexSkill(client, { materials: { passages: ["top"], candidates } }, {
     skillName: "crossline:crossline-task-planner:steps", cwd: "C:\\repo", developerInstructions: "Plan.", outputSchema: { type: "object" },
     prepareInput: (value) => value, validateOutput: (output) => output, onAudit: () => {},
     optionalTools: { tools, instructions: "Read candidates with read_chunk.", onMode: (mode) => modes.push(mode),
@@ -92,4 +96,31 @@ test("a provider that calls functions but failed one Skill's own tools case runs
   expect(JSON.stringify(fake.requests.find((request) => request.method === "turn/start")!.params.input)).toContain("picked in full");
   codex.setProviderResolver(() => ({ ...routing(true), functionCallsFor: () => true }));
   expect((await run(runtime().client)).modes).toEqual(["tools"]);
+});
+
+test("an input over the turn limit stops before turn/start with its own blocker; the fallback's shorter input still runs", async () => {
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    const fake = runtime();
+    const { result } = await run(fake.client, ["x".repeat(codex.INPUT_CHAR_LIMIT)]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.blocker.code).toBe("SKILL_INPUT_TOO_LARGE");
+      expect(result.blocker.message).toContain("重试也会一样");
+    }
+    expect(fake.requests.some((request) => request.method === "turn/start")).toBe(false);
+    const logged = info.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>).find((line) => line.type === "skill.input_too_large");
+    expect(logged).toMatchObject({ skill: "crossline:crossline-task-planner:steps" });
+    expect(Number(logged?.chars)).toBeGreaterThan(codex.INPUT_CHAR_LIMIT);
+    // Without the lookups the run's input is what `withoutTools` made of it: the guard counts that, not the candidate list.
+    codex.setProviderResolver(() => routing(false));
+    expect((await run(runtime().client, ["x".repeat(codex.INPUT_CHAR_LIMIT)])).result.ok).toBe(true);
+  } finally { info.mockRestore(); }
+});
+
+test("the runtime's own input_too_large refusal gets the same blocker, not SKILL_RUNTIME_FAILED", async () => {
+  const fake = runtime({ code: -32602, message: "Input exceeds the maximum length", data: { input_error_code: "input_too_large", max_chars: 1048576 } });
+  const { result } = await run(fake.client);
+  expect(result.ok).toBe(false);
+  if (!result.ok) expect(result.blocker.code).toBe("SKILL_INPUT_TOO_LARGE");
 });
