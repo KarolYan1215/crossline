@@ -3,7 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CHAT_EXPORT_SIZE_LIMIT, credentialName, credentialText, sourceKindFor, sourceModifiedSetting, sourceSizeLimit, type AccessContext, type SourceKind } from "@crossline/core";
+import { checkUpload, credentialName, credentialText, sendProblem, sourceKindFor, sourceModifiedSetting, uploadFileLimit, uploadProblemText, uploadRules,
+  type AccessContext, type SourceKind, type UploadSurface } from "@crossline/core";
 import type { StoredSourceDocument } from "@crossline/db";
 import { dataDirectory, getStore } from "./crossline";
 import { requestCodexSupervisor } from "./codex-runtime";
@@ -33,25 +34,22 @@ export type SourceSaveResult =
 /** `size` when it is known without the bytes: a form file over its limit is refused by it and never read (`formFiles`). */
 export type IncomingFile = { fileName: string; mediaType: string; buffer: Buffer; size?: number; modifiedAt?: number };
 
-/**
- * What a size refusal adds on the hosted site (2026-11-29: large uploads ran its web container out of memory): a large file belongs in
- * the Crossline on the person's computer, which transcribes and reads it there and uploads only the text. Said in the refusal itself,
- * nowhere else.
- */
-const largeFileHint = (t: ReturnType<typeof tOf>) => isHostedBeta() ? ` ${t("大文件请在电脑上的 Crossline 里加：转写和读取在电脑上做，只上传文字。")}` : "";
-
-/** No upload request may be larger than the largest file it can carry (a conversation export), plus the form's own bytes. */
-export const UPLOAD_REQUEST_MAX_BYTES = CHAT_EXPORT_SIZE_LIMIT + 1024 * 1024;
+/** What a multipart body adds to its files: boundaries, part headers, the small fields beside them. */
+const FORM_OVERHEAD_BYTES = 1024 * 1024;
 
 /**
- * Refuses an upload by its `Content-Length` before `request.formData()` holds the whole body in memory. For the upload routes that store
- * files through `uploadSources`.
+ * Refuses an upload by its `Content-Length` before `request.formData()` holds the whole body in memory (2026-11-29: large uploads ran
+ * the hosted site's web container out of memory): over the surface's per-send total (`uploadRules`, the same the page checks before it
+ * sends) plus the form's own bytes, answered 413 by the route.
  */
-export function uploadTooLarge(request: Request, ctx: AccessContext): { code: "SOURCE_TOO_LARGE"; message: string } | undefined {
-  if (Number(request.headers.get("content-length") ?? "0") <= UPLOAD_REQUEST_MAX_BYTES) return undefined;
-  const t = tOf(ctx);
-  return { code: "SOURCE_TOO_LARGE", message: t("一次上传的文件合计超过 {{mb}}MB，请分几次上传。", { mb: Math.round(UPLOAD_REQUEST_MAX_BYTES / 1024 / 1024) }) + largeFileHint(t) };
+export function uploadTooLarge(request: Request, ctx: AccessContext, surface: UploadSurface): { code: "SOURCE_TOO_LARGE"; message: string } | undefined {
+  const hosted = isHostedBeta();
+  if (Number(request.headers.get("content-length") ?? "0") <= uploadRules(surface, hosted).sendBytes + FORM_OVERHEAD_BYTES) return undefined;
+  return { code: "SOURCE_TOO_LARGE", message: uploadProblemText([sendProblem(surface, hosted)], tOf(ctx)) };
 }
+
+/** How many files one request of `surface` may carry here (`uploadRules`). */
+export const uploadMaxFiles = (surface: UploadSurface) => uploadRules(surface, isHostedBeta()).maxFiles;
 
 /**
  * Stores each file on its own: one the app cannot take (a type it does not read, over the size limit, a credential) is refused and the
@@ -68,12 +66,8 @@ export function saveSourceFiles(ctx: AccessContext, files: IncomingFile[], proje
   for (const file of files) {
     const kind = sourceKindFor(file.fileName, file.mediaType);
     if (!kind) { refused.push({ fileName: file.fileName, code: "SOURCE_TYPE_NOT_ALLOWED", message: t("不支持的文件类型：{{type}}", { type: file.fileName }) }); continue; }
-    const limit = sourceSizeLimit(file.fileName, kind);
-    if ((file.size ?? file.buffer.byteLength) > limit) {
-      refused.push({ fileName: file.fileName, code: "SOURCE_TOO_LARGE",
-        message: t("{{name}} 超过大小上限（{{mb}}MB）。", { name: file.fileName, mb: Math.round(limit / 1024 / 1024) }) + largeFileHint(t) });
-      continue;
-    }
+    const tooLarge = checkUpload([{ name: file.fileName, size: file.size ?? file.buffer.byteLength, type: file.mediaType }], "sources", isHostedBeta()).problems;
+    if (tooLarge.length) { refused.push({ fileName: file.fileName, code: "SOURCE_TOO_LARGE", message: uploadProblemText(tooLarge, t) }); continue; }
     if (credentialName(file.fileName) || (kind === "text" && credentialText(file.buffer.subarray(0, 2048).toString("utf8")))) {
       refused.push({ fileName: file.fileName, code: "SOURCE_CREDENTIAL", message: t("「{{name}}」像是密钥或密码文件，没有保存，也没有交给模型。", { name: file.fileName }) });
       continue;
@@ -147,8 +141,7 @@ export async function formFiles(form: FormData): Promise<IncomingFile[]> {
   const modified = form.getAll("modified").map((value) => Number(value));
   return Promise.all(files.map(async (file, index) => {
     const fileName = file.name || "file";
-    const kind = sourceKindFor(fileName, file.type);
-    const unread = kind !== undefined && file.size > sourceSizeLimit(fileName, kind);
+    const unread = sourceKindFor(fileName, file.type) !== undefined && file.size > uploadFileLimit("sources", isHostedBeta(), fileName, file.type);
     return { fileName, mediaType: file.type, size: file.size, buffer: unread ? Buffer.alloc(0) : Buffer.from(await file.arrayBuffer()),
       ...(modified[index]! > 0 ? { modifiedAt: modified[index]! } : {}) };
   }));

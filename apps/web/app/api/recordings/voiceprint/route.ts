@@ -1,14 +1,15 @@
 import { createWriteStream } from "node:fs";
 import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { RECORDING_VOICEPRINT_CONSENT, audioKind } from "@crossline/core";
+import { RECORDING_VOICEPRINT_CONSENT, UPLOAD_SURFACES, audioKind } from "@crossline/core";
 import { dataDirectory, getStore } from "../../../../lib/crossline";
 import { resolveAccessContext } from "../../../../lib/access-guard";
 import { voiceprintDir } from "../../../../lib/recordings";
 import { tOf } from "../../../../lib/locale";
 import { isCrossSiteWrite } from "../../../../lib/same-origin";
+import { uploadTooLarge } from "../../../../lib/sources";
 
-const LIMIT = 50 * 1024 * 1024;
+const LIMIT = UPLOAD_SURFACES.voiceprint.fileBytes;
 
 /**
  * The recording a voiceprint is made from (识别本人声音): the person alone speaking, 15 seconds or more, as the raw file body. It waits
@@ -22,7 +23,8 @@ export async function POST(request: Request) {
   const workspaceId = access.ctx.workspaceId;
   if (getStore().getSetting(workspaceId, RECORDING_VOICEPRINT_CONSENT) !== "granted") return Response.json({ ok: false, code: "VOICEPRINT_NOT_ENABLED",
     message: tOf(access.ctx)("先在设置里打开「识别本人声音」。") }, { status: 403 });
-  if (Number(request.headers.get("content-length") ?? "0") > LIMIT) return Response.json({ ok: false, code: "VOICEPRINT_TOO_LARGE", message: tOf(access.ctx)("录音不能超过 50 MB。") }, { status: 413 });
+  const tooLarge = uploadTooLarge(request, access.ctx, "voiceprint");
+  if (tooLarge) return Response.json({ ok: false, code: "VOICEPRINT_TOO_LARGE", message: tooLarge.message }, { status: 413 });
   if (!request.body) return Response.json({ ok: false, code: "VOICEPRINT_EMPTY" }, { status: 400 });
   const reader = request.body.getReader();
   const head: Uint8Array[] = [];

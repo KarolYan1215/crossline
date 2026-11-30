@@ -4,6 +4,7 @@ import type { ConfirmView } from "../../lib/confirm";
 import { useT } from "../locale-context";
 import type { Translate } from "../../lib/i18n";
 import { VoiceField } from "../ui/voice/voice-input";
+import { useUploadCheck } from "../upload-limits";
 
 type Kind = "as_planned" | "over" | "under" | "not_done";
 type Result = { ok: boolean; done?: "step" | "task" | "not_done"; minutes?: number; needsEvidence?: boolean; code?: string; message?: string };
@@ -39,6 +40,9 @@ export function ConfirmForm({ view }: { view: ConfirmView }) {
   const [custom, setCustom] = useState("");
   const [note, setNote] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  // A file over the upload limits is refused as it is picked, before anything is sent.
+  const check = useUploadCheck("evidence");
+  const [refusal, setRefusal] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | undefined>(view.answered ? { ok: true, ...(view.answered.minutes ? { minutes: view.answered.minutes } : {}),
     done: view.answered.outcome === "not_done" ? "not_done" : view.lastStep ? "task" : "step" } : undefined);
@@ -90,7 +94,8 @@ export function ConfirmForm({ view }: { view: ConfirmView }) {
       <p>{t("这项任务挂在里程碑上，附上成果才能通过验收（可以之后再补）。")}</p>
       <label><span>{t("成果说明")}</span><VoiceField kind="note"><input value={note} maxLength={500} placeholder={t("例如：作业 3 第 1–4 题解答")} onChange={(event) => setNote(event.target.value)} disabled={busy} /></VoiceField></label>
       <label><span>{t("文件")}</span><input type="file" multiple accept="image/*,application/pdf,text/plain" disabled={busy}
-        onChange={(event) => setFiles([...(event.target.files ?? [])].slice(0, 5))} /></label>
+        onChange={(event) => { const screened = check(event.target.files ?? []); setFiles(screened.files); setRefusal(screened.refusal); }} /></label>
+      {refusal && <p role="alert">{refusal}</p>}
     </div>}
     {result && !result.ok && <p role="status">{FAILURE[result.code ?? ""] ? t(FAILURE[result.code ?? ""]!) : result.message ?? t("未能记下，请重试。")}</p>}
   </section>;

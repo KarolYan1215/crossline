@@ -2,8 +2,7 @@ import { saveEvidenceFile } from "../../../../../lib/attachments";
 import { getStore } from "../../../../../lib/crossline";
 import { rejectUnsafeRequest } from "../guard";
 import { localeFor } from "../../../../../lib/locale";
-
-const MAX_FILES = 5;
+import { uploadMaxFiles, uploadTooLarge } from "../../../../../lib/sources";
 
 /**
  * Uploads a file as task-completion evidence for AI review (see 工作块 E) — writes to
@@ -18,6 +17,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const guard = await rejectUnsafeRequest(request, id);
   if ("response" in guard) return guard.response;
   const { ctx } = guard;
+  const tooLarge = uploadTooLarge(request, ctx, "evidence");
+  if (tooLarge) return Response.json(tooLarge, { status: 413 });
   const order = getStore().getWorkOrder(ctx.workspaceId, id);
   if (!order) return Response.json({ code: "WORK_ORDER_NOT_FOUND" }, { status: 404 });
   if (order.state !== "active") return Response.json({ code: "EXECUTION_NOT_ACTIVE" }, { status: 409 });
@@ -25,7 +26,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const form = await request.formData().catch(() => null);
   if (!form) return Response.json({ code: "INVALID_UPLOAD" }, { status: 400 });
   const files = form.getAll("file").filter((entry): entry is File => entry instanceof File);
-  if (!files.length || files.length > MAX_FILES) return Response.json({ code: "ATTACHMENT_COUNT_INVALID" }, { status: 400 });
+  if (!files.length || files.length > uploadMaxFiles("evidence")) return Response.json({ code: "ATTACHMENT_COUNT_INVALID" }, { status: 400 });
 
   const saved: Array<{ uri: string; fileName: string; mediaType: string }> = [];
   for (const file of files) {

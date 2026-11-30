@@ -4,10 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CrosslineStore } from "@crossline/db";
-import { SOURCE_FOLDERS_SETTING, SOURCE_SIZE_LIMIT, sourceFolderIndexSetting } from "@crossline/core";
+import { SOURCE_FOLDERS_SETTING, SOURCE_SIZE_LIMIT, sourceFolderIndexSetting, uploadRules } from "@crossline/core";
 vi.mock("server-only", () => ({}));
 vi.mock("./codex-runtime", () => ({ requestCodexSupervisor: vi.fn(async () => ({})), CodexSupervisorRequestError: class extends Error {} }));
-import { formFiles, removeUploadedSource, restoreUploadedSource, saveSourceFiles, UNDO_WINDOW_MS, UPLOAD_REQUEST_MAX_BYTES, uploadTooLarge } from "./sources";
+import { formFiles, removeUploadedSource, restoreUploadedSource, saveSourceFiles, UNDO_WINDOW_MS, uploadTooLarge } from "./sources";
 import { unfiledFiles } from "./file-belonging";
 import { TEST_CTX } from "./test-support";
 
@@ -94,10 +94,15 @@ test("the same content another workspace uploaded keeps its copy; a folder's fil
   expect(removeUploadedSource(TEST_CTX, second!.id)).toEqual({ ok: false, code: "SOURCE_FROM_FOLDER" });
 });
 
-test("an upload over the limit is refused by its Content-Length before the form is read, and a file over its kind's limit is never read", async () => {
-  const request = (bytes: number) => new Request("https://app.crossline.lol/api/onboarding/sources", { method: "POST", headers: { "content-length": String(bytes) } });
-  expect(uploadTooLarge(request(UPLOAD_REQUEST_MAX_BYTES), TEST_CTX)).toBeUndefined();
-  expect(uploadTooLarge(request(UPLOAD_REQUEST_MAX_BYTES + 1), TEST_CTX)).toMatchObject({ code: "SOURCE_TOO_LARGE", message: expect.not.stringContaining("电脑上") });
+const request = (bytes: number) => new Request("https://app.crossline.lol/api/onboarding/sources", { method: "POST", headers: { "content-length": String(bytes) } });
+const FORM_OVERHEAD = 1024 * 1024;
+
+test("an upload over the send's total is refused by its Content-Length before the form is read, and a file over its kind's limit is never read", async () => {
+  const total = uploadRules("sources", false).sendBytes + FORM_OVERHEAD;
+  expect(uploadTooLarge(request(total), TEST_CTX, "sources")).toBeUndefined();
+  expect(uploadTooLarge(request(total + 1), TEST_CTX, "sources")).toMatchObject({ code: "SOURCE_TOO_LARGE", message: expect.not.stringContaining("电脑上") });
+  // A one-file surface's send is its file.
+  expect(uploadTooLarge(request(8 * 1024 * 1024 + FORM_OVERHEAD + 1), TEST_CTX, "figure")?.message).toBe("文件超过大小上限（8MB）。");
   const form = new FormData();
   form.append("file", new File([new Uint8Array(SOURCE_SIZE_LIMIT.text + 1)], "big.txt", { type: "text/plain" }));
   form.append("file", new File(["一行"], "small.md", { type: "text/markdown" }));
@@ -115,8 +120,13 @@ test("an upload over the limit is refused by its Content-Length before the form 
 test("on the hosted site a size refusal says a large file goes into Crossline on the computer", () => {
   vi.stubEnv("CROSSLINE_PUBLIC_BETA", "1");
   const hint = "大文件请在电脑上的 Crossline 里加：转写和读取在电脑上做，只上传文字。";
-  const saved = saveSourceFiles(TEST_CTX, [{ fileName: "talk.m4a", mediaType: "audio/mp4", buffer: Buffer.alloc(0), size: SOURCE_SIZE_LIMIT.audio + 1 }]);
-  expect(saved).toMatchObject({ ok: false, code: "SOURCE_TOO_LARGE", message: expect.stringContaining(hint) });
-  const request = new Request("https://app.crossline.lol/api/conversation/files", { method: "POST", headers: { "content-length": String(UPLOAD_REQUEST_MAX_BYTES + 1) } });
-  expect(uploadTooLarge(request, TEST_CTX)?.message).toContain(hint);
+  // The hosted site's 50 MB a file, below audio's own 100 MB.
+  const saved = saveSourceFiles(TEST_CTX, [{ fileName: "talk.m4a", mediaType: "audio/mp4", buffer: Buffer.alloc(0), size: 60 * 1024 * 1024 }]);
+  expect(saved).toMatchObject({ ok: false, code: "SOURCE_TOO_LARGE", message: `talk.m4a 超过大小上限（50MB）。 ${hint}` });
+  // The hosted site's 100 MB a send, not the installed app's.
+  expect(uploadTooLarge(request(100 * 1024 * 1024 + FORM_OVERHEAD), TEST_CTX, "conversation")).toBeUndefined();
+  expect(uploadTooLarge(request(100 * 1024 * 1024 + FORM_OVERHEAD + 1), TEST_CTX, "conversation")?.message)
+    .toBe(`一次上传的文件合计超过 100MB，请分几次上传。 ${hint}`);
+  // An attachment is no source the computer reads: no word about it there.
+  expect(uploadTooLarge(request(60 * 1024 * 1024), TEST_CTX, "evidence")?.message).not.toContain(hint);
 });

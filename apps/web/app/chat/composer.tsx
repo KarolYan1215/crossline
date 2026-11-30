@@ -104,7 +104,8 @@ export function Composer({ mode, placeholder, shortPlaceholder, onSubmit, busy =
     window.addEventListener("resize", refit);
     return () => window.removeEventListener("resize", refit);
   }, [text, hint]);
-  const { fileInputRef, fileNames, dragOver, setDragOver, onDrop, onPaste, onInputChange, reset } = useAttachmentDrop(ACCEPTED.split(","));
+  // The box's files go to `/api/conversation/files`; one over the limit is refused here, before anything is sent.
+  const { fileInputRef, fileNames, dragOver, setDragOver, onDrop, onPaste, onInputChange, reset, refusal } = useAttachmentDrop(ACCEPTED.split(","), "conversation");
 
   useEffect(() => {
     if (!takeShare) return;
@@ -201,6 +202,7 @@ export function Composer({ mode, placeholder, shortPlaceholder, onSubmit, busy =
       <button type="button" className="secondary-button" disabled={imported === "busy"} onClick={() => void asImport()}>{t("按导入核对处理")}</button></p>}
     {imported === "done" && <p className="composer-import" role="status">{t("已放进导入核对。")} <a href="/settings#import">{t("去核对")}</a></p>}
     {imported === "failed" && <p className="composer-import" role="status">{t("没能交给导入核对，可以直接发送。")}</p>}
+    {refusal && <p className="composer-import" role="alert">{refusal}</p>}
     {picker && <div className="composer-picker" role="listbox" aria-label={t("引用")}>
       {!picker.fromAt && <input autoFocus value={picker.query} placeholder={t("搜索")} aria-label={t("搜索引用")} onChange={(event) => setPicker({ ...picker, query: event.target.value })}
         onKeyDown={(event) => { if (event.key === "Escape") setPicker(null); if (event.key === "Enter") { event.preventDefault(); if (results[0]) choose(results[0]); } }} />}

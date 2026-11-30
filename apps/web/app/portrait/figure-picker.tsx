@@ -6,6 +6,7 @@ import { refreshHelper } from "../helper-state";
 import { intlLocale, type Locale, type Translate } from "../../lib/i18n";
 import { useLocale, useT } from "../locale-context";
 import { VoiceField } from "../ui/voice/voice-input";
+import { useUploadCheck } from "../upload-limits";
 
 type Figure = { file: string; at: string; kind: "drawn" | "uploaded"; version: number; latest: boolean; current: boolean; url: string };
 
@@ -60,7 +61,11 @@ export function FigurePicker({ onCurrent, appearance }: { onCurrent: (url: strin
     const response = await fetch("/api/portrait/figures", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ file }) }).catch(() => null);
     if (response?.ok) await changed(); else setStatus("未能更换，请刷新后重试");
   };
+  const check = useUploadCheck("figure");
   const add = async (file: File) => {
+    // Over the limit it is refused here, before anything is sent (the words are already in the page's language).
+    const { refusal } = check([file]);
+    if (refusal) { setStatus(refusal); return; }
     setStatus("正在上传…");
     const response = await fetch("/api/portrait/figures/upload", { method: "POST", headers: { "content-type": file.type || "application/octet-stream" }, body: file }).catch(() => null);
     const body = await response?.json().catch(() => null) as { ok?: boolean; code?: string } | null;

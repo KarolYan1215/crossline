@@ -4,9 +4,9 @@ import { saveEvidenceFile } from "../../../../lib/attachments";
 import { confirmBlock, confirmView, type ConfirmAnswer } from "../../../../lib/confirm";
 import { isCrossSiteWrite } from "../../../../lib/same-origin";
 import { localeFor } from "../../../../lib/locale";
+import { uploadMaxFiles, uploadTooLarge } from "../../../../lib/sources";
 
 const KINDS = new Set<ConfirmAnswer["kind"]>(["as_planned", "over", "under", "not_done"]);
-const MAX_FILES = 5;
 
 /**
  * The answer to a completion check (docs/loop-and-scout.md §3), sent from the confirm page as a form: `kind`, `minutes`, `useActivity`,
@@ -18,6 +18,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const access = await resolveAccessContext(request);
   if ("response" in access) return access.response;
   const { id } = await context.params;
+  const tooLarge = uploadTooLarge(request, access.ctx, "evidence");
+  if (tooLarge) return Response.json({ ok: false, ...tooLarge }, { status: 413 });
   const form = await request.formData().catch(() => null);
   const kind = String(form?.get("kind") ?? "") as ConfirmAnswer["kind"];
   if (!form || !KINDS.has(kind)) return Response.json({ ok: false, code: "CONFIRM_ANSWER_INVALID" }, { status: 400 });
@@ -25,7 +27,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (!view) return Response.json({ ok: false, code: "CONFIRM_NOT_FOUND" }, { status: 404 });
   const evidence: EvidenceClaimInput[] = [];
   const files = form.getAll("file").filter((entry): entry is File => entry instanceof File && entry.size > 0);
-  if (files.length > MAX_FILES) return Response.json({ ok: false, code: "ATTACHMENT_COUNT_INVALID" }, { status: 400 });
+  if (files.length > uploadMaxFiles("evidence")) return Response.json({ ok: false, code: "ATTACHMENT_COUNT_INVALID" }, { status: 400 });
   for (const file of files) {
     const saved = saveEvidenceFile({ workOrderId: view.orderId, fileName: file.name || "evidence", mediaType: file.type, buffer: Buffer.from(await file.arrayBuffer()), locale: localeFor(access.ctx) });
     if (!saved.ok) return Response.json({ ok: false, code: saved.code, message: saved.message }, { status: 400 });

@@ -178,5 +178,11 @@
 - §4 之后服务器不再开小红书浏览器，最大的一块已经去掉。这一项等下一次诊断看到实际占用再定。
 - **web 容器（550 MB、2 核）2026-11-29 内存溢出 18 次之后：** 大块活不在 web 进程里一次性做。
   - 设备镜像 `/api/device/snapshot`：304 和每分钟一次的限流都在读表之前，ETag 不读行；整份边读边发（docs/device-mode.md 「镜像」）。`/api/device/file` 从磁盘边读边发。
-  - 上传（`/api/onboarding/sources`、`/api/conversation/files`、任务步骤的 `steps/provide`）：`Content-Length` 超过一次能带的最大文件（对话导出 200 MB）加 1 MB 时，在 `request.formData()` 之前就拒（`uploadTooLarge`，413）；超过本类上限的文件不再从表单里读出来（`formFiles` 只带大小，`saveSourceFiles` 按大小拒）。托管站上按大小拒绝时，拒绝的话里加一句「大文件请在电脑上的 Crossline 里加：转写和读取在电脑上做，只上传文字。」——只在那条拒绝里，不推送、不进简报、不算待确认。各类上限没有按部署区分的机制，托管站的录音和对话导出上限没有单独调低。
+  - 上传限额（2026-11-30，照 ChatGPT / Gemini 网页版）：单个文件超过上限、或一次发送的文件个数或合计超过上限，页面在选中或拖入时就拦下，不开始上传，说出是哪个文件、上限多少；服务器按同一组数字再拒一次。数字只有一处：`packages/core/src/upload-limits.ts`（`UPLOAD_LIMITS` 按部署分两套，`UPLOAD_SURFACES` 是各入口自己更窄的限制，`checkUpload` 页面和路由共用）。
+    - 托管站（`isHostedBeta()`）：一次最多 10 个文件，单个 50 MB，一次合计 100 MB。录音（本类 100 MB）和对话导出（200 MB）在托管站因此按 50 MB 拒。
+    - 本机安装版及其他：单个文件按各类原有上限（PDF/Word 25 MB、图片 15 MB、录音 100 MB、文本 5 MB、对话导出 200 MB），一次最多 20 个，合计 500 MB。
+    - 各入口自己的限制取两者中较小的：访谈/材料 12 个、小帮手输入框 6 个、步骤补交材料 10 个、完成证据和确认页 5 个且单个 10 MB、收集附件 10 个且单个 10 MB、导入清单 1 个 8 MB、小帮手形象 1 张 8 MB、声纹录音 1 段 50 MB。一次合计不超过「个数 × 单个上限」。
+    - 页面从根布局拿到用哪一套（`UploadLimitsProvider hosted={isHostedBeta()}`，`apps/web/app/upload-limits.tsx` 的 `useUploadCheck`），不另设环境变量或设置项。访谈一次选中或拖入的散文件算一次发送；文件夹里挑出的文件一个一个发，只看单个大小。超限的单个文件剔除、其余照发；个数或合计超限则这一批都不发，输入框和完成表单保留之前已加的文件。
+    - 服务器：所有带文件的路由（`onboarding/sources`、`conversation/files`、`steps/provide`、`evidence-attachments`、`/api/confirm/[id]`、`captures/[id]/attachments`、`import/upload`、`recordings/voiceprint`）在 `request.formData()` 之前按 `Content-Length` 拒超过本入口一次合计加 1 MB 表单开销的请求（`uploadTooLarge`，413）；个数按 `uploadRules`；超过本类上限的文件不从表单里读出来（`formFiles` 只带大小，`saveSourceFiles` 按大小拒）。小帮手形象的上传路由照旧按 `FIGURE_MAX_BYTES`（同一个数）。
+    - 托管站上按大小拒绝一个会成为材料的文件（访谈/材料、输入框、步骤补交）时，拒绝的话里加一句「大文件请在电脑上的 Crossline 里加：转写和读取在电脑上做，只上传文字。」——只在那条拒绝里，不推送、不进简报、不算待确认。附件、导入、形象和声纹在电脑上的上限相同，不加这句。
   - Word 预览：托管站上已经读出文字的 .docx 按读出的文字显示，不再每次打开都用 mammoth 解包（最大 25 MB）；本机安装版照旧用 mammoth 保留排版。

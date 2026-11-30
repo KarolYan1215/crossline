@@ -1,7 +1,6 @@
 {
   "没有读到上传的内容，请重新上传。": "Nothing was read from the upload. Please upload it again.",
   "粘贴的内容太长，请分几次导入，或上传 CSV。": "The pasted text is too long. Import it in parts, or upload a CSV.",
-  "文件太大（上限 8 MB）。": "The file is too large (8 MB at most).",
   "只能导入 CSV、文本文件或截图（PNG、JPEG）。": "Only CSV, text files or screenshots (PNG, JPEG) can be imported.",
   "这像是从别处复制的一份清单。": "This looks like a list copied from somewhere else.",
   "按导入核对处理": "Review as an import",

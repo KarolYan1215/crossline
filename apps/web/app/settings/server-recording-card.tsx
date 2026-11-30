@@ -6,6 +6,7 @@ import { SegmentedControl } from "../ui/controls";
 import { SetupGuide } from "../ui/setup-guide";
 import { recordingUploadGuide } from "../../lib/setup-guides";
 import { useLocale, useT } from "../locale-context";
+import { useUploadCheck } from "../upload-limits";
 import { intlLocale, type Locale, type Translate } from "../../lib/i18n";
 
 const later = (minutes: number, t: Translate) => minutes < 60 ? t("约 {{minutes}} 分钟后", { minutes })
@@ -118,7 +119,11 @@ function VoiceprintSection({ initial }: { initial: VoiceprintState }) {
     setState(on ? { ...state, on } : { on, state: "none" });
     setNote(on ? t("已开启：上传一段只有本人说话的录音") : t("已关闭，声纹已删除"));
   };
+  const check = useUploadCheck("voiceprint");
   const upload = async (file: File) => {
+    // Over the limit it is refused here, before anything is sent.
+    const { refusal } = check([file]);
+    if (refusal) { setNote(refusal); return; }
     setBusy(true);
     const response = await fetch("/api/recordings/voiceprint", { method: "POST", body: file }).catch(() => undefined);
     const body = await response?.json().catch(() => null) as { message?: string } | null;

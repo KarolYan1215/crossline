@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef, useState, type DragEvent } from "react";
+import { UPLOAD_SURFACES } from "@crossline/core";
 import type { TaskDetail } from "../../lib/task-detail";
+import { useUploadCheck } from "../upload-limits";
 import { Sheet } from "../ui/overlay";
 import { createCommand, enqueue, nextSequence } from "../offline-queue";
 import { useT } from "../locale-context";
@@ -13,7 +15,7 @@ import { VoiceField } from "../ui/voice/voice-input";
 export type CompletionTask = Pick<TaskDetail, "id" | "title" | "intent" | "state" | "viewerId" | "workspaceId" | "evidenceChecklist" | "estimate" | "stepPlan">
   & Partial<Pick<TaskDetail, "suggestedMinutes" | "partial">>;
 
-const MAX_FILES = 5;
+const MAX_FILES = UPLOAD_SURFACES.evidence.maxFiles;
 /** What `evidence-attachments` keeps (`ALLOWED_ATTACHMENT_TYPES`): images, PDF, plain text, Markdown, CSV and JSON. */
 const ACCEPT = ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain", "text/markdown", "text/csv", "application/json"];
 const acceptable = (file: File) => ACCEPT.includes(file.type) || (!file.type && /\.(txt|md|markdown|csv|json)$/i.test(file.name));
@@ -75,13 +77,14 @@ export function TaskCompletion({ task, stepId, onDone }: {
   const leave = () => { if (onDone) onDone(); else location.reload(); };
   const finished = (opId?: string) => setReceipt(opId ? [opId] : []);
 
+  const check = useUploadCheck("evidence");
+  /** Held to the upload limits as they are added, before anything is sent: a batch that fails them together leaves the list as it was. */
   const add = (incoming: FileList | File[]) => {
     const usable = [...incoming].filter(acceptable);
-    setStatus(usable.length < [...incoming].length ? t("只接受 PDF、文本或图片文件。") : "");
-    setFiles((current) => {
-      const seen = new Set(current.map((file) => `${file.name}:${file.size}`));
-      return [...current, ...usable.filter((file) => !seen.has(`${file.name}:${file.size}`))].slice(0, MAX_FILES);
-    });
+    const seen = new Set(files.map((file) => `${file.name}:${file.size}`));
+    const screened = check([...files, ...usable.filter((file) => !seen.has(`${file.name}:${file.size}`))]);
+    setFiles(screened.files.length || !screened.refusal ? screened.files : files);
+    setStatus([usable.length < [...incoming].length ? t("只接受 PDF、文本或图片文件。") : "", screened.refusal].filter(Boolean).join(" "));
   };
   const onDrop = (event: DragEvent<HTMLElement>) => { event.preventDefault(); setOver(false); if (event.dataTransfer.files.length) add(event.dataTransfer.files); };
   const fail = (code?: string, message?: string) => { setBusy(false); setStatus(FAILURE[code ?? ""] ? t(FAILURE[code ?? ""]!) : message ?? t("未能提交，请刷新后重试。")); };

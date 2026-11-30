@@ -8,8 +8,7 @@ import { resolveAccessContext } from "../../../../../lib/access-guard";
 import { replicaFile, replicaLinked } from "../../../../../lib/replica-files";
 import { isCrossSiteWrite } from "../../../../../lib/same-origin";
 import { localeFor } from "../../../../../lib/locale";
-
-const MAX_FILES = 10;
+import { uploadMaxFiles, uploadTooLarge } from "../../../../../lib/sources";
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   if (isCrossSiteWrite(request)) return Response.json({ code: "REQUEST_FORBIDDEN" }, { status: 403 });
@@ -18,13 +17,15 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const access = await resolveAccessContext(request);
   if ("response" in access) return access.response;
   const { ctx } = access;
+  const tooLarge = uploadTooLarge(request, ctx, "capture");
+  if (tooLarge) return Response.json(tooLarge, { status: 413 });
   const capture = getStore().listCaptures(ctx.workspaceId).find((item) => item.id === id);
   if (!capture) return Response.json({ code: "CAPTURE_NOT_FOUND" }, { status: 404 });
 
   const form = await request.formData().catch(() => null);
   if (!form) return Response.json({ code: "INVALID_UPLOAD" }, { status: 400 });
   const files = form.getAll("file").filter((entry): entry is File => entry instanceof File);
-  if (!files.length || files.length > MAX_FILES) return Response.json({ code: "ATTACHMENT_COUNT_INVALID" }, { status: 400 });
+  if (!files.length || files.length > uploadMaxFiles("capture")) return Response.json({ code: "ATTACHMENT_COUNT_INVALID" }, { status: 400 });
 
   const buffers = await Promise.all(files.map(async (file) => ({
     fileName: file.name || "attachment", mediaType: file.type, buffer: Buffer.from(await file.arrayBuffer())
