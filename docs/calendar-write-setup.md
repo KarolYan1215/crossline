@@ -54,7 +54,7 @@
 
 托管版（Linux）也能用：令牌缓存在 Windows 上用 DPAPI；在 Linux 上用 `CROSSLINE_SECRET_KEY` 加密写进 `CROSSLINE_DATA_DIR` 下的密钥文件。没有 `CROSSLINE_SECRET_KEY` 时登录直接报 `GRAPH_CACHE_NEEDS_SECRET_KEY`，不会明文落盘。
 
-托管站上按账号（2026-11-29，docs/device-mode.md「Outlook 日历」）：每个工作区自己一份缓存（worker 密钥库的 `<工作区>/msal-graph-cache`），写入会话和读取会话共用它，别的账号用不到；安装版照旧整台机器一份（DPAPI 文件，或 Linux 上的 `_machine/msal-graph-cache`）。托管站的应用 id 由 `deploy/server/ensure-env.sh` 写进 `app.env`（与安装版同一个公共客户端）。写入账号在「日历」卡片上「获取登录代码」登录；连着网页版的电脑和手机上的这张卡片都转给托管站（`calendar/write-login` 不再留在本机）。读取账号在「读取的日历」卡片上「登录读取账号」登录（只在托管站，安装版仍用 `scripts/graph-add-account.ts`）。写入的规则一条不变。托管站若设了 `CROSSLINE_AUTO_PUBLISH=off`，不会自己定时写，只在点「发布」或刚登录写入账号时写。
+托管站上按账号（2026-11-29，docs/device-mode.md「Outlook 日历」）：每个工作区自己一份缓存（worker 密钥库的 `<工作区>/msal-graph-cache`），写入会话和读取会话共用它，别的账号用不到；安装版照旧整台机器一份（DPAPI 文件，或 Linux 上的 `_machine/msal-graph-cache`）。托管站的应用 id 由 `deploy/server/ensure-env.sh` 写进 `app.env`（与安装版同一个公共客户端）。写入账号在「日历」卡片上「获取登录代码」登录；连着网页版的电脑和手机上的这张卡片都转给托管站（`calendar/write-login` 不再留在本机）。读取账号在「读取的日历」卡片上「登录读取账号」登录（只在托管站，安装版仍用 `scripts/graph-add-account.ts`）。写入的规则一条不变。托管站自 2026-11-29 起不再设 `CROSSLINE_AUTO_PUBLISH=off`（本人决定，`ensure-env.sh` 删掉它），计划一变或每 10 分钟自己写。
 
 ### Entra 门户配置清单
 

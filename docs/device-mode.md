@@ -70,7 +70,7 @@
 - **网页上的读取登录。** 设置 → 日历与连接 →「读取的日历」卡片里「登录读取账号」：设备码，和写入账号的登录同一个流程（`createWriteLogin` 的 `subject: "calendar.read"`，`/api/calendar/read-login` → `/v1/calendar/read-login`，只在托管站有），授权 User.Read、Calendars.Read、Tasks.Read。登录后立即同步一次，卡片列出这个账号的日历，在网页上（手机上也行）勾选读哪几个（`calendar.sources`，托管站这个工作区自己的）。
 - **托管 worker 读。** 每轮日历同步用这个工作区自己的会话读勾选的日历（`GraphReadSource`，只读），连同订阅日历和电脑还在读的日历（下一条）一起排进计划。第一次接手一个电脑在读的账号时，勾的是电脑在读的那几个日历（`seedNewAccounts` 的 `preferred`），不是默认日历，计划里的日程不会少；键与电脑读时相同（`<账号>:<日历>`），块接得上。
 - **哪一边在读：`calendar.graph.read`。** 托管 worker 每轮记下这个工作区里能拿到读取令牌的微软账号（`[{id, username}]`，变了才写；只为写入登录、没有读取授权的账号不算）。账号设置（`ACCOUNT_SETTINGS`），所以经镜像到达电脑。读者：电脑的 `outlook_read`（不再读这些账号，全部由托管站读时不再发送）；托管站（`deviceCalendarSources` 忽略电脑发来的这些账号的日历，`applyDeviceCalendar` 不因电脑不再发它们而撤块，所以同一个日程不会出现两次，也不会被撤掉）；设置页（「Outlook 由网页版读取：<账号>」）。归属：细节。
-- **写入。** 托管站的 Graph 写入器用这个工作区自己的写入会话，写这个账号的 Crossline 日历（`calendar.write.account`），规则一条不变：只写名为 `Crossline` 的日历，只改本应用建的、本人没改过的事件，只删未来的，预览和预排块从不写。写入账号仍在「日历」卡片上用「获取登录代码」登录。注意：托管站的 `app.env` 若有 `CROSSLINE_AUTO_PUBLISH=off`（`make-env.sh` 最初写的），托管站不会自己定时写任何日历，只在点「发布」或刚登录写入账号时写。
+- **写入。** 托管站的 Graph 写入器用这个工作区自己的写入会话，写这个账号的 Crossline 日历（`calendar.write.account`），规则一条不变：只写名为 `Crossline` 的日历，只改本应用建的、本人没改过的事件，只删未来的，预览和预排块从不写。写入账号仍在「日历」卡片上用「获取登录代码」登录。托管站自 2026-11-29 起自己写（本人「去掉，自动写日历」）：`ensure-env.sh` 删掉了 `make-env.sh` 最初写的 `CROSSLINE_AUTO_PUBLISH=off`，计划一变或每 10 分钟就写，不必再点「发布」。
 - **连着网页版的电脑。** `calendar/write-login`、`calendar/read-login` 不再留在本机（`REPLICA_LOCAL_ROUTES`），读和写都转给托管站（`REPLICA_FORWARDED_READS` 管状态的 GET），所以这台电脑的页面和手机上的卡片做的是同一件事。`calendar.write.account`、`calendar.publish.failure`、`calendar.sync.failure` 一并改为账号设置：电脑页面上的「日历」卡片和待确认显示的是托管站的状态，不再是连接前本机留下的「写入未完成」。
 
 #### 电脑兜底：只在托管站还没有这个账号的读取登录时

@@ -115,3 +115,6 @@ ensure /srv/crossline/app.env CROSSLINE_SANDBOX_SHELL on
 # are not secrets. With these set, graphConfigured() is true and the calendar cards offer the sign-ins.
 ensure /srv/crossline/app.env CROSSLINE_MS_CLIENT_ID 9acb99fe-fcc7-447b-9e70-2a11781fc507
 ensure /srv/crossline/app.env CROSSLINE_MS_TENANT_ID 2ca68321-0eda-4908-88b2-424a8cb4b0f9
+# Automatic calendar writes on this site (the owner's decision of 2026-11-29, "去掉，自动写日历"): the first make-env.sh wrote
+# CROSSLINE_AUTO_PUBLISH=off, so the site wrote a calendar only on 「发布」 or right after a write sign-in. The writers' own rules are unchanged.
+drop /srv/crossline/app.env CROSSLINE_AUTO_PUBLISH
