@@ -58,7 +58,7 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
   /** A message sent while a round runs (D17): being sent, queued (with how many wait) or put into the round. */
   const [insertState, setInsertState] = useState<"" | "sending" | "queued" | "steered">("");
   const [queued, setQueued] = useState(0);
-  const [busy, setBusy] = useState<"" | "turn" | "dates" | "milestones">("");
+  const [busy, setBusy] = useState<"" | "turn" | "dates" | "milestones" | "withdraw">("");
   // Uploads run beside everything else (2026-11-22): their own count and note, never `busy`, so one finishing cannot end a turn's wait.
   const uploading = useRef(0);
   const [uploadNote, setUploadNote] = useState("");
@@ -340,6 +340,22 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
     else { setInsertState(""); setError(t("这条没有送出，可以再试一次。")); }
   };
 
+  // 「撤回」 on the person's last answer (2026-11-29, apps/worker/src/onboarding-withdraw.ts): the round leaves the interview and the ledger,
+  // the words go back into the box. Only between rounds: the worker refuses it while one runs.
+  const lastAnswer = [...messages].reverse().find((message) => message.role === "user");
+  const withdrawable = busy === "" && !background && state?.session && state.session.state !== "complete" ? lastAnswer?.seq : undefined;
+  const withdraw = async (fromSeq: number) => {
+    if (!window.confirm(t("撤回这条回答？访谈对它的回复会一起删掉，从中记下的事实、回答过的问题、画像要点也会撤回；被它覆盖掉的旧值不会恢复，已接受的里程碑、画像报告等不受影响。这段话会放回输入框。"))) return;
+    setBusy("withdraw"); setError("");
+    const response = await fetch("/api/onboarding/withdraw", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: state?.session?.id, fromSeq }) }).catch(() => undefined);
+    const body = await response?.json().catch(() => undefined) as { state?: string; text?: string; message?: string; blocker?: { message?: string } } | undefined;
+    if (body?.state === "withdrawn") { setText(body.text ?? ""); setAnswers({}); setCardAnswers(NO_CARD_ANSWERS); }
+    else setError(body?.message ?? body?.blocker?.message ?? t("没有撤回成功，可以重试。"));
+    await load();
+    setBusy("");
+  };
+
 
   if (!state) return <p className="ob-muted" role="status">{t("正在读取…")}</p>;
   const stage = open?.stage ?? state.session?.coverage.stage ?? "orientation";
@@ -372,7 +388,8 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
   /** One message of the thread; in a fold the observation shows rated (changeable), on the open round it goes once rated. */
   const renderMessage = (message: Message, folded: boolean) => {
     const turn = asTurn(message);
-    if (!turn) return <div className="ob-turn ob-user" key={message.seq} data-user-text><p>{userText(message)}</p></div>;
+    if (!turn) return <div className="ob-turn ob-user" key={message.seq} data-user-text><p>{userText(message)}</p>
+      {message.seq === withdrawable && <button type="button" className="ob-btn ob-quiet ob-withdraw" onClick={() => void withdraw(message.seq)}>{t("撤回")}</button>}</div>;
     const latest = message.seq === messages.at(-1)?.seq;
     return <div className="ob-turn ob-assistant" key={message.seq}>
       <p className="gen">{turn.reply}</p>

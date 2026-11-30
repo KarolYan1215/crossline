@@ -473,3 +473,6 @@ html:has(.ob-page){background:var(--ds-bg)}/* The profile module's cards (flow v
 .ob-readings{display:grid;gap:4px;padding:8px 10px;border-left:3px solid var(--ds-line)}
 .ob-readings ul{margin:0;padding:0;list-style:none;display:grid;gap:2px;font-size:13px}
 .ob-readings li{display:flex;justify-content:space-between;gap:8px}
+/* 「撤回」 on the last answer (2026-11-29): a quiet link under the bubble, in its own colour. */
+.ob3 .ob-user .ob-withdraw{display:block;margin:4px 0 0 auto;padding:0 2px;min-height:0;border:0;background:transparent !important;color:inherit !important;font-size:12px;text-decoration:underline;text-underline-offset:2px;opacity:.85}
+@media (pointer:coarse){.ob3 .ob-user .ob-withdraw{min-height:44px;padding:0 10px}}

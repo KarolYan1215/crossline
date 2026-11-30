@@ -52,7 +52,9 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
   /** `thread/fork` fails (the parent's rollout is gone), so the runner has to start a thread of its own. */
   forkFails?: boolean;
   /** `thread/inject_items` fails (an older runtime), so the runner has to send its note inline. */
-  injectFails?: boolean } = {}): {
+  injectFails?: boolean;
+  /** `thread/revert` is refused (an unpaginated thread, or a runtime without it), so the caller has to rebuild the thread. */
+  revertFails?: boolean } = {}): {
   rpc: JsonLineRpcClient;
   turns: () => number;
   /** The first text part of each turn (a fresh run's: the Skill named and its input). */
@@ -80,6 +82,8 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
   steers: () => Array<Record<string, unknown>>;
   /** The developer messages the runner added with `thread/inject_items`, in order. */
   injected: () => Array<{ threadId: string; text: string }>;
+  /** The `thread/revert` parameters the runner sent, in order (refused ones included). */
+  reverts: () => Array<Record<string, unknown>>;
 } {
   const unsubscribed: string[] = [];
   const resumes: string[] = [];
@@ -88,6 +92,7 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
   const turnParams: Array<Record<string, unknown>> = [];
   const steers: Array<Record<string, unknown>> = [];
   const injected: Array<{ threadId: string; text: string }> = [];
+  const reverts: Array<Record<string, unknown>> = [];
   // What a thread was given since its last turn: `prompts()` shows it ahead of that turn's prompt, as what the model newly saw.
   const unseen = new Map<string, string[]>();
   let compactions = 0;
@@ -156,6 +161,13 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
       queueMicrotask(() => rpc.receiveLine(JSON.stringify({ id: request.id, error: { code: -32601, message: "method not found: thread/inject_items" } })));
       return;
     }
+    if (request.method === "thread/revert") {
+      reverts.push(request.params ?? {});
+      if (options.revertFails) {
+        queueMicrotask(() => rpc.receiveLine(JSON.stringify({ id: request.id, error: { code: -32600, message: "thread/revert only supports paginated threads" } })));
+        return;
+      }
+    }
     if (request.method === "turn/interrupt") {
       interrupts += 1;
       if (options.completeOnInterrupt) queueMicrotask(() => rpc.receiveLine(JSON.stringify({ method: "turn/completed",
@@ -174,6 +186,7 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
       : request.method === "thread/loaded/list" ? { data: startedThreads.filter((id) => !options.lostThreads?.includes(id) && !options.unloadedThreads?.includes(id)), nextCursor: null }
       : request.method === "thread/resume" ? { thread: { id: String(request.params?.threadId) }, approvalPolicy: "untrusted", sandbox: { type: "readOnly" }, instructionSources: [], ...(options.threadResponse ?? {}) }
       : request.method === "thread/compact/start" ? {}
+      : request.method === "thread/revert" ? { thread: { id: String(request.params?.threadId), turns: [] }, turnsBackwardsCursor: null, itemsBackwardsCursor: null }
       : request.method === "thread/start" || request.method === "thread/fork"
         ? { thread: { id: threadId }, approvalPolicy: "untrusted", sandbox: { type: "readOnly" }, instructionSources: [], ...(options.threadResponse ?? {}) }
         : request.method === "turn/steer" ? { turnId: String(request.params?.expectedTurnId ?? "") }
@@ -253,7 +266,7 @@ export function fakeRuntime(answers: Answer[], skillName: string | string[], opt
   });
   return { rpc, turns: () => turns, prompts: () => prompts, inputs: () => inputs, interrupts: () => interrupts, threadStarts: () => starts, forks: () => forks, configCalls: () => configCalls,
     unsubscribed: () => unsubscribed, resumes: () => resumes, resumeParams: () => resumeParams, calls: () => calls,
-    turnParams: () => turnParams, steers: () => steers, injected: () => injected };
+    turnParams: () => turnParams, steers: () => steers, injected: () => injected, reverts: () => reverts };
 }
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures");

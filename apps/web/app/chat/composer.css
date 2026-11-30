@@ -39,6 +39,8 @@
 .conversation-log{margin:0;padding:0;list-style:none;display:grid;gap:8px;align-content:start}
 .conversation-person p{margin:0;justify-self:end;max-width:90%;padding:6px 10px;background:var(--chalk);font-size:13px;white-space:pre-wrap}
 .conversation-person{display:grid}
+.conversation-withdraw{justify-self:end;font-size:12px;padding:0 4px;min-height:0;border:0;color:var(--graphite);text-decoration:underline;text-underline-offset:2px}
+@media (pointer:coarse){.conversation-withdraw{min-height:44px;padding:0 10px}}
 .conversation-reply{display:grid;gap:6px;font-size:13px;line-height:1.5}
 .conversation-reply>.gen p{margin:0}
 .conversation-card{display:grid;gap:6px;padding:8px;border-left:3px solid var(--ink);background:var(--chalk)}

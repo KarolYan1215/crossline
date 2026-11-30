@@ -148,6 +148,31 @@ export function Conversation({ variant, placeholder, page, threadId, onSent }: {
     for (const name of PENDING_EVENTS) window.dispatchEvent(new Event(name));
   };
 
+  // 「撤回」 on the person's last line (2026-11-29): what its reply did is undone, the line and the reply leave, the words go back into the box.
+  const [refill, setRefill] = useState<{ text: string; key: number }>();
+  const lastLine = [...messages].reverse().find((message) => message.role === "person");
+  const withdrawable = !working && !reviewing && lastLine ? lastLine.id : undefined;
+  const withdraw = async (id: string) => {
+    if (!window.confirm(t("撤回这句话？它的回复会一起删掉，回复已经做了的事会撤销；这句话放回输入框。"))) return;
+    setStatus("");
+    const response = await fetch("/api/conversation/withdraw", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messageId: id }) })
+      .catch(() => undefined);
+    const body = await response?.json().catch(() => undefined) as { ok?: boolean; text?: string; code?: string; blocking?: string[] } | undefined;
+    if (!body?.ok) {
+      setStatus(body?.code === "WITHDRAW_NOT_UNDOABLE" ? t("这句话的回复做了撤销不了的事，没有撤回：{{items}}", { items: (body.blocking ?? []).join("；") })
+        : body?.code === "WITHDRAW_RUNNING" ? t("回复还在写，写完再撤回。") : t("没有撤回成功，可以重试。"));
+      return;
+    }
+    setMessages((list) => {
+      const at = list.findIndex((message) => message.id === id);
+      const reply = list.slice(at + 1).find((message) => message.role === "assistant")?.id;
+      return list.filter((message) => message.id !== id && message.id !== reply);
+    });
+    setRefill({ text: body.text ?? "", key: Date.now() });
+    for (const name of PENDING_EVENTS) window.dispatchEvent(new Event(name));
+    void load();
+  };
+
   // Today's box shows the latest exchange only; the panel shows the day; a task's entry shows what was said from its page.
   // Reminders that ask nothing are the bell's (notice-bell.tsx); Today's box keeps to what was said and what wants an answer.
   const shown = variant === "inline" ? lastExchange(messages.filter((message) => message.role !== "nudge" || !isReminderKind(message.card?.nudgeKind)))
@@ -155,9 +180,11 @@ export function Conversation({ variant, placeholder, page, threadId, onSent }: {
     : variant === "block" && page ? lastExchange(fromPage(messages, page)) : messages;
   // On a page (Today, the return page) a long reply is held to three lines; the full conversation shows it whole.
   const item = (message: MessageView) => <MessageItem key={message.id} message={message} onUpdate={update} choices={choices} compact={variant === "inline" || variant === "block"}
-    fresh={fresh.has(message.id)} showSteps={variant === "thread" || variant === "panel"} />;
+    fresh={fresh.has(message.id)} showSteps={variant === "thread" || variant === "panel"}
+    {...(message.id === withdrawable ? { onWithdraw: () => void withdraw(message.id) } : {})} />;
   if (variant === "task" || variant === "block") return <div className="conversation" data-variant={variant}>
-    <Composer mode="capture" busy={busy} placeholder={t(placeholder ?? "对该任务的指令或问题：改截止、这一步做完了、记进度、推迟、讲解某一步…")} onSubmit={submit}>
+    <Composer mode="capture" busy={busy} placeholder={t(placeholder ?? "对该任务的指令或问题：改截止、这一步做完了、记进度、推迟、讲解某一步…")} onSubmit={submit}
+      {...(refill ? { refill } : {})}>
       {busy && <small className="muted composer-status" role="status">{t("正在理解…")}</small>}
       {status && <small className="muted composer-status" role="status">{status}</small>}
     </Composer>
@@ -171,7 +198,7 @@ export function Conversation({ variant, placeholder, page, threadId, onSent }: {
     </ol>}
     <Composer mode="capture" busy={busy} placeholder={t(placeholder ?? "任务、改期、回答待决、撤销、日程、问题……一句话即可")}
       {...(placeholder ? {} : { shortPlaceholder: t("一句话：任务、改期、问题……") })} onSubmit={submit}
-      takeShare={variant === "inline"}>
+      takeShare={variant === "inline"} {...(refill ? { refill } : {})}>
       {busy && <small className="muted composer-status" role="status">{t("正在理解…")}</small>}
       {status && <small className="muted composer-status" role="status">{status}</small>}
     </Composer>
@@ -198,12 +225,13 @@ function lastExchange(messages: MessageView[]): MessageView[] {
   return index < 0 ? messages.slice(-1) : messages.slice(index);
 }
 
-function MessageItem({ message, onUpdate, choices, compact = false, fresh = false, showSteps = false }: { message: MessageView; onUpdate: (message: MessageView) => void;
-  choices: CardChoices | null; compact?: boolean; fresh?: boolean; showSteps?: boolean }) {
+function MessageItem({ message, onUpdate, choices, compact = false, fresh = false, showSteps = false, onWithdraw }: { message: MessageView; onUpdate: (message: MessageView) => void;
+  choices: CardChoices | null; compact?: boolean; fresh?: boolean; showSteps?: boolean; onWithdraw?: () => void }) {
   const { avatar } = useHelper();
   const t = useT();
   const [receiptGone, setReceiptGone] = useState(false);
-  if (message.role === "person") return <li className="conversation-person"><p>{message.text}</p></li>;
+  if (message.role === "person") return <li className="conversation-person"><p>{message.text}</p>
+    {onWithdraw && <button type="button" className="text-button conversation-withdraw" onClick={onWithdraw}>{t("撤回")}</button>}</li>;
   // A one-shot card that is done or answered vanishes (2026-11-10): a moment's receipt when it settled just now, nothing when it was
   // settled before; what it did stays in 今日操作.
   const settled = message.card ? vanishes(message.card) : false;

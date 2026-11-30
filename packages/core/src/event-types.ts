@@ -36,7 +36,7 @@ export const EVENT_CHANGES = {
   "milestone_relation.changed": ["checked", "decided", "proposed", "refuted", "removed"],
   "milestone.changed": ["created", "kept_parked", "overdue", "overdue_resolved", "parked", "retrospective", "revised", "risk_accepted", "risk_reviewed", "unparked"],
   "model.changed": ["provider_changed", "provider_conformance"],
-  "onboarding.changed": ["dates_unrecorded", "finish_requested", "round_edited", "unrecorded"],
+  "onboarding.changed": ["dates_unrecorded", "finish_requested", "round_edited", "unrecorded", "withdrawn"],
   "opportunity.changed": ["apply_self", "confirmed", "form_blocked", "form_confirmed", "form_continued", "form_fallback", "form_opened", "form_page", "form_previewed", "form_queued", "form_ready_to_submit", "form_receipt_asked", "form_session_lost", "form_started", "form_stopped", "form_submit_clicked", "form_submitted", "milestone_written", "needs_derived", "outcome", "result", "watch_state"],
   "plan.changed": ["approved", "change_archived", "explained", "reality_changed", "version_archived", "week_committed"],
   "portrait.changed": ["blocked", "gap_rewritten", "requested", "written"],
