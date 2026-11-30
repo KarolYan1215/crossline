@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { checkUpload, uploadProblemText } from "@crossline/core";
 import { resolveAccessContext } from "../../../../lib/access-guard";
 import { dataDirectory } from "../../../../lib/crossline";
+import { isHostedBeta } from "../../../../lib/hosting";
 import { tOf } from "../../../../lib/locale";
 import { isCrossSiteWrite } from "../../../../lib/same-origin";
 import { serviceProxy } from "../../../../lib/service-proxy";
+import { uploadTooLarge } from "../../../../lib/sources";
 
 const TEXT_MAX = 1_000_000;
-const FILE_MAX = 8_000_000;
 
 /** PNG, JPEG, GIF or WebP by its opening bytes; never by the name or type the browser sent. */
 function imageExtension(bytes: Uint8Array): string | undefined {
@@ -30,6 +32,8 @@ export async function POST(request: Request) {
   const access = await resolveAccessContext(request);
   if ("response" in access) return access.response;
   const t = tOf(access.ctx);
+  const tooLarge = uploadTooLarge(request, access.ctx, "import");
+  if (tooLarge) return Response.json({ ok: false, blocker: tooLarge }, { status: 413 });
   const form = await request.formData().catch(() => null);
   const refuse = (message: string) => Response.json({ ok: false, blocker: { code: "IMPORT_UPLOAD_INVALID", message } }, { status: 400 });
   if (!form) return refuse(t("没有读到上传的内容，请重新上传。"));
@@ -43,7 +47,8 @@ export async function POST(request: Request) {
     if (text.length > TEXT_MAX) return refuse(t("粘贴的内容太长，请分几次导入，或上传 CSV。"));
     kind = "text"; bytes = new TextEncoder().encode(text); extension = "txt";
   } else if (file instanceof File) {
-    if (file.size > FILE_MAX) return refuse(t("文件太大（上限 8 MB）。"));
+    const tooLarge = checkUpload([file], "import", isHostedBeta()).problems;
+    if (tooLarge.length) return refuse(uploadProblemText(tooLarge, t));
     bytes = new Uint8Array(await file.arrayBuffer());
     name = file.name.replace(/\.[^.]+$/, "").slice(0, 60);
     const image = imageExtension(bytes);

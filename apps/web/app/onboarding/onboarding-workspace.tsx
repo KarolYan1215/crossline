@@ -21,6 +21,7 @@ import { QuotaNotice } from "./quota-notice";
 import { withLink } from "./rich-text";
 import { tFor } from "../../lib/i18n";
 import { useLocale } from "../locale-context";
+import { useUploadCheck } from "../upload-limits";
 import { VoiceField } from "../ui/voice/voice-input";
 import { ModelPicker } from "./model-picker";
 import { cardsOf, foldThread } from "./round-fold";
@@ -61,6 +62,7 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
   const [busy, setBusy] = useState<"" | "turn" | "dates" | "milestones" | "withdraw">("");
   // Uploads run beside everything else (2026-11-22): their own count and note, never `busy`, so one finishing cannot end a turn's wait.
   const uploading = useRef(0);
+  const checkUpload = useUploadCheck("sources");
   const [uploadNote, setUploadNote] = useState("");
   const [researching, setResearching] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -228,7 +230,10 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
       .then((response) => response.json() as Promise<{ ok?: boolean; keep?: string[]; why?: string }>).catch(() => undefined);
     if (folders.length) setUploadNote(t("正在挑选文件夹里值得读的文件…"));
     const chosen = await Promise.all(folders.map((folder) => chooseFromFolder(folder, screen)));
-    const all = [...loose, ...chosen.flatMap((choice) => choice.files)];
+    // The upload limits, before anything is sent: the loose files of one pick or drop are one send, a folder's go one a request.
+    const { files: all, refusal } = checkUpload(loose, chosen.flatMap((choice) => choice.files));
+    if (refusal) setError(refusal);
+    if (!all.length) { setUploadNote(""); return; }
     const left = chosen.reduce((sum, choice) => ({ credentials: sum.credentials + choice.left.credentials, sensitive: sum.sensitive + choice.left.sensitive,
       skipped: sum.skipped + choice.left.skipped, screened: sum.screened + choice.left.screened }), { credentials: 0, sensitive: 0, skipped: 0, screened: 0 });
     uploading.current += 1;
@@ -253,8 +258,8 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
       ...(left.skipped ? [t("{{count}} 个读不了或在隐藏、依赖目录里", { count: left.skipped })] : []),
       ...chosen.map((choice) => choice.why).filter(Boolean)
     ].join(t("；")));
-    if (failed.length) setError([t("{{count}} 个文件没有上传：", { count: failed.length }), failed.slice(0, 3).map((item) => item.refused ?? item.file.name).join(t("；"))].join(""));
-    else if (outcomes.some((item) => item.deferred)) setError(t("文件已保存，但后台还没读取它（worker 没有运行）。"));
+    if (failed.length) setError([refusal, [t("{{count}} 个文件没有上传：", { count: failed.length }), failed.slice(0, 3).map((item) => item.refused ?? item.file.name).join(t("；"))].join("")].filter(Boolean).join(" "));
+    else if (outcomes.some((item) => item.deferred)) setError([refusal, t("文件已保存，但后台还没读取它（worker 没有运行）。")].filter(Boolean).join(" "));
     // The same model that interviews you reads what you added, in its next turn: it says what it found, asks about what it cannot tell,
     // and returns the dates the files state. On the materials step (no conversation yet) the person adds everything first and starts the
     // interview themselves; while a round runs, the next one reads the files.

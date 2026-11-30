@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
+import { ATTACHMENT_SIZE_LIMIT, uploadProblemText } from "@crossline/core";
 import type { CrosslineStore } from "@crossline/db";
 import { tFor, type Locale } from "./i18n";
 
@@ -25,8 +26,6 @@ export function attachmentMediaType(mediaType: string, fileName: string): string
   if (mediaType && mediaType !== "application/octet-stream") return mediaType;
   return BY_EXTENSION[fileName.toLowerCase().split(".").at(-1) ?? ""] ?? mediaType;
 }
-
-const MAX_BYTES = 10 * 1024 * 1024;
 
 export function attachmentsRoot(captureId: string): string {
   return path.resolve(PROJECT_ROOT, ".crossline-attachments", captureId);
@@ -62,7 +61,8 @@ function writeAttachmentFiles(root: string, files: Array<{ fileName: string; med
     const mediaType = attachmentMediaType(file.mediaType, file.fileName);
     const ext = ALLOWED_ATTACHMENT_TYPES[mediaType];
     if (!ext) return { ok: false, code: "ATTACHMENT_TYPE_NOT_ALLOWED", message: t("不支持的文件类型：{{type}}", { type: file.mediaType || t("未知") }) };
-    if (file.buffer.byteLength > MAX_BYTES) return { ok: false, code: "ATTACHMENT_TOO_LARGE", message: t("单个文件不能超过 10MB。") };
+    if (file.buffer.byteLength > ATTACHMENT_SIZE_LIMIT) return { ok: false, code: "ATTACHMENT_TOO_LARGE",
+      message: uploadProblemText([{ kind: "file", name: file.fileName, limitBytes: ATTACHMENT_SIZE_LIMIT, onComputer: false }], t) };
     const target = path.resolve(root, `${randomUUID()}.${ext}`);
     const relative = path.relative(root, target);
     if (relative.startsWith("..") || path.isAbsolute(relative)) {

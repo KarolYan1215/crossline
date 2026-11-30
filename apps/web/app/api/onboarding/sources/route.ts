@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
 import { resolveAccessContext } from "../../../../lib/access-guard";
 import { isCrossSiteWrite } from "../../../../lib/same-origin";
-import { formFiles, uploadSources, uploadTooLarge } from "../../../../lib/sources";
+import { formFiles, uploadMaxFiles, uploadSources, uploadTooLarge } from "../../../../lib/sources";
 import { getStore } from "../../../../lib/crossline";
-
-const MAX_FILES = 12;
 
 /**
  * Files the person gives the interview. They are stored first and read second: the upload is answered
@@ -17,12 +15,12 @@ export async function POST(request: Request) {
   const access = await resolveAccessContext(request);
   if ("response" in access) return access.response;
   const { ctx } = access;
-  const tooLarge = uploadTooLarge(request, ctx);
+  const tooLarge = uploadTooLarge(request, ctx, "sources");
   if (tooLarge) return NextResponse.json({ ok: false, ...tooLarge, refused: [] }, { status: 413 });
   const form = await request.formData().catch(() => null);
   if (!form) return NextResponse.json({ ok: false, code: "INVALID_UPLOAD" }, { status: 400 });
   const files = form.getAll("file").filter((entry): entry is File => entry instanceof File);
-  if (!files.length || files.length > MAX_FILES) return NextResponse.json({ ok: false, code: "SOURCE_COUNT_INVALID" }, { status: 400 });
+  if (!files.length || files.length > uploadMaxFiles("sources")) return NextResponse.json({ ok: false, code: "SOURCE_COUNT_INVALID" }, { status: 400 });
   const projectId = typeof form.get("projectId") === "string" ? String(form.get("projectId")) : "";
   if (projectId && !getStore().listProjects(ctx.workspaceId, { includeArchived: true }).some((project) => project.id === projectId)) {
     return NextResponse.json({ ok: false, code: "PROJECT_NOT_FOUND" }, { status: 404 });

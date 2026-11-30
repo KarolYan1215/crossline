@@ -7,6 +7,7 @@ import { SetupGuide } from "../ui/setup-guide";
 import { IMPORT_GUIDE } from "../../lib/setup-guides";
 import { ImportReview } from "./import-review";
 import { VoiceField } from "../ui/voice/voice-input";
+import { useUploadCheck } from "../upload-limits";
 
 type View = { sources: ImportSource[]; batches: ImportBatch[]; lines: Array<{ id: string; label: string }> };
 type Answer = { ok?: boolean; batchId?: string; items?: number; databases?: Array<{ id: string; title: string }>; blocker?: { message?: string } };
@@ -25,6 +26,7 @@ export function ImportCard({ compact, onChanged }: { compact?: boolean; onChange
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const check = useUploadCheck("import");
   const [reviewing, setReviewing] = useState<string>();
 
   const load = useCallback(async () => {
@@ -110,7 +112,9 @@ export function ImportCard({ compact, onChanged }: { compact?: boolean; onChange
         <button type="button" className="secondary-button" disabled={busy || !pasted.trim()} onClick={() => { const form = new FormData(); form.set("text", pasted); void upload(form); }}>{t("导入粘贴的清单")}</button>
         <label className="secondary-button import-file">
           <input type="file" hidden accept=".csv,.txt,.md,image/png,image/jpeg,image/webp" disabled={busy}
-            onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; const form = new FormData(); form.set("file", file); void upload(form); }} />
+            onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
+              const { refusal } = check([file]); if (refusal) { setMessage(refusal); return; }
+              const form = new FormData(); form.set("file", file); void upload(form); }} />
           {t("上传 CSV 或截图")}</label>
       </div>
     </div>

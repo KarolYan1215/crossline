@@ -1,7 +1,7 @@
 import "server-only";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { FIGURE_FILE, figureVersionOf, nextUploadedFigureFile, PORTRAIT_FIGURE_SETTING, type AccessContext } from "@crossline/core";
+import { FIGURE_FILE, figureVersionOf, nextUploadedFigureFile, PORTRAIT_FIGURE_SETTING, UPLOAD_SURFACES, type AccessContext } from "@crossline/core";
 import { dataDirectory, getStore } from "./crossline";
 import { withUndo } from "./undo";
 import { isLocalInstall } from "./install-mode";
@@ -15,8 +15,8 @@ import { tOf } from "./locale";
 export type Figure = { file: string; at: string };
 export type FigureEntry = Figure & { kind: "drawn" | "uploaded"; version: number; latest: boolean; current: boolean };
 
-/** Figures larger than this are not taken (a drawn one is about 1.3 MB). */
-export const FIGURE_MAX_BYTES = 8 * 1024 * 1024;
+/** Figures larger than this are not taken (a drawn one is about 1.3 MB); the page checks the same before it sends (`UPLOAD_SURFACES`). */
+export const FIGURE_MAX_BYTES = UPLOAD_SURFACES.figure.fileBytes;
 
 export function figureFolder(workspaceId: string): string {
   return path.join(dataDirectory(), "portrait", workspaceId.replace(/[^a-zA-Z0-9_-]/g, "_"));

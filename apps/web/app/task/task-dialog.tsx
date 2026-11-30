@@ -31,6 +31,7 @@ import { useLocale, useT } from "../locale-context";
 import { dayText, minutesText, shortDate } from "./format";
 import { handOff } from "./handoff";
 import { VoiceField } from "../ui/voice/voice-input";
+import { useUploadCheck } from "../upload-limits";
 
 const SMALL = { ...ICON, size: 14 } as const;
 const post = (path: string, body: unknown) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
@@ -224,9 +225,11 @@ function ProvideBox({ workOrderId, step, onStatus }: { workOrderId: string; step
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const t = useT();
+  // Held to the upload limits as they are picked and again on 上传, before anything is sent: only what passes goes.
+  const check = useUploadCheck("provide");
   const upload = async () => {
-    const files = [...(input.current?.files ?? [])];
-    if (!files.length) { onStatus(t("还没有选文件")); return; }
+    const { files, refusal } = check(input.current?.files ?? []);
+    if (!files.length) { onStatus(refusal || t("还没有选文件")); return; }
     setBusy(true); onStatus(t("上传中…"));
     const form = new FormData();
     form.set("stepId", step.id);
@@ -249,7 +252,8 @@ function ProvideBox({ workOrderId, step, onStatus }: { workOrderId: string; step
     <span>
       <span className="muted">{t(checking ? "系统正在已有文件和网上查找这份材料，找到就不用提交；手里有也可以直接上传。"
         : "已有文件和网上都没找到。用到这份材料的教程和助手准备，在提交或说明没有之后才生成。")}</span>
-      <input ref={input} type="file" multiple aria-label={t("上传：{{name}}", { name: step.deliverable || step.title })} disabled={busy} />
+      <input ref={input} type="file" multiple aria-label={t("上传：{{name}}", { name: step.deliverable || step.title })} disabled={busy}
+        onChange={(event) => { const { refusal } = check(event.target.files ?? []); if (refusal) onStatus(refusal); }} />
       <span className="step-provide-actions">
         <button type="button" className="secondary-button" disabled={busy} onClick={() => void upload()}>{t("上传")}</button>
         <button type="button" className="text-button" disabled={busy} onClick={() => void none()}>{t("没有")}</button>
