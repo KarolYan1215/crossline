@@ -1,0 +1,12 @@
+{
+  "code": 0,
+  "success": true,
+  "msg": "成功",
+  "data": {
+    "guest": true,
+    "user_id": "6900000000000000000guest",
+    "red_id": "",
+    "nickname": "",
+    "images": ""
+  }
+}

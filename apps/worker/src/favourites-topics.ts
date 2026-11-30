@@ -61,7 +61,10 @@ export function createTopicClassifier(store: CrosslineStore, cwd: string, getCli
         const ids = Object.keys(listed).filter((id) => !done.has(id)).slice(0, TITLES_PER_RUN);
         if (!ids.length) break;
         const context: FavouriteTopicsContext = { version: "crossline.favourite-topics.v1",
-          lines: linePacks(store, workspaceId).filter((pack) => pack.kind === "identity").map((pack) => ({ id: pack.id, name: pack.label, goal: "" })),
+          // Each line's long-term goals as the ledger holds them now, so topics are named and ordered by what the lines are about today
+          // (the goal was sent empty, so the model named topics from the titles and a line's label alone).
+          lines: linePacks(store, workspaceId).filter((pack) => pack.kind === "identity")
+            .map((pack) => ({ id: pack.id, name: pack.label, goal: (pack.goals?.length ? pack.goals : pack.goal ? [pack.goal] : []).join("；") })), // i18n-ignore: model-facing
           existing: [...plan.topics].sort((a, b) => b.notes.length - a.notes.length).map((topic) => ({ name: topic.name, why: topic.why, count: topic.notes.length })),
           titles: ids.map((id, index) => ({ n: index + 1, title: listed[id]!.title || "（无标题）", author: listed[id]!.author ?? "", type: listed[id]!.type })) };
         const result = await runCodexSkill<FavouriteTopicsAnswer>(client, context, { skillName: TOPICS_SKILL, cwd, outputSchema: FAVOURITE_TOPICS_SCHEMA as unknown as Record<string, unknown>,
@@ -120,6 +123,10 @@ export function favouritesTopicStep(store: CrosslineStore, workspaceId: string, 
     sortThen();
     return { state: "blocked", code: "TOPICS_SORTING", message: t("正在按标题把已列出的 {{count}} 条收藏分成话题（不访问小红书）。", { count: unsorted.length }) };
   }
+  // A reading that ended needing a login is not started again by the tick: on the person's computer that opened a logged-out window
+  // every quarter hour through the night. The person's 「立即运行」 starts it (and the login is done in its window).
+  if (!options.manual && favouritesLoginWaiting(store, workspaceId, record.id))
+    return { state: "blocked", code: "LOGIN_NEEDED", message: t("等本人重新登录小红书后再读。") };
   // 1. The list, for its titles: once at the start, and again each week by night for what was saved since.
   const stale = !ledger.listedAt || now.getTime() - Date.parse(ledger.listedAt) > LIST_REFRESH_DAYS * 86_400_000;
   if (!ledger.listedAt || (stale && clock.inWindow)) {
@@ -155,6 +162,19 @@ export function favouritesTopicStep(store: CrosslineStore, workspaceId: string, 
       }
       organiseTopics(store, workspaceId, record, runFree, collectFolder(collector.outputRoot, record.id), result, new Date());
     } });
+}
+
+/**
+ * The last reading of this workflow ended needing a login (`collect` `result` login or no_profile) and no login was recorded since: read
+ * from the run's own event, so nothing new is stored. A run the person starts clears it by ending otherwise.
+ */
+export function favouritesLoginWaiting(store: CrosslineStore, workspaceId: string, workflowId: string): boolean {
+  const last = store.listEvents(workspaceId, { type: "job.ran", job: "collect", state: "done", entityId: workflowId })
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
+  const result = (last?.payload as { result?: string } | undefined)?.result;
+  if (!last || (result !== "login" && result !== "no_profile")) return false;
+  return !store.listEvents(workspaceId, { type: "person.decided", subject: "skill.grown", decision: "logged_in", entityId: workflowId })
+    .some((event) => event.createdAt > last.createdAt);
 }
 
 /** Every tick: the step for each favourites workflow in topic mode that is on. */

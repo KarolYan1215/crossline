@@ -622,6 +622,8 @@ export const currentFavouritesCollector = (): FavouritesCollector | undefined =>
 export type FavouritesJob = Pick<CollectOptions, "listOnly" | "targets" | "gapMs" | "deadline" | "mode" | "now"> & { after?: (result: CollectResult) => void };
 /** Times one run may move from the server's browser to the person's computer (and back, if it went away) between two notes. */
 const HANDOVERS_PER_RUN = 3;
+/** The node hub's codes for a computer that went away mid-call (node/hub.ts). */
+const NODE_LINK_LOST = /\bNODE_(DISCONNECTED|BROWSER_TIMEOUT)\b/;
 /** Collections under way, by workspace and workflow: a second start waits (`COLLECTING` is a hold code). */
 const collecting = new Map<string, Promise<void>>();
 /** Resolves when the workflow's collection (and the hand-over to the assistant) is over; for tests and the trial script. */
@@ -708,8 +710,16 @@ export function startFavouritesRun(store: CrosslineStore, workspaceId: string, r
         finally { await driver.close(); }
       }
       collector.memory?.release();
+      // The computer went to sleep or lost its connection: our side broke, not the site, so nothing is held and the next tick goes on
+      // from the ledger (it held a failed run until the person pressed 「立即运行」, so one night's sleep stopped the reading for good).
+      if (node && result.state === "failed" && NODE_LINK_LOST.test(result.message ?? "")) {
+        log({ type: "collect.node_lost", workspaceId, id: record.id, host: node.host, read: result.read.length, message: result.message });
+        result = { ...result, state: "offline" };
+      }
+      if (node) lastHost = node.host;
       return result;
     };
+    let lastHost: string | undefined;
     const switchable = Boolean(plan.targets) && !plan.listOnly;
     let result = await stretch(collector.nodeBrowser?.(workspaceId), switchable);
     for (let switches = 1; result.state === "handover"; switches += 1) {
@@ -742,7 +752,13 @@ export function startFavouritesRun(store: CrosslineStore, workspaceId: string, r
       ? t("「{{summary}}」读取时小红书返回了安全验证或限流（{{trigger}}），已立刻停下并关闭浏览器，不会自己重试。本人确认没问题后，在设置里点「立即运行」继续。{{read}}", { summary, trigger: result.trigger, read: readSoFar })
       : t("「{{summary}}」读取时小红书返回了安全验证或限流，已立刻停下并关闭浏览器，不会自己重试。本人确认没问题后，在设置里点「立即运行」继续。{{read}}", { summary, read: readSoFar }),
       "workflow_done", `check:${record.id}:${taskId}`, toSettings);
-    if (result.state === "login" || result.state === "no_profile") sayToPerson(store, workspaceId, read
+    // On the person's computer the login is done in its own window, at a run the person starts (a hosted server has no 「登录」 for it);
+    // automatic runs wait for that (`favouritesLoginWaiting`), so this is said once.
+    if ((result.state === "login" || result.state === "no_profile") && lastHost) sayToPerson(store, workspaceId,
+      t("「{{summary}}」要在电脑「{{host}}」上重新登录小红书：{{why}}在这之前不会自动再读。本人在那台电脑旁时，在工作流页点「立即运行」，在电脑上弹出的小红书窗口里登录，再在 Crossline 里点「已在电脑上完成」。{{read}}",
+        { summary, host: lastHost, why: result.message ?? "", read: readSoFar }),
+      "workflow_login", `login:${record.id}:${day}`, [{ label: t("去看工作流"), href: `/automation/${encodeURIComponent(record.id)}` }]);
+    else if (result.state === "login" || result.state === "no_profile") sayToPerson(store, workspaceId, read
       ? t("「{{summary}}」需要登录小红书（本次已读 {{count}} 条，照常整理）。请在设置里点「登录」，登录后点「登录完成」，再点「立即运行」。", { summary, count: read })
       : t("「{{summary}}」需要登录小红书。请在设置里点「登录」，登录后点「登录完成」，再点「立即运行」。", { summary }),
       "workflow_login", `login:${record.id}:${day}`, [{ label: t("去登录"), href: loginHref(record.id) }]);

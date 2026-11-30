@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   NOTE_GONE_TEXT, XHS_COLLECT_PATH, XHS_FEED_PATH, XHS_HOME, XHS_SELF_PATH, judgeXhsApi, notesFromLinks, noteFromDom, parseCollectPage, parseFeedResponse,
-  parseInitialStateNote, selfIdFromResponse, workflowAccess, xhsCaptured, xhsFavouritesUrl, xhsNoteUrl, type GrownSkillRecord, type ListedNote, type NoteDetail,
+  parseInitialStateNote, selfIdFromResponse, workflowAccess, xhsGuest, xhsCaptured, xhsFavouritesUrl, xhsNoteUrl, type GrownSkillRecord, type ListedNote, type NoteDetail,
   type WorkflowAccess
 } from "@crossline/core";
 import type { CrosslineStore } from "@crossline/db";
@@ -158,7 +158,9 @@ export function writeNoteFile(folder: string, note: NoteFile): void {
 export type CollectResult = {
   /** `memory`: the run stopped itself at the memory line (or found no room to open the browser); nothing broke, the next run continues.
    *  `handover`: stopped between two notes on request (`CollectOptions.handover`); the caller reads the rest elsewhere. */
-  state: "done" | "check" | "login" | "paused" | "no_profile" | "failed" | "memory" | "handover";
+  state: "done" | "check" | "login" | "paused" | "no_profile" | "failed" | "memory" | "handover"
+    /** The person's computer went away mid-run (asleep, offline): nothing is held, what was read is kept, the next tick goes on. */
+    | "offline";
   mode: CollectMode;
   /** Notes the list showed this run, and whether it was read to its end. */
   listed: number; listEnded: boolean;
@@ -289,6 +291,8 @@ export async function collectFavourites(options: CollectOptions): Promise<Collec
   const listed = new Map<string, ListedNote>();
   let hasMore: boolean | undefined;
   let knownPage = false;
+  /** The page asked the site for its favourites list at least once. */
+  let collectAnswered = false;
   const details = new Map<string, unknown>();
   const take = async (): Promise<"check" | "login" | "ok"> => {
     for (const response of await driver.responses()) {
@@ -300,12 +304,22 @@ export async function collectFavourites(options: CollectOptions): Promise<Collec
       }
       if (verdict !== "ok") return verdict;
       if (XHS_COLLECT_PATH.test(response.url)) {
+        collectAnswered = true;
         const page = parseCollectPage(response.json);
         if (page.hasMore !== undefined) hasMore = page.hasMore;
         if (page.notes.length && page.notes.every((note) => ledger.read[note.id] || (options.listOnly && ledger.listed?.[note.id]))) knownPage = true;
         for (const note of page.notes) if (!listed.has(note.id) || !listed.get(note.id)!.xsecToken) listed.set(note.id, note);
       } else if (XHS_FEED_PATH.test(response.url)) details.set(response.url + details.size, response.json);
-      else if (XHS_SELF_PATH.test(response.url)) { const id = selfIdFromResponse(response.json); if (id) ledger.selfId = id; }
+      else if (XHS_SELF_PATH.test(response.url)) {
+        // Nobody signed in to this browser: the site's id for a visitor is never kept as the person's (one kept before is dropped).
+        if (xhsGuest(response.json)) {
+          const guest = (response.json as { data?: { user_id?: unknown } } | null)?.data?.user_id;
+          if (ledger.selfId && ledger.selfId === guest) { delete ledger.selfId; save(); }
+          return "login";
+        }
+        const id = selfIdFromResponse(response.json);
+        if (id) ledger.selfId = id;
+      }
     }
     return "ok";
   };
@@ -336,10 +350,22 @@ export async function collectFavourites(options: CollectOptions): Promise<Collec
     }
 
     // The favourites list, scrolled until it says it has no more, stops bringing anything, or (incremental) reaches notes already read.
-    const status = await driver.goto(xhsFavouritesUrl(ledger.selfId));
+    const openedFor = ledger.selfId;
+    let status = await driver.goto(xhsFavouritesUrl(openedFor));
     await driver.pause(3_000 + random() * 1_500);
     let shown = await driver.snapshot();
-    const first = await take();
+    let first = await take();
+    // The page says someone else is signed in than the id the address was built from (a visitor's id kept before, another account):
+    // that person's own favourites are opened instead, once.
+    if (first === "ok" && ledger.selfId && ledger.selfId !== openedFor) {
+      save();
+      log({ type: "collect.self_changed", workflowId });
+      listed.clear(); hasMore = undefined; knownPage = false; collectAnswered = false;
+      status = await driver.goto(xhsFavouritesUrl(ledger.selfId));
+      await driver.pause(3_000 + random() * 1_500);
+      shown = await driver.snapshot();
+      first = await take();
+    }
     const pageVerdict = judgePage(shown.url, shown.title, "", status);
     if (first === "check" || pageVerdict === "check") { pageCheck(shown.url, status); if (!(await askVerify(t("收藏列表")))) return listStop(t("收藏列表")); }
     if (first === "login" || pageVerdict === "login") return { ...result, state: "login", message: t("小红书要求登录。") };
@@ -347,9 +373,15 @@ export async function collectFavourites(options: CollectOptions): Promise<Collec
     fromDom(shown.links);
     let quiet = 0;
     let capped = false;
+    /**
+     * Nothing listed and the page never even asked for the list: not a site holding back (that answers 461 or a code, judged above) but a
+     * browser that is not looking at its own favourites — signed out, or the wrong profile (2026-11-29: a fresh profile on the person's
+     * computer, never logged in, was taken for a rate limit, held the site, and its message told the person nothing about logging in).
+     */
+    const blank = () => listed.size === 0 && !collectAnswered;
     for (let screen = 0; screen < LIST_SCROLLS_MAX; screen += 1) {
       // A list that stops loading without saying it ended is often the site waiting for a verification on the page.
-      if (quiet >= LIST_QUIET_SCREENS && hasMore !== false && !(mode === "incremental" && knownPage) && await askVerify(t("收藏列表（已列出 {{count}} 条后停止加载）", { count: listed.size }))) quiet = 0;
+      if (quiet >= LIST_QUIET_SCREENS && hasMore !== false && !(mode === "incremental" && knownPage) && !blank() && await askVerify(t("收藏列表（已列出 {{count}} 条后停止加载）", { count: listed.size }))) quiet = 0;
       if (hasMore === false || quiet >= LIST_QUIET_SCREENS || (mode === "incremental" && knownPage)) break;
       // The page holds every card it has shown: past the memory line the list stops here rather than the kernel killing the page.
       if (options.memory?.over()) {
@@ -385,6 +417,13 @@ export async function collectFavourites(options: CollectOptions): Promise<Collec
     result.listEnded = hasMore === false;
     result.listed = listed.size;
     keepListed();
+    if (!result.listEnded && !capped && quiet >= LIST_QUIET_SCREENS && blank()) {
+      // The address it was built from may be what is wrong: the next run finds who is signed in from the home page again.
+      delete ledger.selfId;
+      save();
+      log({ type: "collect.list_blank", workflowId });
+      return { ...result, state: "login", message: t("收藏页没有列出任何笔记，也没有向小红书要收藏列表：这个浏览器多半没有登录小红书，或登录已失效。") };
+    }
     if (!result.listEnded && !capped && quiet >= LIST_QUIET_SCREENS && !(mode === "incremental" && knownPage)) {
       trigger ||= t("连续 {{n}} 屏没有新内容，接口没有说已到底（疑似限流）", { n: LIST_QUIET_SCREENS });
       log({ type: "collect.list_stalled", workflowId, listed: listed.size });

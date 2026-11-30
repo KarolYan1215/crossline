@@ -134,7 +134,13 @@ export function withClassification(opportunity: Opportunity, raw: Partial<RawCla
   return { ...opportunity, ...classified, lineId: primaryLineOf(classified.lines, opportunity.lineId) };
 }
 
-type DerivedRun = { lineId: string; at: string; basis: string; code?: string };
+/** The line's long-term goal as the derivation reads it. */
+const lineGoal = (store: CrosslineStore, workspaceId: string, lineId: string) => {
+  const spec = readLineSpecs((key) => store.getSetting(workspaceId, key))?.find((line) => line.id === lineId);
+  return spec?.goals?.[0] ?? spec?.goal ?? "";
+};
+/** `goal`: the line's goal the derivation was made for (kept since 2026-11-30), so the next one can be told it changed. */
+type DerivedRun = { lineId: string; at: string; basis: string; code?: string; goal?: string };
 const derivedRuns = (store: CrosslineStore, workspaceId: string): DerivedRun[] =>
   store.listEvents(workspaceId, { type: "opportunity.changed", change: "needs_derived" }).map((event) => event.payload as DerivedRun);
 
@@ -195,7 +201,8 @@ export async function deriveWatches(store: CrosslineStore, workspaceId: string, 
   const now = deps.now?.() ?? new Date();
   const previous = derivedRuns(store, workspaceId).filter((run) => run.lineId === lineId && !run.code).at(-1);
   const record = (code?: string, count = 0) => store.appendEvent({ ownerId: ownerOf(store, workspaceId), workspaceId, idempotencyKey: `opportunity.needs.derived:${lineId}:${now.toISOString()}`,
-    type: "opportunity.changed", entityId: lineId, payload: { lineId, at: now.toISOString(), basis: lineBasis(store, workspaceId, lineId), count, ...(code ? { code } : {}), change: "needs_derived" } });
+    type: "opportunity.changed", entityId: lineId, payload: { lineId, at: now.toISOString(), basis: lineBasis(store, workspaceId, lineId), goal: lineGoal(store, workspaceId, lineId), count, ...(code ? { code } : {}),
+      change: "needs_derived" } });
   const client = deps.client();
   if (!client) { record("CODEX_SUPERVISOR_UNAVAILABLE"); return { blocked: "CODEX_SUPERVISOR_UNAVAILABLE" }; }
   const web = (deps.webBlocker ?? webResearchBlocker)();
@@ -215,7 +222,10 @@ export async function deriveWatches(store: CrosslineStore, workspaceId: string, 
   const today = todayFor(store, workspaceId, now);
   const input = {
     version: "crossline.opportunity-watches.v1", today, timeZone: zoneOf(store, workspaceId),
-    line: { id: lineId, name: pack?.label ?? lineId, goal: spec?.goals?.[0] ?? spec?.goal ?? "", goalParts: spec?.goalParts ?? [], hard: Boolean(spec?.hard) },
+    line: { id: lineId, name: pack?.label ?? lineId, goal: spec?.goals?.[0] ?? spec?.goal ?? "", goalParts: spec?.goalParts ?? [], hard: Boolean(spec?.hard),
+      // The goal the kept watches were derived for, when the person has changed it since (2026-11-30: the research line's direction
+      // widened and the next derivation, shown only the new goal beside the old watches, proposed nothing).
+      ...(previous?.goal && previous.goal !== lineGoal(store, workspaceId, lineId) ? { goalBefore: previous.goal } : {}) },
     facts: facts.slice(0, 80).map((fact) => ({ id: factId(fact), value: fact.value.slice(0, 200) })),
     milestones: milestones.map((item) => ({ id: item.id, title: item.title, status: item.status, deadline: anchors.get(item.id) ?? "" })),
     // What happened on the line since the last derivation: the reason to look somewhere new (a paper sent → its workshops and talks).

@@ -11,6 +11,7 @@ import {
   MAIL_CANDIDATES_SETTING, OPPORTUNITY_NEEDS, OPPORTUNITY_READER, deriveWatches, lineNodeEventsSince, opportunityAgentOn, runWatch, todayFor, watchesDeriveDue, watchesToRun
 } from "./opportunities";
 import { afterScout, opportunityScoutDue } from "./opportunity-scout";
+import { LINE_SETTING } from "@crossline/identity-packs";
 import { fakeRuntime } from "./testing/fake-runtime";
 
 let store: CrosslineStore;
@@ -169,6 +170,25 @@ test("deriving proposes watches and never one for work already done", async () =
   expect(result).toEqual({ proposed: 1 });
   expect(readWatchList(store, ws).find((item) => item.id === "need:research:intern")).toMatchObject({ state: "proposed", origin: "derived", everyDays: 3 });
   expect(JSON.parse(store.getSetting(ws, WATCHES_SETTING)!)).toHaveLength(2);
+});
+
+test("after the person changes a line's goal, the next derivation is told the goal the kept watches were made for (2026-11-30)", async () => {
+  setUp();
+  const lines = (goal: string) => store.setSetting(ws, LINE_SETTING, JSON.stringify([{ id: "research", label: "研究", goals: [goal] }]));
+  const derive = async (at: Date) => {
+    const runtime = fakeRuntime([JSON.stringify({ watches: [], blocked: "已有的盯着都还在看" })], OPPORTUNITY_NEEDS);
+    await deriveWatches(store, ws, "research", { client: () => runtime.rpc, cwd: ".", http: routes({}), now: () => at, webBlocker: () => undefined });
+    return runtime.prompts().join("\n");
+  };
+  lines("类脑硬件方向的研究者");
+  expect(await derive(NOW)).not.toContain("goalBefore");
+  // The research direction widened: the old watches stay, and the derivation sees what changed.
+  lines("新型计算范式方向的研究者，近两年以类脑硬件为重点");
+  const after = await derive(new Date(NOW.getTime() + 86_400_000));
+  expect(after).toContain("\"goalBefore\":\"类脑硬件方向的研究者\"");
+  expect(after).toContain("新型计算范式");
+  // Once a derivation has run for the new goal, it is no longer news.
+  expect(await derive(new Date(NOW.getTime() + 2 * 86_400_000))).not.toContain("goalBefore");
 });
 
 test("the scout's file is checked like any find; its watches wait in 视野外 as proposals", async () => {

@@ -60,7 +60,9 @@ export function notesFromLinks(links: Array<{ text: string; href: string }>): Li
   for (const link of links) {
     let url: URL;
     try { url = new URL(link.href); } catch { continue; }
-    if (!/(^|\.)xiaohongshu\.com$/i.test(url.hostname)) continue;
+    // Opened from outside China the site moves to rednote.com, same paths and ids (2026-11-29: every xiaohongshu.com address the
+    // person's computer in Madison opened went on to www.rednote.com).
+    if (!/(^|\.)(xiaohongshu|rednote)\.com$/i.test(url.hostname)) continue;
     const match = /^\/(?:explore|discovery\/item|user\/profile\/[^/]+)\/([0-9a-f]{24})\/?$/i.exec(url.pathname);
     if (!match || found.has(match[1]!)) continue;
     found.set(match[1]!, { id: match[1]!, xsecToken: url.searchParams.get("xsec_token") ?? "", title: link.text.slice(0, 120), type: "" });
@@ -68,9 +70,17 @@ export function notesFromLinks(links: Array<{ text: string; href: string }>): Li
   return [...found.values()];
 }
 
-/** Who is signed in, from the page's own `user/me` or `selfinfo` answer. */
+/**
+ * A `user/me` answer for a browser nobody is signed in to: the site gives every visitor an id of its own and says `guest: true`
+ * (2026-11-29: a profile opened for the first time on the person's computer got such an id within seconds of opening; taken for the
+ * person's, later runs would list a stranger's empty favourites).
+ */
+export const xhsGuest = (json: unknown): boolean => { const guest = obj(obj(json).data).guest; return guest === true || guest === "true"; };
+
+/** Who is signed in, from the page's own `user/me` or `selfinfo` answer; nobody for a guest's answer. */
 export function selfIdFromResponse(json: unknown): string | undefined {
   const data = obj(obj(json).data);
+  if (xhsGuest(json)) return undefined;
   return str(pick(data, "user_id", "userId")) || str(pick(obj(data.basic_info), "user_id", "red_id")) || undefined;
 }
 
