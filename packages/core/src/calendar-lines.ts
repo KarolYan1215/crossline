@@ -31,7 +31,7 @@ export const calendarLinesBasis = (lines: Array<{ id: string; label: string }>) 
 export type CalendarClassification = { items: Array<{ key: string; lineId: string; why: string; unclear: boolean; rest: boolean; cancelled: boolean }> };
 export const CALENDAR_CLASSIFICATION_SCHEMA = { type: "object", additionalProperties: false, required: ["items"], properties: {
   items: { type: "array", maxItems: 60, items: { type: "object", additionalProperties: false, required: ["key", "lineId", "why", "unclear", "rest", "cancelled"], properties: {
-    key: { type: "string", minLength: 1, maxLength: 200 }, lineId: { type: "string", maxLength: 80 }, why: { type: "string", maxLength: 200 },
+    key: { type: "string", minLength: 1, maxLength: 200 }, lineId: { type: "string", maxLength: 80 }, why: { type: "string", maxLength: 800 },
     unclear: { type: "boolean" }, rest: { type: "boolean" }, cancelled: { type: "boolean" } } } } } } as const;
 
 /**
@@ -45,7 +45,7 @@ export function validateCalendarClassification(value: unknown, keys: string[], l
   const items = answer.items.filter((item) => item && asked.has(item.key) && !seen.has(item.key) && Boolean(seen.add(item.key)))
     .map((item) => { const known = lines.has(item.lineId);
       // A line that does not exist is not a decision: the event is asked about rather than silently left uncoloured.
-      return { key: item.key, lineId: known ? item.lineId : "", why: String(item.why ?? "").trim().slice(0, 200), unclear: !known && (item.unclear === true || Boolean(item.lineId)),
+      return { key: item.key, lineId: known ? item.lineId : "", why: String(item.why ?? "").trim(), unclear: !known && (item.unclear === true || Boolean(item.lineId)),
         rest: item.rest === true, cancelled: item.cancelled === true }; });
   return { items };
 }

@@ -30,14 +30,14 @@ export const OPPORTUNITY_READER_SKILL = "crossline:crossline-page-reader:opportu
 /** A term on who may take part, quoted from the page; the reader's `fit` (not code) says how the person stands against it (2026-11-25). */
 const TERM_SCHEMA = { type: "object", additionalProperties: false, required: ["dim", "rule", "quote"], properties: {
   dim: { type: "string", enum: [...ELIGIBILITY_DIMS] },
-  rule: { type: "string", minLength: 1, maxLength: 200 },
-  quote: { type: "string", maxLength: 300 } } } as const;
+  rule: { type: "string", minLength: 1, maxLength: 800 },
+  quote: { type: "string", maxLength: 1200 } } } as const;
 
-const FIT_LIST = (max: number) => ({ type: "array", maxItems: max, items: { type: "string", maxLength: 120 } }) as const;
+const FIT_LIST = (max: number) => ({ type: "array", maxItems: max, items: { type: "string", maxLength: 480 } }) as const;
 /** The reader's judgement of how an opening fits the person (`OpportunityFit`). */
 const FIT_SCHEMA = { type: "object", additionalProperties: false, required: ["stageFit", "directionFit", "reachable", "partialRequirements", "agentCanPrepare", "why"],
   properties: { stageFit: { type: "string", enum: [...STAGE_FITS] }, directionFit: { type: "string", enum: [...DIRECTION_FITS] }, reachable: { type: "boolean" },
-    partialRequirements: FIT_LIST(5), agentCanPrepare: FIT_LIST(4), why: { type: "string", maxLength: 240 } } } as const;
+    partialRequirements: FIT_LIST(5), agentCanPrepare: FIT_LIST(4), why: { type: "string", maxLength: 960 } } } as const;
 
 export type EligibilityAccepts = { kind: "one_of" | "range" | "text"; values: string[]; min: number; max: number };
 /** A term as the reader returns it. `accepts` is what readings before 2026-11-25 gave for code to compare; no reading gives it now. */
@@ -122,22 +122,22 @@ export const OPPORTUNITY_READING_SCHEMA = {
         organizer: { type: "string", maxLength: 100 },
         kind: { type: "string", enum: ["event", "application"] },
         deadlines: { type: "array", maxItems: 4, items: { type: "object", additionalProperties: false, required: ["day", "quote"], properties: {
-          day: { type: "string", maxLength: 10 }, quote: { type: "string", minLength: 1, maxLength: 300 } } } },
+          day: { type: "string", maxLength: 10 }, quote: { type: "string", minLength: 1, maxLength: 1200 } } } },
         startsAt: { type: "object", additionalProperties: false, required: ["day", "quote"], properties: {
-          day: { type: "string", maxLength: 10 }, quote: { type: "string", maxLength: 300 } } },
+          day: { type: "string", maxLength: 10 }, quote: { type: "string", maxLength: 1200 } } },
         cost: { type: "object", additionalProperties: false, required: ["known", "amount", "currency", "quote"], properties: {
-          known: { type: "boolean" }, amount: { type: "number", minimum: 0 }, currency: { type: "string", maxLength: 8 }, quote: { type: "string", maxLength: 300 } } },
+          known: { type: "boolean" }, amount: { type: "number", minimum: 0 }, currency: { type: "string", maxLength: 8 }, quote: { type: "string", maxLength: 1200 } } },
         location: { type: "string", maxLength: 120 },
         place: { type: "object", additionalProperties: false, required: ["mode", "city", "country", "quote"], properties: {
           mode: { type: "string", enum: ["online", "in_person", "hybrid", "unknown"] }, city: { type: "string", maxLength: 80 },
-          country: { type: "string", maxLength: 60 }, quote: { type: "string", maxLength: 300 } } },
+          country: { type: "string", maxLength: 60 }, quote: { type: "string", maxLength: 1200 } } },
         eligibility: { type: "array", maxItems: 12, items: TERM_SCHEMA },
         fit: FIT_SCHEMA,
         needsAccount: { type: "boolean" },
         materials: { type: "array", maxItems: 10, items: { type: "string", maxLength: 80 } },
         consents: { type: "array", maxItems: 6, items: { type: "string", maxLength: 160 } },
         registrationUrl: { type: "string", maxLength: 500 } } } },
-    blocked: { type: "string", maxLength: 200 } } } as const;
+    blocked: { type: "string", maxLength: 800 } } } as const;
 
 /** Where an opening is held as the reader gives it: city and country as the page writes them, the sentence that says so as `quote`. */
 export type ReadPlace = { mode: EventPlace["mode"]; city: string; country: string; quote: string };
@@ -382,9 +382,9 @@ export function readerPerson(facts: Fact[], watches: Array<{ title: string; judg
 export function fitOf(value: unknown): OpportunityFit | undefined {
   const fit = value as Partial<OpportunityFit> | undefined;
   if (!fit || !(STAGE_FITS as readonly string[]).includes(fit.stageFit ?? "") || !(DIRECTION_FITS as readonly string[]).includes(fit.directionFit ?? "")) return undefined;
-  const list = (items: unknown, max: number) => (Array.isArray(items) ? items : []).map((item) => String(item ?? "").trim()).filter(Boolean).slice(0, max).map((item) => item.slice(0, 120));
+  const list = (items: unknown, max: number) => (Array.isArray(items) ? items : []).map((item) => String(item ?? "").trim()).filter(Boolean).slice(0, max);
   return { stageFit: fit.stageFit!, directionFit: fit.directionFit!, reachable: fit.reachable !== false, partialRequirements: list(fit.partialRequirements, 5),
-    agentCanPrepare: list(fit.agentCanPrepare, 4), why: String(fit.why ?? "").trim().slice(0, 240) };
+    agentCanPrepare: list(fit.agentCanPrepare, 4), why: String(fit.why ?? "").trim() };
 }
 
 /**

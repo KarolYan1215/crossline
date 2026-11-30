@@ -18,8 +18,8 @@ export const VISA_READING_SCHEMA = {
     pages: { type: "array", maxItems: 3, items: { type: "object", additionalProperties: false, required: ["url", "needed", "quote", "processingQuote"], properties: {
       url: { type: "string", maxLength: 400 },
       needed: { type: "string", enum: ["yes", "no", "unknown"] },
-      quote: { type: "string", maxLength: 400 },
-      processingQuote: { type: "string", maxLength: 400 } } } } }
+      quote: { type: "string", maxLength: 1600 },
+      processingQuote: { type: "string", maxLength: 1600 } } } } }
 } as const;
 
 /** The shape code can check: https pages on an official host, each with its quote; a verdict needs its sentence. An empty list is valid. */
@@ -76,7 +76,7 @@ export function visaCheckFrom(page: VisaPage, pageText: string, checkedAt: strin
   let host = "";
   try { host = new URL(page.url).hostname; } catch { return undefined; }
   if (!officialVisaHost(host) || !inPage(page.quote, pageText)) return undefined;
-  const base = { sourceUrl: page.url, quote: page.quote.trim().slice(0, 300), checkedAt };
+  const base = { sourceUrl: page.url, quote: page.quote.trim(), checkedAt };
   if (page.needed === "no") return { ...base, needed: false, leadDays: 0, verified: true };
   if (page.needed !== "yes") return undefined;
   const days = inPage(page.processingQuote, pageText) ? processingDays(page.processingQuote) : undefined;

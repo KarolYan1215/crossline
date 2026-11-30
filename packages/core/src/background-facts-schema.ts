@@ -28,7 +28,7 @@ export type BackgroundFactsProposal = {
 
 const str = { type: "string", minLength: 1, maxLength: 2000 } as const;
 const shortStr = { type: "string", minLength: 1, maxLength: 200 } as const;
-const why = { type: "string", minLength: 1, maxLength: 300 } as const;
+const why = { type: "string", minLength: 1, maxLength: 1200 } as const;
 const object = (properties: Record<string, unknown>) =>
   ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 

@@ -90,7 +90,7 @@ export const DATE_EXTRACTION_SCHEMA = object({
     items: object({
       id: text(60, 1), date: text(10, 10), startMinute: minuteOrNone, endMinute: minuteOrNone,
       kind: { type: "string", enum: [...DATE_KINDS] }, title: text(160, 1), project: text(80),
-      refs: REFS, confidence, note: text(300), work: text(80), endsSeries: { type: "boolean" }
+      refs: REFS, confidence, note: text(1200), work: text(80), endsSeries: { type: "boolean" }
     })
   },
   recurring: {
@@ -103,12 +103,12 @@ export const DATE_EXTRACTION_SCHEMA = object({
       refs: REFS, confidence
     })
   },
-  questions: { type: "array", maxItems: 10, items: text(300, 1) },
+  questions: { type: "array", maxItems: 10, items: text(1200, 1) },
   undated: {
     type: "array", maxItems: 12,
     items: object({
       id: text(60, 1), kind: { type: "string", enum: [...DATE_KINDS] }, title: text(160, 1), project: text(80),
-      refs: REFS, note: text(300)
+      refs: REFS, note: text(1200)
     })
   }
 });

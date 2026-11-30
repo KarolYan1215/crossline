@@ -25,7 +25,7 @@ const SCHEMA = {
   type: "object", additionalProperties: false, required: ["items"], properties: {
     items: { type: "array", maxItems: MAX, items: { type: "object", additionalProperties: false, required: ["id", "verdict", "known", "why"], properties: {
       id: { type: "string", maxLength: 200 }, verdict: { type: "string", enum: ["keep", "event", "unrelated", "known"] },
-      known: { type: "string", maxLength: 200 }, why: { type: "string", maxLength: 200 } } } } }
+      known: { type: "string", maxLength: 200 }, why: { type: "string", maxLength: 800 } } } } }
 } as const;
 
 // Repair messages to the model, not interface text.

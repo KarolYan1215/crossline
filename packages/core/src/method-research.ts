@@ -12,13 +12,13 @@ export const METHOD_RESEARCH_SKILL = "crossline:crossline-line-method:research";
 const ID = { type: "string", pattern: "^[a-z][a-z0-9_-]{0,23}$" } as const;
 export const METHOD_RESEARCH_SCHEMA = { type: "object", additionalProperties: false, required: ["habits", "methods", "sources"], properties: {
   habits: { type: "array", maxItems: 10, items: { type: "object", additionalProperties: false, required: ["text", "factIds"], properties: {
-    text: { type: "string", minLength: 4, maxLength: 160 }, factIds: { type: "array", minItems: 1, maxItems: 4, items: ID } } } },
+    text: { type: "string", minLength: 4, maxLength: 640 }, factIds: { type: "array", minItems: 1, maxItems: 4, items: ID } } } },
   methods: { type: "array", maxItems: 8, items: { type: "object", additionalProperties: false,
     required: ["kind", "lineId", "approach", "fitsHabit", "aiTools", "sourceIds"], properties: {
       kind: { type: "string", minLength: 2, maxLength: 40 }, lineId: { type: "string", maxLength: 40 },
-      approach: { type: "string", minLength: 10, maxLength: 320 }, fitsHabit: { type: "string", maxLength: 200 },
+      approach: { type: "string", minLength: 10, maxLength: 1280 }, fitsHabit: { type: "string", maxLength: 800 },
       aiTools: { type: "array", maxItems: 3, items: { type: "object", additionalProperties: false, required: ["tool", "use"], properties: {
-        tool: { type: "string", minLength: 2, maxLength: 60 }, use: { type: "string", minLength: 4, maxLength: 160 } } } },
+        tool: { type: "string", minLength: 2, maxLength: 60 }, use: { type: "string", minLength: 4, maxLength: 640 } } } },
       sourceIds: { type: "array", minItems: 1, maxItems: 3, items: ID } } } },
   sources: { type: "array", maxItems: 12, items: { type: "object", additionalProperties: false, required: ["id", "url", "title", "local"], properties: {
     id: ID, url: { type: "string", maxLength: 400 }, title: { type: "string", minLength: 2, maxLength: 200 },

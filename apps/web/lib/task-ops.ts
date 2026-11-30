@@ -26,7 +26,7 @@ export function recordEnergy(ctx: AccessContext, level: "low" | "medium" | "high
   store.saveEnergyObservation({ id, ownerId: ctx.principalId, workspaceId: ctx.workspaceId, source: "self_report", level, confidence: "medium",
     aggregate: {}, observedAt: at.toISOString() });
   store.appendEvent({ ownerId: ctx.principalId, workspaceId: ctx.workspaceId, idempotencyKey: `energy-observed:${id}`, type: "energy.changed", entityId: id,
-    payload: { source: "self_report", level, confidence: "medium", context: "general", ...(workOrderId ? { workOrderId } : {}), ...(note.trim() ? { note: note.trim().slice(0, 300) } : {}), change: "observed" } });
+    payload: { source: "self_report", level, confidence: "medium", context: "general", ...(workOrderId ? { workOrderId } : {}), ...(note.trim() ? { note: note.trim() } : {}), change: "observed" } });
   if (level === "low") {
     const zone = effectiveSchedulePreferences(ctx).preferences.timeZone;
     const when = formatInTimeZone(at, zone, "EEEE HH:00");

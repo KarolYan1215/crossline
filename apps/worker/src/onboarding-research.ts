@@ -152,7 +152,7 @@ export function createResearchRunner(store: CrosslineStore, workspaceId: string,
     start(sessionId: string, asked: Array<{ question: string; why: string; dimension: DimensionId }>): ResearchThread[] {
       const at = new Date().toISOString();
       const opened = newResearchQuestions(readResearch(store, workspaceId, sessionId), asked).map((item, index): ResearchThread => ({
-        id: `r${Date.now().toString(36)}${index}`, question: item.question.slice(0, 300), why: item.why.slice(0, 500), dimension: item.dimension,
+        id: `r${Date.now().toString(36)}${index}`, question: item.question, why: item.why, dimension: item.dimension,
         status: "running", messages: [], createdAt: at, updatedAt: at }));
       for (const thread of opened) saveThread(store, workspaceId, sessionId, thread);
       for (const thread of opened) void step(sessionId, thread.id).catch(() => undefined);

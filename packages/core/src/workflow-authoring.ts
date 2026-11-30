@@ -168,10 +168,10 @@ export function dryRunGrown(record: Pick<GrownSkillRecord, "status" | "scan" | "
  */
 export const WORKFLOW_TURN_SCHEMA = {
   type: "object", additionalProperties: false, required: ["reply", "change", "plan", "revision"], properties: {
-    reply: { type: "string", maxLength: 1500 },
+    reply: { type: "string", maxLength: 6000 },
     change: { type: "string", enum: ["none", "automation", "revise"] },
     plan: AUTOMATION_PLAN_SCHEMA,
-    revision: { type: "string", maxLength: 2000 }
+    revision: { type: "string", maxLength: 8000 }
   }
 } as const;
 

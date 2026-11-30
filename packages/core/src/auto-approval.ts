@@ -33,13 +33,13 @@ export type NeedsPerson = { kind: NeedsPersonKind; quote: string };
 export const NEEDS_PERSON_KINDS: readonly NeedsPersonKind[] = ["none", "decision", "access"];
 /** The `needsPerson` field of the work-writing Skills' schemas. Not `*_SCHEMA`: it is a part. */
 export const NEEDS_PERSON_FIELD = { type: "object", additionalProperties: false, required: ["kind", "quote"], properties: {
-  kind: { type: "string", enum: [...NEEDS_PERSON_KINDS] }, quote: { type: "string", maxLength: 200 } } } as const;
+  kind: { type: "string", enum: [...NEEDS_PERSON_KINDS] }, quote: { type: "string", maxLength: 800 } } } as const;
 export const NO_NEEDS_PERSON: NeedsPerson = { kind: "none", quote: "" };
 /** A model's `needsPerson` made usable; undefined when absent or malformed (work written before the field). */
 export function readNeedsPerson(value: unknown): NeedsPerson | undefined {
   const raw = value as Partial<NeedsPerson> | undefined;
   if (!raw || typeof raw !== "object" || !NEEDS_PERSON_KINDS.includes(raw.kind as NeedsPersonKind)) return undefined;
-  return { kind: raw.kind as NeedsPersonKind, quote: typeof raw.quote === "string" ? raw.quote.trim().slice(0, 200) : "" };
+  return { kind: raw.kind as NeedsPersonKind, quote: typeof raw.quote === "string" ? raw.quote.trim() : "" };
 }
 /**
  * What is wrong with a model's `needsPerson`, for a repair turn; null when it is fine. A `decision` or `access` must quote the words of

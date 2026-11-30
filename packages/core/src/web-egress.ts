@@ -147,7 +147,7 @@ export const WEB_SCOUT_SCHEMA = {
         query: { type: "string", maxLength: 200 }, title: { type: "string", maxLength: 300 }, url: { type: "string", maxLength: 2000 },
         excerpt: { type: "string", maxLength: 800 }, published: { type: "string", maxLength: 40 }
       } } },
-    notes: { type: "string", maxLength: 600 }
+    notes: { type: "string", maxLength: 2400 }
   }
 } as const;
 
@@ -161,12 +161,12 @@ export const WEB_SCOUT_SCHEMA = {
 export type QueryReview = { ok: boolean; why: string };
 export const QUERY_REVIEW_SCHEMA = {
   type: "object", additionalProperties: false, required: ["ok", "why"],
-  properties: { ok: { type: "boolean" }, why: { type: "string", maxLength: 300 } }
+  properties: { ok: { type: "boolean" }, why: { type: "string", maxLength: 1200 } }
 } as const;
 export function validateQueryReview(output: unknown): QueryReview {
   const value = (output ?? {}) as Partial<QueryReview>;
   if (typeof value.ok !== "boolean") throw new Error("QUERY_REVIEW_SHAPE: ok must be a boolean");
-  return { ok: value.ok, why: String(value.why ?? "").slice(0, 300) };
+  return { ok: value.ok, why: String(value.why ?? "") };
 }
 
 export function validateWebScout(output: unknown): WebScoutAnswer {
@@ -177,7 +177,7 @@ export function validateWebScout(output: unknown): WebScoutAnswer {
     return [{ query: String(item.query ?? "").slice(0, 200), title: String(item.title ?? "").slice(0, 300), url: item.url.trim(),
       excerpt: String(item.excerpt ?? "").slice(0, 800), published: String(item.published ?? "").slice(0, 40) }];
   });
-  return { results: results.slice(0, 40), notes: String(value.notes ?? "").slice(0, 600) };
+  return { results: results.slice(0, 40), notes: String(value.notes ?? "") };
 }
 
 /**

@@ -130,7 +130,7 @@ export function decideReportItem(ctx: AccessContext, reportId: string, key: stri
   const line = identityLines(ctx).find((entry) => entry.id === item.lineId)?.label;
   // i18n-ignore: the capture's context, read by the analysis (model context)
   const context = [item.why, item.topic ? `话题：${item.topic}` : "", line ? `主线：${line}` : "", `来自报告「${report.title}」`].filter(Boolean).join("\n");
-  addCapturedTaskWithId(ctx, { title: item.title, context: context.slice(0, 500) }, captureId, captureId);
+  addCapturedTaskWithId(ctx, { title: item.title, context }, captureId, captureId);
   store.appendEvent({ ownerId: ctx.principalId, workspaceId: ctx.workspaceId, idempotencyKey: `report:added:${key}`,
     type: "report.changed", entityId: captureId, payload: { key, reportId, reportTitle: report.title, title: item.title, change: "item_added" } });
   return { ok: true, captured: true };

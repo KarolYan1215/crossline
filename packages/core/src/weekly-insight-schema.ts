@@ -40,6 +40,8 @@ export type WeeklyInsightResult = {
 };
 
 const shortStr = { type: "string", minLength: 1, maxLength: 500 } as const;
+/** Prose the model writes: bounded far beyond normal use, never to fit a layout (2026-11-30). */
+const proseStr = { type: "string", minLength: 1, maxLength: 2000 } as const;
 const idArray = { type: "array", maxItems: 40, items: { type: "string", minLength: 1, maxLength: 200 } } as const;
 const object = (properties: Record<string, unknown>, required = Object.keys(properties)) =>
   ({ type: "object", properties, required, additionalProperties: false });
@@ -48,17 +50,17 @@ export const WEEKLY_INSIGHT_OUTPUT_SCHEMA = object({
   insightProposals: {
     type: "array", maxItems: 10,
     items: object({
-      id: shortStr, claim: shortStr, observationCount: { type: "integer", minimum: 0, maximum: 10_000 },
-      period: shortStr, supportingEventIds: idArray, counterexampleEventIds: idArray, proposedOverlayPatch: shortStr
+      id: shortStr, claim: proseStr, observationCount: { type: "integer", minimum: 0, maximum: 10_000 },
+      period: shortStr, supportingEventIds: idArray, counterexampleEventIds: idArray, proposedOverlayPatch: proseStr
     })
   },
   estimateUpdates: {
     type: "array", maxItems: 20,
-    items: object({ identityId: shortStr, family: shortStr, suggestedP50Minutes: { type: "integer", minimum: 1, maximum: 100_000 }, rationale: shortStr })
+    items: object({ identityId: shortStr, family: shortStr, suggestedP50Minutes: { type: "integer", minimum: 1, maximum: 100_000 }, rationale: proseStr })
   },
   retentionActions: {
     type: "array", maxItems: 40,
-    items: object({ action: { type: "string", enum: ["keep", "archive"] }, targetId: shortStr, reason: shortStr })
+    items: object({ action: { type: "string", enum: ["keep", "archive"] }, targetId: shortStr, reason: proseStr })
   },
   blockers: { type: "array", maxItems: 10, items: object({ code: shortStr, message: shortStr }) }
 });

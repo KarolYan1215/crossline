@@ -61,9 +61,9 @@ export type RawClassification = {
 /** Model-facing schema fragment, merged into the reader's item and the scout's file. */
 export const CLASSIFICATION_PROPERTIES = {
   type: { type: "string", enum: [...OPPORTUNITY_TYPES] },
-  reason: { type: "string", maxLength: 160 },
+  reason: { type: "string", maxLength: 640 },
   lines: { type: "array", maxItems: 4, items: { type: "object", additionalProperties: false, required: ["lineId", "confidence", "reason", "anchors"], properties: {
-    lineId: { type: "string", maxLength: 80 }, confidence: { type: "number", minimum: 0, maximum: 1 }, reason: { type: "string", maxLength: 160 },
+    lineId: { type: "string", maxLength: 80 }, confidence: { type: "number", minimum: 0, maximum: 1 }, reason: { type: "string", maxLength: 640 },
     anchors: { type: "array", maxItems: 6, items: { type: "string", maxLength: 160 } } } } },
   lowValue: { type: "boolean" }
 } as const;
@@ -167,13 +167,13 @@ export function classifyFind(raw: Partial<RawClassification> | undefined, input:
   viaLine?: string | undefined; fallbackType?: OpportunityType | undefined }): Classified {
   const known = new Map(input.lines.map((line) => [line.id, line]));
   const type = (OPPORTUNITY_TYPES as readonly string[]).includes(raw?.type ?? "") ? raw!.type as OpportunityType : input.fallbackType ?? "other";
-  const reason = (raw?.reason ?? "").trim().slice(0, 160);
+  const reason = (raw?.reason ?? "").trim();
   const findText = findTextOf(input, `${reason}
 ${(input.pageText ?? "").slice(0, 600)}`);
   const claims = new Map<string, { confidence: number; reason: string; anchors: string[] }>();
   for (const claim of raw?.lines ?? []) {
     if (!claim || !known.has(claim.lineId) || claims.has(claim.lineId)) continue;
-    claims.set(claim.lineId, { confidence: clamp01(claim.confidence), reason: (claim.reason ?? "").trim().slice(0, 160), anchors: Array.isArray(claim.anchors) ? claim.anchors : [] });
+    claims.set(claim.lineId, { confidence: clamp01(claim.confidence), reason: (claim.reason ?? "").trim(), anchors: Array.isArray(claim.anchors) ? claim.anchors : [] });
   }
   if (input.viaLine && known.has(input.viaLine) && !claims.has(input.viaLine)) claims.set(input.viaLine, { confidence: 0.5, reason: "", anchors: [] });
   const lines: OpportunityLineTag[] = [...claims.entries()].map(([lineId, claim]) => {

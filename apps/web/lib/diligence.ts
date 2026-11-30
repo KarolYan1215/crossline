@@ -68,6 +68,6 @@ export function decideDiligenceProposal(ctx: AccessContext, reportId: string, pr
   }
   // i18n-ignore: the capture's context, read by the analysis (model context)
   const context = [proposal.why, proposal.dueDate ? `截止：${proposal.dueDate}` : "", `主线：${lineLabels(ctx)[report.scope] ?? report.scope}`, "来自调研建议"].filter(Boolean).join("\n");
-  addCapturedTaskWithId(ctx, { title: proposal.title.slice(0, 240), context: context.slice(0, 500) }, captureId, captureId);
+  addCapturedTaskWithId(ctx, { title: proposal.title.slice(0, 240), context }, captureId, captureId);
   return { ok: true, captured: true };
 }

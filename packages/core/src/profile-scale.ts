@@ -139,7 +139,7 @@ const object = (properties: Record<string, unknown>) => ({ type: "object", prope
 /** The analysis run's answer: the text for the person and the hypotheses for the interview. */
 export const SCALE_ANALYSIS_SCHEMA = object({
   text: { type: "string", minLength: 40, maxLength: 6000 },
-  hypotheses: { type: "array", maxItems: 8, items: object({ statement: { type: "string", minLength: 4, maxLength: 400 }, check: { type: "string", minLength: 4, maxLength: 400 } }) }
+  hypotheses: { type: "array", maxItems: 8, items: object({ statement: { type: "string", minLength: 4, maxLength: 1600 }, check: { type: "string", minLength: 4, maxLength: 1600 } }) }
 });
 
 /** The lines the dialogue reads with `read_ledger` (section `scale`). */

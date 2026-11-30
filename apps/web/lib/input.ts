@@ -13,7 +13,7 @@ export function createMilestoneDraft(ctx: AccessContext, input: { lineId: string
   const saved = saveMilestoneEdit(ctx, { identityId: input.lineId, projectId: "", title: input.title, status: "draft", successCriteria: [] });
   if (!saved.ok) return saved;
   if (input.date || input.target) getStore().saveMilestoneAnchor({ workspaceId: ctx.workspaceId, milestoneId: saved.id, stage: 1, deadline: input.date, baseline: "",
-    target: input.target.slice(0, 500), stakeholders: [], sourceFactIds: [], dependsOn: [], updatedAt: new Date().toISOString() });
+    target: input.target, stakeholders: [], sourceFactIds: [], dependsOn: [], updatedAt: new Date().toISOString() });
   return { ok: true, id: saved.id };
 }
 

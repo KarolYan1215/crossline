@@ -3,9 +3,10 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
-import { ATTACHMENT_SIZE_LIMIT, uploadProblemText } from "@crossline/core";
+import { checkUpload, uploadProblemText } from "@crossline/core";
 import type { CrosslineStore } from "@crossline/db";
 import { tFor, type Locale } from "./i18n";
+import { isHostedBeta } from "./hosting";
 
 const PROJECT_ROOT = path.resolve(process.cwd(), "..", "..");
 
@@ -53,16 +54,17 @@ export type AttachmentSaveResult =
  * file name — the original name is kept only as a display label in the ledger row, so there is nothing
  * in it that ever has to be sanitized into a safe path.
  */
-function writeAttachmentFiles(root: string, files: Array<{ fileName: string; mediaType: string; buffer: Buffer }>, locale?: Locale):
-  AttachmentSaveResult {
+function writeAttachmentFiles(root: string, files: Array<{ fileName: string; mediaType: string; buffer: Buffer }>, locale: Locale | undefined,
+  surface: "capture" | "evidence"): AttachmentSaveResult {
   const t = tFor(locale);
   const saved: Array<{ id: string; uri: string; mediaType: string; fileName: string }> = [];
   for (const file of files) {
     const mediaType = attachmentMediaType(file.mediaType, file.fileName);
     const ext = ALLOWED_ATTACHMENT_TYPES[mediaType];
     if (!ext) return { ok: false, code: "ATTACHMENT_TYPE_NOT_ALLOWED", message: t("不支持的文件类型：{{type}}", { type: file.mediaType || t("未知") }) };
-    if (file.buffer.byteLength > ATTACHMENT_SIZE_LIMIT) return { ok: false, code: "ATTACHMENT_TOO_LARGE",
-      message: uploadProblemText([{ kind: "file", name: file.fileName, limitBytes: ATTACHMENT_SIZE_LIMIT, onComputer: false }], t) };
+    // The surface's own limit by the check the page runs (`upload-limits.ts`): a capture's files are the input box's, so the same per kind.
+    const tooLarge = checkUpload([{ name: file.fileName, size: file.buffer.byteLength, type: mediaType }], surface, isHostedBeta()).problems;
+    if (tooLarge.length) return { ok: false, code: "ATTACHMENT_TOO_LARGE", message: uploadProblemText(tooLarge, t) };
     const target = path.resolve(root, `${randomUUID()}.${ext}`);
     const relative = path.relative(root, target);
     if (relative.startsWith("..") || path.isAbsolute(relative)) {
@@ -84,7 +86,7 @@ export function saveCaptureAttachments(store: CrosslineStore, input: {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(input.captureId)) {
     return { ok: false, code: "ATTACHMENT_CAPTURE_ID_INVALID", message: tFor(input.locale)("无效的捕获 id；没有保存附件。") };
   }
-  const result = writeAttachmentFiles(attachmentsRoot(input.captureId), input.files, input.locale);
+  const result = writeAttachmentFiles(attachmentsRoot(input.captureId), input.files, input.locale, "capture");
   if (!result.ok) return result;
   const createdAt = new Date().toISOString();
   for (const file of result.saved) {
@@ -108,7 +110,7 @@ export function saveEvidenceFile(input: {
     return { ok: false, code: "ATTACHMENT_WORK_ORDER_ID_INVALID", message: tFor(input.locale)("无效的作业 id；没有保存文件。") };
   }
   const result = writeAttachmentFiles(evidenceAttachmentsRoot(input.workOrderId),
-    [{ fileName: input.fileName, mediaType: input.mediaType, buffer: input.buffer }], input.locale);
+    [{ fileName: input.fileName, mediaType: input.mediaType, buffer: input.buffer }], input.locale, "evidence");
   if (!result.ok) return result;
   const saved = result.saved[0]!;
   return { ok: true, uri: saved.uri, mediaType: saved.mediaType, fileName: saved.fileName };

@@ -35,7 +35,7 @@ export type ModelInfoRequest = { kind: "none" | InfoRequestKind; who: string; fa
 export const REQUEST_FIELD = { type: "object", additionalProperties: false, required: ["kind", "who", "fact"], properties: {
   kind: { type: "string", enum: ["none", "ask_person", "look_up"] },
   who: { type: "string", maxLength: 60 },
-  fact: { type: "string", maxLength: 200 } } } as const;
+  fact: { type: "string", maxLength: 800 } } } as const;
 /** A request with nothing in it, for answers recorded before the field existed and for ordinary work. */
 export const NO_REQUEST: ModelInfoRequest = { kind: "none", who: "", fact: "" };
 
@@ -48,7 +48,7 @@ export function readInfoRequest(value: unknown, fallbackWhat = ""): InfoRequest 
   if (!raw || typeof raw !== "object" || (raw.kind !== "ask_person" && raw.kind !== "look_up")) return null;
   const what = (typeof raw.fact === "string" ? raw.fact.trim() : "") || fallbackWhat.trim();
   if (!what) return null;
-  return { kind: raw.kind, what: what.slice(0, 200), who: typeof raw.who === "string" ? raw.who.trim().slice(0, 60) : "" };
+  return { kind: raw.kind, what, who: typeof raw.who === "string" ? raw.who.trim().slice(0, 60) : "" };
 }
 
 /** Whether a stored work order is a request for a fact (its `payload.request`, from the Skill that wrote it). */

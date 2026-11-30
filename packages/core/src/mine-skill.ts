@@ -60,14 +60,14 @@ const str = (max: number) => ({ type: "string", minLength: 1, maxLength: max }) 
 const object = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 
 export const MINE_SKILL_SCHEMA = object({
-  summary: { type: "string", maxLength: 400 },
+  summary: { type: "string", maxLength: 1600 },
   rules: { type: "array", maxItems: 30, items: object({
     op: { type: "string", enum: ["keep", "revise", "add", "drop"] },
     ruleId: { type: "string", maxLength: 20 },
     kind: { type: "string", enum: ["play", "preference", "redline"] },
-    text: { type: "string", maxLength: 300 },
+    text: { type: "string", maxLength: 1200 },
     sources: { type: "array", maxItems: 6, items: str(80) },
-    quote: { type: "string", maxLength: 300 },
+    quote: { type: "string", maxLength: 1200 },
     url: { type: "string", maxLength: 500 }
   }) },
   blockers: { type: "array", maxItems: 4, items: object({ code: str(80), message: str(400) }) }

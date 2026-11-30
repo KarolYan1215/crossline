@@ -5,7 +5,7 @@ import type { ProfileCard } from "./profile-instruments";
 import { INTERVIEW_SETTING_KEYS } from "./interview-settings";
 import { DIMENSION_FIELD, DIMENSION_IDS, DIMENSION_NOTE_FIELD, HYPOTHESIS_ITEM_FIELD, URL_FIELD, careerItemSchema, cleanCareers, cleanDimensionNotes, cleanHypotheses, isWebUrl, oneOf,
   type CareerOption, type DimensionId, type DimensionNote, type Hypothesis } from "./profile-hypotheses";
-import { POINT_CHANGE_FIELD, POINT_OPS, POINT_SECTIONS, POINT_TEXT_MAX, type PointChange, type ProfilePoint } from "./profile-points";
+import { POINT_CHANGE_FIELD, POINT_OPS, POINT_SECTIONS, type PointChange, type ProfilePoint } from "./profile-points";
 import {
   ATTRIBUTE_CANDIDATES_MAX, ATTRIBUTE_CANDIDATES_MIN, ATTRIBUTE_KIND_FIELD, ATTRIBUTE_KINDS, ATTRIBUTE_MAX_LENGTH, attributeShapeProblem, cleanAttribute, duplicateAttributes,
   guessKind, type AttributeCandidate, type AttributeKind
@@ -878,11 +878,11 @@ function cleanPointChanges(list: unknown[], researchUrls?: string[]): PointChang
   return list.flatMap((raw) => {
     const item = raw as Partial<PointChange> | null;
     if (!oneOf(POINT_OPS, item?.op) || !oneOf(POINT_SECTIONS, item?.section)) return [];
-    return [{ op: item!.op!, id: str(item!.id, 12), section: item!.section!, text: str(item!.text, POINT_TEXT_MAX),
+    return [{ op: item!.op!, id: str(item!.id, 12), section: item!.section!, text: typeof item!.text === "string" ? item!.text.trim() : "",
       quotes: (Array.isArray(item!.quotes) ? item!.quotes : []).filter((quote) => typeof quote?.ref === "string" && typeof quote.text === "string" && quote.text.trim()),
       external: (Array.isArray(item!.external) ? item!.external : []).filter((entry) => typeof entry?.text === "string" && isWebUrl(entry.url)
         && (!allowed || allowed.has(entry.url.trim()))).map((entry) => ({ text: entry.text.trim(), url: entry.url.trim() })),
-      why: str(item!.why, 300),
+      why: typeof item!.why === "string" ? item!.why.trim() : "",
       // D9 (2026-11-22): a note's dimension, 【自报】, literature and the note it contradicts; `applyPointChanges` checks them.
       ...(str(item!.dimension, 4) ? { dimension: str(item!.dimension, 4) } : {}), ...(item!.selfReported === true ? { selfReported: true } : {}),
       ...(Array.isArray(item!.literature) ? { literature: item!.literature.filter((entry): entry is string => typeof entry === "string") } : {}),
@@ -895,10 +895,10 @@ function cleanResearch(list: unknown[]): ResearchRequest[] {
   const seen = new Set<string>();
   return list.flatMap((raw) => {
     const item = raw as Partial<ResearchRequest> | null;
-    const question = str(item?.question, 300);
+    const question = typeof item?.question === "string" ? item.question.trim() : "";
     if (!question || !oneOf(DIMENSION_IDS, item?.dimension) || seen.has(loose(question))) return [];
     seen.add(loose(question));
-    return [{ question, why: str(item?.why, 300), dimension: item!.dimension! }];
+    return [{ question, why: typeof item?.why === "string" ? item.why.trim() : "", dimension: item!.dimension! }];
   });
 }
 

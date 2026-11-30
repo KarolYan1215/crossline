@@ -47,16 +47,16 @@ export const RECORDING_DIGEST_SCHEMA = { type: "object", additionalProperties: f
     required: ["id", "kind", "title", "summary", "lineIds", "projectId", "commitments", "facts", "dates"], properties: {
       id: { type: "string", minLength: 1, maxLength: 80 },
       kind: { type: "string", enum: [...RECORDING_KINDS] },
-      title: text(40), summary: text(1200),
+      title: text(40), summary: text(4800),
       lineIds: { type: "array", maxItems: 4, items: text(80) }, projectId: text(80),
       commitments: { type: "array", maxItems: 12, items: { type: "object", additionalProperties: false, required: ["text", "by", "who", "due", "quote"], properties: {
         text: { type: "string", minLength: 1, maxLength: 120 }, by: { type: "string", enum: ["person", "other", "unclear"] }, who: text(40), due: text(10),
-        quote: { type: "string", minLength: 1, maxLength: 300 } } } },
+        quote: { type: "string", minLength: 1, maxLength: 1200 } } } },
       facts: { type: "array", maxItems: 12, items: { type: "object", additionalProperties: false, required: ["identityId", "projectId", "slot", "value", "quote"], properties: {
         identityId: { type: "string", minLength: 1, maxLength: 80 }, projectId: text(80), slot: { type: "string", minLength: 1, maxLength: 60 },
-        value: { type: "string", minLength: 1, maxLength: 200 }, quote: { type: "string", minLength: 1, maxLength: 300 } } } },
+        value: { type: "string", minLength: 1, maxLength: 800 }, quote: { type: "string", minLength: 1, maxLength: 1200 } } } },
       dates: { type: "array", maxItems: 12, items: { type: "object", additionalProperties: false, required: ["title", "date", "time", "quote"], properties: {
-        title: { type: "string", minLength: 1, maxLength: 80 }, date: text(10), time: text(5), quote: { type: "string", minLength: 1, maxLength: 300 } } } }
+        title: { type: "string", minLength: 1, maxLength: 80 }, date: text(10), time: text(5), quote: { type: "string", minLength: 1, maxLength: 1200 } } } }
     } } } } } as const;
 
 /** A transcript's spoken text only: the header, the language line and the line times left out. */
@@ -130,12 +130,12 @@ export function validateRecordingDigest(value: unknown, input: { transcripts: Ma
     };
     const asked = discarded ? 0 : (item.commitments ?? []).length + (item.facts ?? []).length + (item.dates ?? []).length;
     out.push({ id: item.id, kind: RECORDING_KINDS.includes(item.kind) ? item.kind : "noise",
-      title: String(item.title ?? "").trim().slice(0, 40), summary: discarded ? "" : String(item.summary ?? "").trim().slice(0, 1200),
+      title: String(item.title ?? "").trim().slice(0, 40), summary: discarded ? "" : String(item.summary ?? "").trim(),
       lineIds: [...new Set((item.lineIds ?? []).filter((id) => lines.has(id)))], projectId: projects.has(item.projectId) ? item.projectId : "",
       commitments: discarded ? [] : (item.commitments ?? []).filter((c) => c && quoted(c.quote) && ["person", "other", "unclear"].includes(c.by))
         .map((c) => ({ text: c.text.trim().slice(0, 120), by: byOf(c), who: String(c.who ?? "").trim().slice(0, 40), due: DAY.test(c.due) ? c.due : "", quote: c.quote })),
       facts: discarded ? [] : (item.facts ?? []).filter((f) => f && quoted(f.quote) && SLOT.test(f.slot) && (f.identityId === "person" || lines.has(f.identityId)))
-        .map((f) => ({ identityId: f.identityId, projectId: projects.has(f.projectId) ? f.projectId : "", slot: f.slot, value: f.value.trim().slice(0, 200), quote: f.quote })),
+        .map((f) => ({ identityId: f.identityId, projectId: projects.has(f.projectId) ? f.projectId : "", slot: f.slot, value: f.value.trim(), quote: f.quote })),
       dates: discarded ? [] : (item.dates ?? []).filter((d) => d && quoted(d.quote) && DAY.test(d.date))
         .map((d) => ({ title: d.title.trim().slice(0, 80), date: d.date, time: TIME.test(d.time) ? d.time : "", quote: d.quote })) });
     const kept = out[out.length - 1]!;

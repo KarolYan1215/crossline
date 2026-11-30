@@ -189,11 +189,11 @@ export const OPPORTUNITY_WATCHES_SCHEMA = {
       properties: {
         key: { type: "string", minLength: 2, maxLength: 60 },
         title: { type: "string", minLength: 2, maxLength: 80 },
-        why: { type: "string", minLength: 4, maxLength: 300 },
+        why: { type: "string", minLength: 4, maxLength: 1200 },
         factIds: { type: "array", maxItems: 8, items: { type: "string", maxLength: 160 } },
         milestoneIds: { type: "array", maxItems: 6, items: { type: "string", maxLength: 120 } },
         query: { type: "string", minLength: 4, maxLength: 600 },
-        judge: { type: "string", minLength: 4, maxLength: 400 },
+        judge: { type: "string", minLength: 4, maxLength: 1600 },
         tools: { type: "array", minItems: 1, maxItems: WATCH_TOOLS.length, items: { type: "string", enum: [...WATCH_TOOLS] } },
         targets: { type: "array", maxItems: 12, items: { anyOf: TARGET_VARIANTS } },
         everyDays: { type: "integer", minimum: 1, maximum: 90 },
@@ -201,9 +201,9 @@ export const OPPORTUNITY_WATCHES_SCHEMA = {
         leadDays: { type: "integer", minimum: 0, maximum: 365 },
         cycle: { type: "object", additionalProperties: false, required: ["opensMonth", "closesMonth", "basis", "sourceUrl"], properties: {
           opensMonth: { type: "integer", minimum: 0, maximum: 12 }, closesMonth: { type: "integer", minimum: 0, maximum: 12 },
-          basis: { type: "string", maxLength: 200 }, sourceUrl: { type: "string", maxLength: 400 } } },
-        prescreen: { type: "array", maxItems: 8, items: { type: "string", minLength: 2, maxLength: 160 } } } } },
-    blocked: { type: "string", maxLength: 200 } } } as const;
+          basis: { type: "string", maxLength: 800 }, sourceUrl: { type: "string", maxLength: 400 } } },
+        prescreen: { type: "array", maxItems: 8, items: { type: "string", minLength: 2, maxLength: 640 } } } } },
+    blocked: { type: "string", maxLength: 800 } } } as const;
 
 export type ProposedWatch = {
   key: string; title: string; why: string; factIds: string[]; milestoneIds: string[]; query: string; judge: string; tools: WatchTool[];
@@ -551,15 +551,17 @@ export function readScoutFile(value: unknown, lineIds: string[]): ScoutFile {
   const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   const lines = new Set(lineIds);
   const str = (item: unknown, max = 400) => typeof item === "string" ? item.slice(0, max) : "";
+  // Prose the scout writes (why, reasons, rules, quotes, notes) is kept whole; only ids, urls and labels are bounded.
+  const prose = (item: unknown) => typeof item === "string" ? item : "";
   const dated = (item: unknown) => item && typeof item === "object" && /^\d{4}-\d{2}-\d{2}$/.test(str((item as { day?: unknown }).day))
-    ? { day: str((item as { day: string }).day), quote: str((item as { quote?: unknown }).quote, 300) } : undefined;
+    ? { day: str((item as { day: string }).day), quote: prose((item as { quote?: unknown }).quote) } : undefined;
   const opportunities = (Array.isArray(raw.opportunities) ? raw.opportunities : []).slice(0, 12).flatMap((item): ScoutFind[] => {
     if (!item || typeof item !== "object") return [];
     const find = item as Record<string, unknown>;
     const claimed = (Array.isArray(find.lines) ? find.lines : []).flatMap((entry): RawClassification["lines"] => {
       const value = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
       const id = str(value.lineId, 80);
-      return lines.has(id) ? [{ lineId: id, confidence: typeof value.confidence === "number" ? value.confidence : 0, reason: str(value.reason, 160),
+      return lines.has(id) ? [{ lineId: id, confidence: typeof value.confidence === "number" ? value.confidence : 0, reason: prose(value.reason),
         anchors: (Array.isArray(value.anchors) ? value.anchors : []).map((anchor) => str(anchor, 160)).filter(Boolean) }] : [];
     }).slice(0, 4);
     const url = str(find.url), lineId = lines.has(str(find.lineId, 80)) ? str(find.lineId, 80) : claimed[0]?.lineId ?? "";
@@ -569,7 +571,7 @@ export function readScoutFile(value: unknown, lineIds: string[]): ScoutFile {
       const value = term as Record<string, unknown>;
       if (!value || typeof value.rule !== "string" || typeof value.quote !== "string") return [];
       const accepts = value.accepts as EligibilityTerm["accepts"] | undefined;
-      return [{ dim: (ELIGIBILITY_DIMS as readonly string[]).includes(value.dim as string) ? value.dim as EligibilityTerm["dim"] : "other", rule: value.rule.slice(0, 200), quote: value.quote.slice(0, 300),
+      return [{ dim: (ELIGIBILITY_DIMS as readonly string[]).includes(value.dim as string) ? value.dim as EligibilityTerm["dim"] : "other", rule: value.rule, quote: value.quote,
         accepts: accepts && Array.isArray(accepts.values) ? accepts : { kind: "text", values: [], min: -1, max: -1 } }];
     });
     const cost = find.cost as ScoutFind["cost"];
@@ -577,9 +579,9 @@ export function readScoutFile(value: unknown, lineIds: string[]): ScoutFile {
       deadlines: (Array.isArray(find.deadlines) ? find.deadlines : []).map(dated).filter((item): item is { day: string; quote: string } => Boolean(item)),
       ...(startsAt ? { startsAt } : {}), ...(cost && typeof cost === "object" ? { cost } : {}), location: str(find.location, 200), eligibility: terms,
       needsAccount: find.needsAccount === true, materials: (Array.isArray(find.materials) ? find.materials : []).map((m) => str(m, 120)).filter(Boolean),
-      consents: (Array.isArray(find.consents) ? find.consents : []).map((c) => str(c, 300)).filter(Boolean), registrationUrl: str(find.registrationUrl), why: str(find.why, 300),
-      classification: { type: str(find.type, 40), reason: str(find.reason, 160) || str(find.why, 160),
-        lines: claimed.length ? claimed : [{ lineId, confidence: 0.5, reason: str(find.why, 160), anchors: [] }], lowValue: find.lowValue === true } }];
+      consents: (Array.isArray(find.consents) ? find.consents : []).map((c) => str(c, 300)).filter(Boolean), registrationUrl: str(find.registrationUrl), why: prose(find.why),
+      classification: { type: str(find.type, 40), reason: prose(find.reason) || prose(find.why),
+        lines: claimed.length ? claimed : [{ lineId, confidence: 0.5, reason: prose(find.why), anchors: [] }], lowValue: find.lowValue === true } }];
   });
   const watches = (Array.isArray(raw.watches) ? raw.watches : []).slice(0, 6).flatMap((item): ScoutFile["watches"] => {
     const value = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
@@ -589,13 +591,13 @@ export function readScoutFile(value: unknown, lineIds: string[]): ScoutFile {
     const ids = (field: unknown) => (Array.isArray(field) ? field : []).map((entry) => str(entry, 160)).filter(Boolean);
     const cycle = (value.cycle && typeof value.cycle === "object" ? value.cycle : {}) as Record<string, unknown>;
     const int = (field: unknown, min: number, max: number, fallback: number) => typeof field === "number" && Number.isFinite(field) ? Math.min(max, Math.max(min, Math.round(field))) : fallback;
-    return [{ lineId, key: str(value.key, 60) || title, title, why: str(value.why, 300), factIds: ids(value.factIds), milestoneIds: ids(value.milestoneIds), query,
-      judge: str(value.judge, 400) || str(value.why, 300), tools: tools.length ? tools : ["web_search"],
+    return [{ lineId, key: str(value.key, 60) || title, title, why: prose(value.why), factIds: ids(value.factIds), milestoneIds: ids(value.milestoneIds), query,
+      judge: prose(value.judge) || prose(value.why), tools: tools.length ? tools : ["web_search"],
       targets: (Array.isArray(value.targets) ? value.targets : []).filter((target): target is ProposedWatch["targets"][number] =>
         Boolean(target) && typeof target === "object" && (WATCH_TOOLS as readonly string[]).includes((target as { tool?: string }).tool ?? "") && (target as { tool?: string }).tool !== "site_read"),
       everyDays: int(value.everyDays, 1, 90, 7), horizonDays: int(value.horizonDays, 7, 540, 120), leadDays: int(value.leadDays, 0, 365, 14),
-      cycle: { opensMonth: int(cycle.opensMonth, 0, 12, 0), closesMonth: int(cycle.closesMonth, 0, 12, 0), basis: str(cycle.basis, 200), sourceUrl: str(cycle.sourceUrl) },
-      prescreen: ids(value.prescreen).slice(0, 8) }];
+      cycle: { opensMonth: int(cycle.opensMonth, 0, 12, 0), closesMonth: int(cycle.closesMonth, 0, 12, 0), basis: prose(cycle.basis), sourceUrl: str(cycle.sourceUrl) },
+      prescreen: (Array.isArray(value.prescreen) ? value.prescreen : []).map(prose).filter(Boolean).slice(0, 8) }];
   });
-  return { opportunities, watches, notes: (Array.isArray(raw.notes) ? raw.notes : []).map((note) => str(note, 300)).filter(Boolean).slice(0, 10) };
+  return { opportunities, watches, notes: (Array.isArray(raw.notes) ? raw.notes : []).map(prose).filter(Boolean).slice(0, 10) };
 }

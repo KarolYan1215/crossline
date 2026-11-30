@@ -17,15 +17,15 @@ export type AgentSummary = {
 
 const text = (max: number, min = 1) => ({ type: "string", minLength: min, maxLength: max }) as const;
 const object = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
-const pair = (a: string, b: string) => object({ [a]: text(400), [b]: text(600) });
+const pair = (a: string, b: string) => object({ [a]: text(1600), [b]: text(2400) });
 
 export const AGENT_SUMMARY_SCHEMA = object({
-  summary: text(1200, 10),
-  artifacts: { type: "array", maxItems: 60, items: object({ path: text(300), purpose: text(400) }) },
-  verification: { type: "array", maxItems: 40, items: object({ check: text(300), result: { type: "string", enum: ["pass", "fail", "not_run"] }, evidence: text(600, 0) }) },
+  summary: text(4800, 10),
+  artifacts: { type: "array", maxItems: 60, items: object({ path: text(300), purpose: text(1600) }) },
+  verification: { type: "array", maxItems: 40, items: object({ check: text(1200), result: { type: "string", enum: ["pass", "fail", "not_run"] }, evidence: text(2400, 0) }) },
   needsHuman: { type: "array", maxItems: 20, items: pair("what", "why") },
   notDone: { type: "array", maxItems: 20, items: pair("what", "why") },
-  assumptions: { type: "array", maxItems: 20, items: text(400) }
+  assumptions: { type: "array", maxItems: 20, items: text(1600) }
 });
 
 function refuse(code: string, detail: string): never {

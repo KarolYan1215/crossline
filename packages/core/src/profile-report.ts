@@ -24,9 +24,9 @@ export type WrittenClaim = { section: ReportSection; statement: string; kind: "s
 export const WRITTEN_CLAIMS_MAX = 40;
 export const WRITTEN_CLAIMS_SCHEMA = {
   type: "array", maxItems: WRITTEN_CLAIMS_MAX, items: { type: "object", additionalProperties: false, required: ["section", "statement", "kind", "confidence", "quote"],
-    properties: { section: { type: "string", enum: WRITER_SECTIONS }, statement: { type: "string", minLength: 1, maxLength: 200 },
+    properties: { section: { type: "string", enum: WRITER_SECTIONS }, statement: { type: "string", minLength: 1, maxLength: 800 },
       kind: { type: "string", enum: ["self_reported", "inferred"] }, confidence: { type: "number", minimum: 0, maximum: 1 },
-      quote: { type: "string", maxLength: 80 } } }
+      quote: { type: "string", maxLength: 320 } } }
 } as const;
 
 /** `public`: on the share card; `agent`: in the export (the default); `private`: only on the person's own page. */

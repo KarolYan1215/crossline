@@ -18,8 +18,8 @@ export type PointSection = (typeof POINT_SECTIONS)[number];
 export const POINT_SOURCES = ["stated", "confirmed", "corrected"] as const;
 export type PointSource = (typeof POINT_SOURCES)[number];
 export const POINT_OPS = ["add", "revise", "retract"] as const;
-/** The longest point: a paragraph. */
-export const POINT_TEXT_MAX = 800;
+/** The longest point: a few paragraphs, far beyond what one note needs (2026-11-30: prose is not capped to fit our layout). */
+export const POINT_TEXT_MAX = 3200;
 
 /**
  * The organizing layer's free notes (D9, 2026-11-22) refer to the 24 dimensions of the owner's personal-modeling method
@@ -90,17 +90,19 @@ const object = (properties: Record<string, unknown>) => ({ type: "object", prope
 export const POINT_CHANGE_FIELD = object({
   op: { type: "string", enum: [...POINT_OPS] }, id: { type: "string", maxLength: 12 }, section: { type: "string", enum: [...POINT_SECTIONS] },
   text: { type: "string", maxLength: POINT_TEXT_MAX }, refs: { type: "array", maxItems: 8, items: { type: "integer", minimum: 1 } },
-  external: { type: "array", maxItems: 3, items: object({ text: { type: "string", minLength: 1, maxLength: 300 }, url: { type: "string", minLength: 8, maxLength: 500 } }) },
-  why: { type: "string", maxLength: 300 },
+  external: { type: "array", maxItems: 3, items: object({ text: { type: "string", minLength: 1, maxLength: 1200 }, url: { type: "string", minLength: 8, maxLength: 500 } }) },
+  why: { type: "string", maxLength: 1200 },
   // D9 (2026-11-22): the personal-modeling dimension ("" for none), 【自报】, literature, and the note this one contradicts ("" for none).
   dimension: { type: "string", enum: ["", ...PERSONAL_DIMENSION_IDS] },
   selfReported: { type: "boolean" },
-  literature: { type: "array", maxItems: 3, items: { type: "string", minLength: 4, maxLength: 300 } },
+  literature: { type: "array", maxItems: 3, items: { type: "string", minLength: 4, maxLength: 1200 } },
   contradicts: { type: "string", maxLength: 12 }
 });
 
 const loose = (value: string) => value.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
 const str = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
+/** Words the model or the person wrote: kept whole, never cut mid-sentence. */
+const prose = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const unique = <T>(items: T[], key: (item: T) => string) => [...new Map(items.map((item) => [key(item), item])).values()];
 
 /**
@@ -114,12 +116,12 @@ export function applyPointChanges(points: ProfilePoint[], changes: PointChange[]
   let last = Math.max(0, ...points.map((point) => Number(/^p(\d+)$/.exec(point.id)?.[1] ?? 0)));
   let dropped = 0;
   for (const change of changes) {
-    const text = str(change.text, POINT_TEXT_MAX), why = str(change.why, 300);
+    const text = prose(change.text), why = prose(change.why);
     const quotes = unique(change.quotes.filter((quote) => quote.ref && quote.text.trim()), (quote) => `${quote.ref}|${quote.text}`);
     const external = unique(change.external.filter((item) => item.text.trim() && isWebUrl(item.url)).map((item) => ({ text: item.text.trim(), url: item.url.trim() })), (item) => item.url);
     const target = next.find((point) => point.id === change.id && !point.retracted);
     // A note's basis (D9): the person's words, outside data, or literature — at least one. A tap is never one (`resolveOnboardingRefs`).
-    const literature = unique((change.literature ?? []).map((item) => str(item, 300)).filter((item) => item.length >= 4), (item) => item).slice(0, 3);
+    const literature = unique((change.literature ?? []).map(prose).filter((item) => item.length >= 4), (item) => item).slice(0, 3);
     const based = quotes.length > 0 || literature.length > 0;
     const dimension = PERSONAL_DIMENSION_IDS.includes(change.dimension ?? "") ? change.dimension : undefined;
     const contradicts = next.some((point) => point.id === change.contradicts) ? change.contradicts : undefined;
@@ -169,9 +171,9 @@ export function rateHypothesis(profile: { hypotheses: Hypothesis[]; points: Prof
   if (index < 0) return { hypotheses: profile.hypotheses, points: profile.points };
   const old = profile.hypotheses[index]!;
   const last = Math.max(0, ...profile.points.map((point) => Number(/^p(\d+)$/.exec(point.id)?.[1] ?? 0)));
-  const correction = str(input.correction, 300);
+  const correction = prose(input.correction);
   const point: ProfilePoint | undefined = input.verdict === "fits" ? {
-    id: `p${last + 1}`, section: input.section, text: str(input.card.text, POINT_TEXT_MAX),
+    id: `p${last + 1}`, section: input.section, text: prose(input.card.text),
     quotes: input.card.refs.map((ref) => ({ ref: ref.replyId, text: ref.quote })), external: (input.card.external ?? []).filter((item) => isWebUrl(item.url)),
     source: "confirmed", hypothesisId: old.id, log: [{ at: input.at, op: "add", before: "", why: "本人在观察卡上点了「准」" }]
   } : input.verdict === "partial" && correction ? {
@@ -216,7 +218,7 @@ export function unrateHypothesis(profile: { hypotheses: Hypothesis[]; points: Pr
  * its quotes as basis, its sources as outside basis, its falsifier, open until the person rates it.
  */
 export function hypothesisFromCard(card: RatedCard & { falsifier: string }, id: string, dimension: DimensionId | undefined): Hypothesis {
-  return { id, dimension: oneOf(DIMENSION_IDS, dimension) ? dimension : "D0", statement: str(card.text, 400),
+  return { id, dimension: oneOf(DIMENSION_IDS, dimension) ? dimension : "D0", statement: prose(card.text),
     basis: [...card.refs.map((ref) => ({ kind: "quote" as const, text: ref.quote, ref: ref.replyId })),
       ...(card.external ?? []).filter((item) => isWebUrl(item.url)).map((item) => ({ kind: "external" as const, text: item.text, ref: item.url }))],
     falsifier: card.falsifier, alternative: "", status: "open" };

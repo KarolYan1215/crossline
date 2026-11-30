@@ -67,7 +67,7 @@ export const ACTION_HANDLERS: { [K in ActionId]: Handler<K> } = {
       milestone ? `关联里程碑：${milestone.title}` : ""].filter(Boolean).join("；");
     // i18n-ignore-end
     const id = randomUUID();
-    addCapturedTaskWithId(ctx, { title: args.title.trim().slice(0, 240), context: [args.context.trim(), hints].filter(Boolean).join("\n").slice(0, 500) }, id, id);
+    addCapturedTaskWithId(ctx, { title: args.title.trim().slice(0, 240), context: [args.context.trim(), hints].filter(Boolean).join("\n") }, id, id);
     analyzeNewCapturesInBackground(ctx);
     // No approved milestone is needed any more: the analysis files the task under its line unbound, so a new account's first task is
     // analysed and scheduled on its first day.
@@ -89,7 +89,7 @@ export const ACTION_HANDLERS: { [K in ActionId]: Handler<K> } = {
         if (!started.ok) return started;
       }
       const done = completeWorkOrderExecution(ctx, order.id, [], [], undefined, args.minutes > 0 ? { minutes: Math.round(args.minutes), source: "one_tap" } : undefined,
-        args.outcome ? { level: args.outcome, note: args.text.trim().slice(0, 300) } : undefined);
+        args.outcome ? { level: args.outcome, note: args.text.trim() } : undefined);
       return done.ok ? { ok: true, message: tOf(ctx)("已记为完成"), href } : done;
     }
     // Minutes the person says they worked are a closed session, so measured capacity and the calibration see them (as the completion check does).

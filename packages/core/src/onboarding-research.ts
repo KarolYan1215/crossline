@@ -28,9 +28,9 @@ export type OnboardingResearchContext = {
 const object = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 /** `ask` and `conclusion` are "" for none: a plain string is easier on every provider than a union with null. */
 export const ONBOARDING_RESEARCH_SCHEMA = object({
-  message: { type: "string", minLength: 1, maxLength: 1500 },
-  ask: { type: "string", maxLength: 400 },
-  conclusion: { type: "string", maxLength: 1500 },
+  message: { type: "string", minLength: 1, maxLength: 6000 },
+  ask: { type: "string", maxLength: 1600 },
+  conclusion: { type: "string", maxLength: 6000 },
   sources: { type: "array", maxItems: 12, items: object({ title: { type: "string", minLength: 1, maxLength: 200 }, url: { type: "string", minLength: 8, maxLength: 500 } }) }
 });
 

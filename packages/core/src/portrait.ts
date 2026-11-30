@@ -106,21 +106,21 @@ const object = (properties: Record<string, unknown>) => ({ type: "object", prope
 const score = (min: number, max: number) => ({ type: "integer", minimum: min, maximum: max }) as const;
 /** A number only evidence can give (2026-11-27): null when the person, the files or the scale did not give it. */
 const evidenced = (min: number, max: number) => ({ anyOf: [score(min, max), { type: "null" }] }) as const;
-const GAP = object({ says: text(300), does: text(300), reading: text(400), anchor: text(300), realWant: text(300), reframe: text(300),
+const GAP = object({ says: text(1200), does: text(1200), reading: text(1600), anchor: text(1200), realWant: text(1200), reframe: text(1200),
   pairs: { type: "array", maxItems: 5, items: object({ dimension: { type: "string", enum: SAY_DO_DIMENSIONS.map((dimension) => dimension.label) }, says: evidenced(0, 100), evidence: text(80) }) } });
 export const PORTRAIT_SCHEMA = object({
-  cover: object({ portrait: text(200), coreConflict: text(300), keywords: list(6, 12), tagline: text(40), coreWord: text(6) }),
-  problem: object({ statement: text(500), gravity: list(6, 200), designable: list(6, 200),
-    reframes: { type: "array", maxItems: 4, items: object({ fallacy: text(200), reframe: text(300) }) } }),
-  compass: object({ workView: text(500), lifeView: text(500), consistency: text(500), trueNorth: text(200),
+  cover: object({ portrait: text(800), coreConflict: text(1200), keywords: list(6, 12), tagline: text(40), coreWord: text(6) }),
+  problem: object({ statement: text(2000), gravity: list(6, 800), designable: list(6, 800),
+    reframes: { type: "array", maxItems: 4, items: object({ fallacy: text(800), reframe: text(1200) }) } }),
+  compass: object({ workView: text(2000), lifeView: text(2000), consistency: text(2000), trueNorth: text(800),
     values: { type: "array", maxItems: 10, items: object({ name: { type: "string", enum: SCHWARTZ_VALUES.map((value) => value.name) }, score: evidenced(0, 100), evidence: text(80) }) } }),
-  energy: object({ summary: text(400), flow: list(6, 200), map: { type: "array", maxItems: 12, items: object({ activity: text(60),
+  energy: object({ summary: text(1600), flow: list(6, 800), map: { type: "array", maxItems: 12, items: object({ activity: text(60),
     skill: { type: "string", enum: ["high", "low"] }, love: { type: "string", enum: ["high", "low"] }, charge: { type: "string", enum: ["charge", "drain"] },
     skillScore: evidenced(0, 100), loveScore: evidenced(0, 100), category: { type: "string", enum: [...ENERGY_CATEGORIES] } }) } }),
-  lines: object({ allocation: text(500), items: { type: "array", maxItems: 8, items: object({ lineId: text(60), description: text(500), goals: list(6, 120),
-    feeds: { type: "array", maxItems: 6, items: object({ toLineId: text(60), how: text(200) }) }, share: evidenced(0, 100), targetShare: evidenced(0, 100) }) } }),
+  lines: object({ allocation: text(2000), items: { type: "array", maxItems: 8, items: object({ lineId: text(60), description: text(2000), goals: list(6, 120),
+    feeds: { type: "array", maxItems: 6, items: object({ toLineId: text(60), how: text(800) }) }, share: evidenced(0, 100), targetShare: evidenced(0, 100) }) } }),
   gap: GAP,
-  insights: { type: "array", maxItems: 6, items: object({ insight: text(300), advice: text(400), solves: text(200), priority: { type: "string", enum: ["high", "medium", "low"] },
+  insights: { type: "array", maxItems: 6, items: object({ insight: text(1200), advice: text(1600), solves: text(800), priority: { type: "string", enum: ["high", "medium", "low"] },
     impact: score(1, 5), effort: score(1, 5) }) },
   // No `type` since 2026-11-22 (docs/plans/portrait-depth-1122.md D12): a label from four scores read as the verdict on a person; reports
   // written before keep theirs and the page still draws it.
@@ -129,10 +129,10 @@ export const PORTRAIT_SCHEMA = object({
   claims: WRITTEN_CLAIMS_SCHEMA,
   hypotheses: { type: "array", maxItems: 24, items: HYPOTHESIS_ITEM_FIELD },
   formulation: object({
-    dimensions: { type: "array", maxItems: 10, items: object({ id: DIMENSION_FIELD, summary: text(400), hypothesisIds: { type: "array", maxItems: 8, items: text(12) } }) },
-    drivers: list(6, 200), obstacles: list(6, 200),
-    loops: { type: "array", maxItems: 4, items: object({ loop: text(300), leverage: text(300) }) },
-    resources: list(6, 200) }),
+    dimensions: { type: "array", maxItems: 10, items: object({ id: DIMENSION_FIELD, summary: text(1600), hypothesisIds: { type: "array", maxItems: 8, items: text(12) } }) },
+    drivers: list(6, 800), obstacles: list(6, 800),
+    loops: { type: "array", maxItems: 4, items: object({ loop: text(1200), leverage: text(1200) }) },
+    resources: list(6, 800) }),
   careers: { type: "array", maxItems: 5, items: careerItemSchema(text(60)) },
   sensitive: list(30, 60)
 });
