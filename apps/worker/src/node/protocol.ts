@@ -135,6 +135,8 @@ const CONFIG_ALLOWED: Array<[RegExp, (value: unknown) => boolean]> = [
   [/^tools\.(update_plan|experimental_request_user_input)\.enabled$/, bool],
   [/^features\.(shell_tool|multi_agent|multi_agent_v2|apps|web_search|standalone_web_search|image_generation|view_image|tool_suggest|token_budget|current_time_reminder|sleep_tool|send_message_to_user_async|code_mode|deferred_executor|goals|plugins|memories|default_mode_request_user_input)$/, bool],
   [/^features\.(hooks|codex_hooks|plugin_hooks|js_repl|request_permissions_tool)$/, off],
+  // Subagents are never given (skill-runner.ts): only off.
+  [/^agents\.enabled$/, off],
   [/^apps\._default\.default_tools_approval_mode$/, (value) => value === "writes"],
   [/^apps\._default\.destructive_enabled$/, off],
   [/^mcp_servers\.[^.]+\.enabled$/, off],

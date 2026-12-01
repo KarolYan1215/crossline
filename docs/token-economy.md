@@ -173,4 +173,4 @@ fork 是否真把命中率提上来，要等额度恢复后在临时实例上实
 **结论。**
 - `update_plan`：十次 on 运行一次都没调，只多了输入 token（每个请求约 120–250），尽调还更慢更贵（多出的搜索是模型自己决定的，n=3 分不清是不是放回的 Planning 一节带来的）。不开，表留空。
 - code mode：**两臂都在用 `exec`**。本账号的模型目录（`models_cache.json`）给当前每个模型（gpt-6.x、5.6）都写了 `tool_mode: "code_mode_only"`，运行时以模型目录为准（vendor/codex `core/src/tools/mod.rs` `requested_tool_mode`），`features.code_mode = false` 不起作用：凡是带函数的结构化运行，函数本来就只能通过 `exec` 调（步骤计划每次 1 次，并行两条 `search_material`；尽调 2–4 次）。所以没有「关」的一臂可比，`codeMode` 开关在这些模型上什么也不改，表里不写；只有走其他供应方时才是 `Direct`。
-- 顺带看到：同样因为模型目录（`multi_agent_version: v2`），结构化运行的工具里也有 `spawn_agent`、`send_message`、`wait_agent` 等，`features.multi_agent*` 关不掉。真调了会是 `collabAgentToolCall`，运行器按禁止的工具结束运行；代价是这些说明占输入 token。没有改，待定。
+- 顺带看到：同样因为模型目录（`multi_agent_version: v2`），结构化运行的工具里也有 `spawn_agent`、`send_message`、`wait_agent` 等，`features.multi_agent*` 关不掉。真调了会是 `collabAgentToolCall`，运行器按禁止的工具结束运行；代价是这些说明占输入 token。已改（2026-11-30，本人「精简正确处理」）：每次运行发 `agents.enabled = false`，这是运行时唯一压过模型目录的开关（`multi_agent_version_override`），结构化运行和小帮手都不再看到这些工具；计算节点只放行它为 false。

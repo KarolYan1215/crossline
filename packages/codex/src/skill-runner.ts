@@ -1196,6 +1196,8 @@ async function startAgentThread<T>(scope: Scope, options: SkillRunOptions<T>, co
     web_search: search, include_environment_context: true,
     // No Codex memory for the assistant either (2026-10-21, docs/token-economy.md §2): what it needs from earlier runs is given to it.
     "memories.use_memories": false, "memories.generate_memories": false, "features.memories": false,
+    // No subagents (docs/claude/personal-agent.md): see `agents.enabled` in `startIsolatedThread`.
+    "agents.enabled": false,
     "features.shell_tool": true, "features.web_search": search !== "disabled", "features.standalone_web_search": search !== "disabled", "features.plugins": true,
     "features.view_image": true,
     // The runtime's plan tool (each update reaches `onPlan`, shown while the run works) and the person's ChatGPT connectors, read-only.
@@ -1266,6 +1268,11 @@ async function startIsolatedThread<T>(scope: Scope, options: SkillRunOptions<T>,
     // runs were mixed into the one memory of the owner's runtime. What a run should know from earlier runs comes from the ledger.
     "memories.use_memories": false, "memories.generate_memories": false,
     "tools.update_plan.enabled": false, "tools.experimental_request_user_input.enabled": false,
+    // The model catalogue sets `multi_agent_version: v2` for current models, and the catalogue wins over `features.multi_agent*`
+    // (vendor/codex core/src/config/mod.rs `multi_agent_version_for_model`), so every run was offered spawn_agent, send_message,
+    // wait_agent… — their descriptions cost input tokens on every request and a call only ended the run (`SKILL_TOOL_FORBIDDEN`).
+    // `[agents] enabled = false` is the one override the runtime puts above the catalogue (2026-11-30, docs/token-economy.md §9).
+    "agents.enabled": false,
     "features.plugins": true, "features.memories": false,
     // Goals are off too: a goal the model set would start turns of its own after this run had its answer (they are on by default).
     ...Object.fromEntries(["shell_tool", "multi_agent", "multi_agent_v2", "apps", "hooks", "codex_hooks", "plugin_hooks", "web_search", "standalone_web_search", "image_generation", "view_image", "request_permissions_tool", "tool_suggest", "token_budget", "current_time_reminder", "sleep_tool", "send_message_to_user_async", "js_repl", "code_mode", "deferred_executor", "goals"]

@@ -44,7 +44,7 @@ test("a thread's configuration may hold only the keys the server's runners send,
   const sent = {
     web_search: "live", project_doc_max_bytes: 0, include_environment_context: false, "memories.use_memories": false, "memories.generate_memories": false,
     "tools.update_plan.enabled": true, "tools.experimental_request_user_input.enabled": true, "features.default_mode_request_user_input": true,
-    "features.plugins": true, "features.memories": false, "features.shell_tool": false, "features.multi_agent": false, "features.apps": true,
+    "features.plugins": true, "features.memories": false, "features.shell_tool": false, "features.multi_agent": false, "agents.enabled": false, "features.apps": true,
     "features.hooks": false, "features.codex_hooks": false, "features.plugin_hooks": false, "features.js_repl": false, "features.code_mode": true,
     "features.request_permissions_tool": false, "features.goals": false, "features.view_image": true, "features.image_generation": false,
     "apps._default.default_tools_approval_mode": "writes", "apps._default.destructive_enabled": false, "mcp_servers.codex-security.enabled": false,
@@ -57,6 +57,8 @@ test("a thread's configuration may hold only the keys the server's runners send,
   };
   expect(refusal("thread/start", { sandbox: "read-only", config: sent })).toBeUndefined();
   expect(refusal("thread/resume", { threadId: "t", config: sent })).toBeUndefined();
+  // Subagents only off: a server asking a node to turn them on is refused.
+  expect(refusal("thread/start", { sandbox: "read-only", config: { "agents.enabled": true } })).toBeDefined();
   // Every family that would reach past the read-only thread is refused, dotted or not.
   for (const [key, value] of [
     ["sandbox_workspace_write.network_access", true], ["sandbox_workspace_write", { writable_roots: ["/"] }], ["permissions.crossline-task", {}],

@@ -39,6 +39,8 @@ test("a structured run's thread neither generates nor uses Codex memory", async 
   expect(result.ok).toBe(true);
   const config = fake.requests.find((request) => request.method === "thread/start")!.params.config as Record<string, unknown>;
   expect(config).toMatchObject({ "memories.use_memories": false, "memories.generate_memories": false, "features.memories": false });
+  // The catalogue's multi_agent_version would otherwise offer spawn_agent & co. on every run; only `[agents] enabled` overrides it.
+  expect(config["agents.enabled"]).toBe(false);
 });
 
 test("the first message carries the Skill and the input with its stable keys first, then the library skills and the run note", async () => {
