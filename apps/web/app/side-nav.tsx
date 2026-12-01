@@ -2,7 +2,6 @@
 import { CalendarRange, FileInput, FolderOutput, Inbox, ListTodo, LogOut, MessageCircle, Route, ScanFace, Settings, Sun, Wallet, Workflow, type LucideIcon } from "lucide-react";
 import { AGENT_ITEMS, DECIDE_ITEM, FOOT_ITEMS, RHYTHM_ITEMS, WORK_ITEMS } from "./nav-items";
 import { PendingBadge } from "./pending-badge";
-import { LocaleSwitch } from "./locale-switch";
 import { SignOutButton } from "./sign-out-button";
 import { OPEN_HELPER_EVENT } from "./notice-bell";
 import { useT } from "./locale-context";
@@ -16,8 +15,8 @@ const ICONS: Record<string, LucideIcon> = { 今日: Sun, 主线: Route, 记账�
 /**
  * The side bar on a wide screen (2026-10-28, the owner's reference design; regrouped 2026-11-10): the wordmark, the working views and
  * 待确认; under 「节奏与回顾」 计划与复盘 and the portrait; under 「Agent」 Agent 产出 and 自动化; then imports and the settings, each an
- * icon and its name; at the foot the 小帮手, the language and signing out. Under 1025px it is not shown and the running head and the
- * phone's tab bar navigate instead (shell.css).
+ * icon and its name; at the foot the 小帮手 and signing out. The language is the top-right cluster's alone (2026-11-30: a second, bare
+ * 「EN」 floated at the foot). Under 1025px it is not shown and the running head and the phone's tab bar navigate instead (shell.css).
  */
 export function SideNav({ active }: { active?: string | undefined }) {
   const t = useT();
@@ -46,7 +45,6 @@ export function SideNav({ active }: { active?: string | undefined }) {
       <button type="button" className="side-nav-helper" onClick={() => window.dispatchEvent(new Event(OPEN_HELPER_EVENT))}>
         <MessageCircle {...ICON} /><span>{t("小帮手")}</span>
       </button>
-      <LocaleSwitch />
       <SignOutButton icon={<LogOut {...ICON} />} />
     </div>
   </aside>;

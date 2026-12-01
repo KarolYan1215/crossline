@@ -72,8 +72,10 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 .today-page .dq-meter{border-radius:3px;overflow:hidden}
 .today-page .dq-meter i{background:var(--ds-accent)}
 .today-page .schedule-change,.today-page .ss{border-radius:8px}
+/* The panel beside the day grows with the card (to 40%, 2026-11-30, the owner): a day's blocks need no more than ~600px, and at a fixed
+   300px 当日负荷 wrapped every line while the empty calendar took the rest. */
 @container (min-width:720px){
-  .today-page .dv[data-has-aside]{grid-template-columns:minmax(0,1fr) minmax(250px,300px)}
+  .today-page .dv[data-has-aside]{grid-template-columns:minmax(0,1fr) minmax(260px,40%)}
   .today-page .dv-aside{order:2}
 }
 @container (max-width:719px){

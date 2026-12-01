@@ -58,7 +58,9 @@
 .dv-block[data-kind="import"]{background:repeating-linear-gradient(135deg,var(--paper) 0 4px,var(--chalk) 4px 8px);border:2px dashed var(--lc,var(--graphite))}
 /* A proposal still waiting for approval, and a task pencilled in outside working hours: dashed outline on paper, ink text (7:1). */
 .dv-block[data-kind="proposed"],.dv-block[data-kind="optional"],.dv-block[data-missed]{background:var(--paper);border:2px dashed var(--lc,var(--graphite))}
-.dv-block[data-kind="activity"]{background:var(--chalk);border-left-style:dotted}
+/* What screen activity recorded: a pale 4px trace in the lane's right margin, never a block or a 「+N 项」 run (views.tsx). */
+.dv-actual{position:absolute;right:-6px;width:4px;min-height:2px;padding:0;border:0;border-radius:2px;background:var(--mist);cursor:pointer}
+.dv-actual:hover,.dv-actual:focus-visible,.dv-actual[aria-pressed="true"]{background:var(--graphite)}
 .dv-block[data-clash]{box-shadow:inset 0 0 0 2px var(--risk)}
 .dv-resize{position:absolute;left:0;right:0;bottom:0;height:8px;cursor:ns-resize;touch-action:none;border-bottom:3px solid transparent}
 .dv-block:hover .dv-resize,.dv-resize:active{border-bottom-color:var(--ink)}
