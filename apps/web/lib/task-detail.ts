@@ -1,6 +1,6 @@
 import "server-only";
 import { archetypeById, attendedText, completionRule, preparesOf, STEP_ANSWER_SLOT, stepAnswerSlot, finishedSteps, proposalReady, producedArtifacts, relevantDocuments, staleDateMentions, stepDatesFollowingDue, taskProgress, taskTitleOf, usedArtifacts, type AccessContext, type FamiliarityLevel, type Preparation, type SuccessCriterion,
-  sessionWorkedMinutes, type EvidenceQuestionTemplate } from "@crossline/core";
+  sessionWorkedMinutes, readSourceFolders, RESULT_FOLDERS_SETTING, SOURCE_FOLDERS_SETTING, type EvidenceQuestionTemplate } from "@crossline/core";
 import { doneKinds, dueDateReader, familiarityBook, familiarityFor, listAgentTasks, mailLinksOf, needStatesOf, preparationOf, readStoredArtifactPlan, type CrosslineStore, type StoredMilestone, type StoredWorkOrder, type StoredMaterial, type StoredExecution, type StoredMilestoneRelation,
   type StoredBackgroundFact, type StoredStepPlan, type StoredTaskStep } from "@crossline/db";
 import { defaultIdentityPacks, identityPacksFor } from "@crossline/identity-packs";
@@ -10,6 +10,7 @@ import { runFilesHere } from "./agent";
 import { reportOfTask } from "./reports";
 import { localeFor } from "./locale";
 import { tFor, type Locale } from "./i18n";
+import { isTutorialPart } from "../app/materials/kinds";
 
 /** Today in the person's zone, for the step dates and the description (W-155). */
 const todayFor = (ctx: AccessContext) => new Intl.DateTimeFormat("en-CA", { timeZone: effectiveSchedulePreferences(ctx).preferences.timeZone }).format(appNow());
@@ -34,6 +35,17 @@ function taskExtras(store: CrosslineStore, workspaceId: string, orders: StoredWo
   const labels = new Map(identityPacksFor((key) => store.getSetting(workspaceId, key), { includeArchived: true }).map((pack) => [pack.id, t(pack.label)]));
   const executions = store.listExecutions(workspaceId);
   const documents = store.listSourceDocuments(workspaceId);
+  // The folders the person marked as where one project's results go (Settings → 来源): the block's 「打开项目文件夹」 on the local edition.
+  const resultFolders = (() => {
+    let marks: Record<string, string> = {};
+    try { marks = JSON.parse(store.getSetting(workspaceId, RESULT_FOLDERS_SETTING) ?? "{}") as Record<string, string>; } catch { /* none marked */ }
+    const byProject = new Map<string, string[]>();
+    for (const folder of readSourceFolders(store.getSetting(workspaceId, SOURCE_FOLDERS_SETTING))) {
+      const projectId = marks[folder.id];
+      if (projectId) byProject.set(projectId, [...(byProject.get(projectId) ?? []), folder.path]);
+    }
+    return byProject;
+  })();
   // The assistant's own items for these tasks (`payload.prepares`, docs/work-split.md): what they made is the task's 「已备好」.
   const preparedFor = new Map(store.listWorkOrders(workspaceId).filter((order) => ids.has(preparesOf(order))).map((order) => [order.id, preparesOf(order)]));
   const agentTasks = listAgentTasks(store, workspaceId).filter((task) => ids.has(task.workOrderId) || preparedFor.has(task.workOrderId))
@@ -111,6 +123,7 @@ function taskExtras(store: CrosslineStore, workspaceId: string, orders: StoredWo
       // Going to something at its own time (the titler's `attends`): once its day passes it is not work for today.
       ...(attendedText(order) ? { attends: true as const } : {}),
       ...((links) => links.length ? { mailLinks: links } : {})(mailLinksOf(store, workspaceId, order.id)),
+      ...(resultFolders.get(order.projectId)?.length ? { resultFolders: resultFolders.get(order.projectId)! } : {}),
       ...((report) => report ? { fromReport: report } : {})(reportOfTask(store, workspaceId, order.id)),
       ...(plan ? { stepPlan: { archetypeLabel: ((label) => label ? t(label) : plan.archetypeId)(archetypeById(plan.archetypeId)?.label), quantity: plan.quantity, rationale: plan.rationale,
         progress: taskProgress(finishedSteps(order.state, plan.steps)), units: plan.units,
@@ -238,6 +251,8 @@ export type TaskExtras = {
   dueMoved?: string;
   /** Links on the sender's own domain in the mail this task came from (W-158): what a step needing 「链接」 is met by. */
   mailLinks?: string[];
+  /** Folders marked as where this task's project puts its results (`projects.resultFolders`), as paths on the person's computer. */
+  resultFolders?: string[];
   /** The report this task was put into practice from (「加入任务」 on a report, docs/skills-library.md 「报告」). */
   fromReport?: { id: string; title: string };
   stepPlan?: { archetypeLabel: string; quantity: { basis: string; amount: number; unit: string }; rationale: string; progress: number;
@@ -506,9 +521,11 @@ export function cardView(detail: TaskDetail, { panel = false }: { panel?: boolea
     // Today's day panel also names what falls to the person (`panel`).
     humanCore: panel ? detail.humanCore.map((part) => ({ id: part.id, intent: part.intent })) : [], automationParts: [], estimateBreakdown: [], byproducts: [], materialContract: [], evidenceContract: [], evidenceChecklist: [],
     // The open session only: the card's 「计时中」 chip counts from its start.
-    executions: detail.executions.filter((item) => !item.endedAt), relatedFlywheel: [], background: null, criteria: [], sources: [], notes: [], supports: [], artifactLinks: [],
-    // The card's 「已备好」 reads whether a tutorial exists and the assistant's files by name.
-    preparedMaterials: detail.preparedMaterials.filter((item) => /manual\.md$/.test(item.uri)),
+    executions: detail.executions.filter((item) => !item.endedAt), relatedFlywheel: [], background: null, criteria: [], notes: [], supports: [], artifactLinks: [],
+    // The panel's 「材料」 lists the person's files and the prepared files by name (item 8, 2026-12-01); a card names neither.
+    sources: panel ? detail.sources.map((doc) => ({ id: doc.id, fileName: doc.fileName })) : [],
+    // The card's 「已备好」 reads whether a tutorial exists and the assistant's files by name; the tutorial's own parts are not materials.
+    preparedMaterials: detail.preparedMaterials.filter((item) => /manual\.md$/.test(item.uri) || (panel && !isTutorialPart(item.uri))),
     agentOutputs: detail.agentOutputs.filter((task) => task.status === "accepted" || task.status === "needs_review")
       .map((task) => ({ taskId: task.taskId, title: "", status: task.status, stepId: task.stepId, files: task.files }))
   };

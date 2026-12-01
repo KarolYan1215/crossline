@@ -43,6 +43,13 @@ describe("a card's copy of a task", () => {
     expect(cardView(whole, { panel: true }).humanCore).toEqual([{ id: "h1", intent: "Solve problem 2" }]);
   });
 
+  test("Today's day panel keeps the materials by name: the person's files and the prepared files, not the tutorial's parts", () => {
+    const panel = cardView({ ...whole, preparedMaterials: [...whole.preparedMaterials, { id: "m3", uri: "materials/wo-1/reading.pdf", fileName: "reading.pdf", mediaType: "application/pdf" }] }, { panel: true });
+    expect(panel.sources).toEqual([{ id: "s1", fileName: "syllabus.pdf" }]);
+    expect(panel.preparedMaterials.map((item) => item.id)).toEqual(["m1", "m3"]);
+    expect(cardView(whole).sources).toEqual([]);
+  });
+
   test("the whole detail is the one the card was made from", () => {
     expect(whole.partial).toBeUndefined();
   });

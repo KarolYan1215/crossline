@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { nextBlock } from "./panel-model";
-import { minuteInZone, monthOf, shiftDay, shiftMonth, weekDays, weekdayOf, type TimelineDeadline, type TimelineItem } from "./model";
+import { minuteInZone, monthOf, shiftDay, shiftMonth, weekDays, weekdayOf, withSittings, type TimelineDeadline, type TimelineItem } from "./model";
 import { DayTimeline, MonthView, WeekView, type LineLabels } from "./views";
 import { startFromBlock, startableBlock } from "./block-start";
 import { ImpactCard, useImpact } from "../task/impact";
@@ -24,7 +24,7 @@ const VIEWS: Array<[CalendarView, string]> = [["day", "日"], ["week", "周"], [
  * Day, week and month over one list of items. The three views are the same data at three scales, with one selection: pick a block
  * and the panel beside the day shows its task and what can be done with it (a pick in the week opens that day).
  */
-export function CalendarPanel({ items, deadlines, today, nowIso, timeZone, labels, quietByWeekday, proposals, initialView = "day", taskDetails, suggestions, emptyNote }: {
+export function CalendarPanel({ items: planItems, deadlines, today, nowIso, timeZone, labels, quietByWeekday, proposals, initialView = "day", taskDetails, suggestions, emptyNote }: {
   items: TimelineItem[]; deadlines: TimelineDeadline[]; today: string; nowIso: string; timeZone: string; labels: LineLabels;
   /** Unavailable stretches by weekday (0 is Sunday), from the person's availability. */
   quietByWeekday?: Record<number, Array<[string, string]>>; initialView?: CalendarView;
@@ -39,6 +39,8 @@ export function CalendarPanel({ items, deadlines, today, nowIso, timeZone, label
 }) {
   const t = useT();
   const locale = useLocale();
+  // One card per sitting of one task (item 17): every view and the panel beside the day read the folded list.
+  const items = useMemo(() => withSittings(planItems), [planItems]);
   const [view, setView] = useState<CalendarView>(initialView);
   const [anchor, setAnchor] = useState(today);
   const [selected, setSelected] = useState<TimelineItem | undefined>();

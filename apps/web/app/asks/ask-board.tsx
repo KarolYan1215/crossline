@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ASK_NATURE_LABEL, ASK_QUADRANTS, ASK_QUADRANT_LABEL, askNature, askQuadrant, type Ask, type AskKind, type AskNature, type AskQuadrant } from "@crossline/core";
 import { AlertTriangle, Bot, CalendarClock, ChevronLeft, ChevronRight, FileQuestion, Hourglass, ListChecks, MessageSquare, ShieldCheck, type LucideIcon } from "lucide-react";
-import { AskDeck, useAskList, useDeck } from "./ask-drawer";
+import { AskDeck, deckOrder, useAskList, useDeck, useSkips } from "./ask-drawer";
 import { keysFree } from "./ask-card";
 import { byQuadrant } from "./model";
 import type { AskPreviews } from "./types";
@@ -51,8 +51,11 @@ export function AskBoard({ initial, previews, aside }: { initial: Ask[]; preview
   const { asks, onDone, receipts } = useAskList(initial, (ask) => !ask.entersOn);
   const t = useT();
   const [filter, setFilter] = useState<DeckFilter>({});
-  const shown = filterAsks(asks, filter);
+  const { skipped, skip } = useSkips();
+  const shown = deckOrder(filterAsks(asks, filter), skipped);
   const { at, go, pick } = useDeck(shown.length);
+  // The passed-over card goes to the back; the one after it comes up in its place, or the first when it was the last.
+  const onSkip = (id: string) => { skip(id); if (at >= shown.length - 1) pick(0); };
   const quadrants = byQuadrant(asks);
   const natures = NATURES.map((nature) => ({ nature, count: asks.filter((ask) => askNature(ask.kind) === nature).length }));
   const groups = ASK_GROUPS.map((group) => ({ group, count: asks.filter((ask) => askGroup(ask) === group).length })).filter((item) => item.count > 0);
@@ -118,7 +121,7 @@ export function AskBoard({ initial, previews, aside }: { initial: Ask[]; preview
             </nav>
           </header>
           {receipts}
-          {shown.length ? <AskDeck asks={shown} at={at} pick={pick} onDone={onDone} previews={previews} keys />
+          {shown.length ? <AskDeck asks={shown} at={at} pick={pick} onDone={onDone} onSkip={onSkip} previews={previews} keys />
             : <p className="ap-empty-filter">{t("这一类本周没有了。")}</p>}
         </div>}
     </section>

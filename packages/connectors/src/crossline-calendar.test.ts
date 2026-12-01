@@ -10,14 +10,14 @@ const spell = (value: string) => `${value.replace(/\.\d+$/, "")}.0000000`;
 /** A small Graph: the person's calendars with their own events, whatever the writer is allowed to add, and a record of every request. */
 function fakeGraph(seed: Calendar[], options: { forbid?: number } = {}) {
   const calendars = seed;
-  const requests: Array<{ method: string; path: string }> = [];
+  const requests: Array<{ method: string; path: string; body?: { body?: { content?: string } } }> = [];
   let ids = 0;
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
     const path = decodeURIComponent(url.pathname.replace("/v1.0", ""));
-    requests.push({ method, path });
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    requests.push({ method, path, ...(body ? { body } : {}) });
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
     if (options.forbid && requests.length === options.forbid) return new Response("", { status: 403 });
     if (method === "GET" && path === "/me/calendars") return json({ value: calendars.map(({ id, name, isDefaultCalendar }) => ({ id, name, isDefaultCalendar })) });
@@ -91,6 +91,19 @@ describe("publishing the plan's blocks", () => {
     const moved = await writer(graph).publish([block("b1", "整理笔记", "2026-10-13T16:00:00Z", "2026-10-13T17:00:00Z")], again.ledger);
     expect(moved.result).toMatchObject({ updated: 1 });
     expect(crossline(graph).events[0]!.start.dateTime).toContain("2026-10-13T16:00");
+  });
+
+  test("a folded sitting's rests go in its note, written again only when they change (item 17)", async () => {
+    const graph = fakeGraph(human());
+    const sitting = (note: string): PublishBlock => ({ ...block("b1", "作业 3", "2026-10-13T14:00:00Z", "2026-10-13T17:10:00Z"), note });
+    const first = await writer(graph).publish([sitting("中间休息：15:30–15:40")], {});
+    const made = graph.requests.find((request) => request.method === "POST" && request.path.endsWith("/events"));
+    expect(made?.body?.body?.content).toMatch(/^中间休息：15:30–15:40\n\n由 Crossline 排入/);
+    const same = await writer(graph).publish([sitting("中间休息：15:30–15:40")], first.ledger);
+    expect(same.result).toMatchObject({ updated: 0, unchanged: 1 });
+    await writer(graph).publish([sitting("中间休息：15:20–15:30")], same.ledger);
+    const patched = graph.requests.filter((request) => request.method === "PATCH").at(-1);
+    expect(patched?.body?.body?.content).toMatch(/^中间休息：15:20–15:30/);
   });
 
   test("a block the plan dropped is removed if it is in the future and untouched, and kept if it already happened", async () => {

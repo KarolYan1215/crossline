@@ -5,6 +5,7 @@
  * blocks the scheduler placed for work orders — so a block cannot show in one view and be missing from another.
  * Nothing here knows about React or the clock: the views pass in "today" and the zone's current minute.
  */
+import { groupSittings } from "@crossline/core";
 export type TimelineItem = {
   id: string; title: string;
   /** `YYYY-MM-DD` in the person's time zone. */
@@ -43,7 +44,35 @@ export type TimelineItem = {
   readOnly: boolean;
   /** What the assistant prepared for an event the person added (an errand's itinerary or list), shown as 「已备好」. */
   prepared?: Array<{ href: string; name: string }>;
+  /**
+   * A sitting folded from several sessions of the same work (`withSittings`): each session's own block, by id and time — what locking
+   * and starting act on — and the rests between them, drawn as stripes inside the one card. The item's `id` is the first session's.
+   */
+  members?: Array<{ id: string; start: string; end: string }>;
+  breaks?: Array<{ start: string; end: string }>;
 };
+
+const SITTING_KINDS: ReadonlyArray<TimelineItem["kind"]> = ["scheduled", "optional", "proposed"];
+/**
+ * Folds the sessions of one long piece of work into one card per sitting (the owner's decision of 2026-12-01, item 17; `groupSittings`
+ * in core): same task and step, same standing, a rest apart, nothing else in between. A block the person started or locked stays on its
+ * own — it is changed by itself (`HeldBlock`). What screen activity recorded never splits a sitting.
+ */
+export function withSittings(items: TimelineItem[]): TimelineItem[] {
+  const keyOf = (item: TimelineItem) => item.workOrderId && SITTING_KINDS.includes(item.kind) && item.frozen !== "pinned" && item.frozen !== "locked"
+    ? [item.kind, item.workOrderId, item.stepId ?? "", item.missed ? "missed" : "", item.frozen ?? "", item.agent ?? ""].join("|") : undefined;
+  const placed = items.filter((item) => item.kind !== "activity");
+  const folded = groupSittings(placed, keyOf).map(({ members, breaks }): TimelineItem => {
+    const [first] = members as [TimelineItem, ...TimelineItem[]];
+    if (members.length < 2) return first;
+    return { ...first, end: members.at(-1)!.end, members: members.map((member) => ({ id: member.id, start: member.start, end: member.end })), breaks };
+  });
+  return [...folded, ...items.filter((item) => item.kind === "activity")];
+}
+
+/** A folded sitting back as its sessions, for anything that counts minutes of work (a rest is not work). */
+export const unfoldSittings = (items: TimelineItem[]): TimelineItem[] => items.flatMap((item) => item.members
+  ? item.members.map(({ id, start, end }) => { const { members: _members, breaks: _breaks, ...rest } = item; return { ...rest, id, start, end }; }) : [item]);
 
 /** A date something is due by, shown as a flag on the day rather than a block of time. */
 export type TimelineDeadline = { id: string; day: string; title: string; identityId?: string; detail?: string };

@@ -98,3 +98,16 @@
 .dv-more-list button{display:block;width:100%;padding:4px 10px;border:0;border-left:4px solid var(--lc,var(--graphite));background:none;font:inherit;font-size:0.8125rem;
   text-align:left;color:var(--ink);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dv-more-list button:hover,.dv-more-list button[aria-pressed="true"]{background:var(--chalk)}
+
+/* The rests inside one sitting (withSittings, 2026-12-01 item 17): a band across the card in the paper colour, striped in the line's colour,
+   so one long task reads as one card whose sessions are still visible. Decorative; the tooltip and the panel carry the times. */
+.tl-break{position:absolute;left:0;right:0;pointer-events:none;z-index:0;
+  background:repeating-linear-gradient(135deg,var(--paper) 0 4px,color-mix(in srgb,var(--lc,var(--graphite)) 35%,var(--paper)) 4px 6px);
+  border-block:1px dashed color-mix(in srgb,var(--lc,var(--graphite)) 60%,var(--paper))}
+.dv-block>.dv-block-head,.dv-block>small{position:relative;z-index:1}
+/* A block's 「材料」 (item 8): one button, a short list under it. */
+.dq-materials{display:grid;gap:4px;justify-items:start}
+.dq-materials-list{margin:0;padding:0 0 0 2px;list-style:none;display:grid;gap:4px;font-size:0.8125rem;max-width:100%}
+.dq-materials-list a,.dq-materials-list button{overflow-wrap:anywhere}
+.dq-materials-list button{background:none;border:0;padding:0;font:inherit;color:var(--ink);text-decoration:underline;cursor:pointer;min-height:32px;text-align:left}
+@media (pointer:coarse){.dq-materials-list a,.dq-materials-list button{min-height:44px;display:inline-flex;align-items:center}}

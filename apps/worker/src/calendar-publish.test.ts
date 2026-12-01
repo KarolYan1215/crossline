@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { CrosslineStore } from "@crossline/db";
-import { createCalendarPublisher, readPublishLedger, WRITE_ACCOUNT_SETTING } from "./calendar-publish";
+import { createCalendarPublisher, draggedLocks, readPublishLedger, WRITE_ACCOUNT_SETTING } from "./calendar-publish";
 
 let store: CrosslineStore;
 let ws: string;
@@ -106,4 +106,18 @@ test("publishes that come together run one after another, so neither takes the o
   expect(store.getSetting(ws, "schedule.frozen")).toBeFalsy();
   expect(graph.events.map((event) => event.blockId).sort()).toEqual(["scheduled:a:1", "scheduled:b:1", "scheduled:c:1"]);
   expect(Object.keys(readPublishLedger(store, ws)).sort()).toEqual(["scheduled:a:1", "scheduled:b:1", "scheduled:c:1"]);
+});
+
+test("dragging a sitting's one event locks each session moved by the same amount; a plain block is locked where it was put", () => {
+  const sitting = { start: "2099-01-01T09:00:00.000Z", end: "2099-01-01T12:10:00.000Z", members: [
+    { id: "scheduled:wo1:v1s1", start: "2099-01-01T09:00:00.000Z", end: "2099-01-01T10:30:00.000Z" },
+    { id: "scheduled:wo1:v1s1:2", start: "2099-01-01T10:40:00.000Z", end: "2099-01-01T12:10:00.000Z" }] };
+  expect(draggedLocks({ blockId: "scheduled:wo1:v1s1", start: "2099-01-01T13:00:00.000Z", end: "2099-01-01T16:10:00.000Z" }, sitting)).toEqual([
+    { blockId: "scheduled:wo1:v1s1", start: "2099-01-01T13:00:00.000Z", end: "2099-01-01T14:30:00.000Z" },
+    { blockId: "scheduled:wo1:v1s1:2", start: "2099-01-01T14:40:00.000Z", end: "2099-01-01T16:10:00.000Z" }]);
+  // Moved and shortened by half an hour: the last session gives it up.
+  expect(draggedLocks({ blockId: "scheduled:wo1:v1s1", start: "2099-01-01T13:00:00.000Z", end: "2099-01-01T15:40:00.000Z" }, sitting).at(-1))
+    .toEqual({ blockId: "scheduled:wo1:v1s1:2", start: "2099-01-01T14:40:00.000Z", end: "2099-01-01T15:40:00.000Z" });
+  expect(draggedLocks({ blockId: "scheduled:a:1", start: "2099-01-01T16:00:00Z", end: "2099-01-01T17:00:00Z" }, block))
+    .toEqual([{ blockId: "scheduled:a:1", start: "2099-01-01T16:00:00Z", end: "2099-01-01T17:00:00Z" }]);
 });

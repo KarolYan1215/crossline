@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MIN_TEXT_PX, conflictingIds, dayRange, itemsFromPlan, itemsOn, layoutDay, minuteInZone, monthGrid, overlapStates, overlapping, packColumns, shiftDay, shiftMonth, toClock, toMinutes, uniqueDeadlines, weekDays, weekStart, type TimelineItem } from "./model";
+import { MIN_TEXT_PX, conflictingIds, dayRange, itemsFromPlan, itemsOn, layoutDay, minuteInZone, monthGrid, overlapStates, overlapping, packColumns, shiftDay, shiftMonth, toClock, toMinutes, uniqueDeadlines, unfoldSittings, weekDays, weekStart, withSittings, type TimelineItem } from "./model";
 
 test("days and weeks move the way a calendar does, with Monday first", () => {
   expect(shiftDay("2026-10-31", 1)).toBe("2026-11-01");
@@ -160,4 +160,30 @@ test("the same thing due on one day is one marker, the first one kept", () => {
     { id: "fact:b", day: "2026-10-27", title: "ECE 548 · 期中考试 1" },
     { id: "fact:c", day: "2026-10-28", title: "ECE 548 · 期中考试 1" }
   ]).map((item) => item.id)).toEqual(["milestone:m", "fact:a", "fact:c"]);
+});
+
+describe("one card per sitting (item 17, 2026-12-01)", () => {
+  const work = (id: string, start: string, end: string, extra: Partial<TimelineItem> = {}): TimelineItem => ({ id, title: "HW 3", day: "2026-12-01", start, end,
+    kind: "scheduled", workOrderId: "wo1", stepId: "v1s1", source: "plan", readOnly: false, ...extra });
+
+  test("sessions of one step a rest apart fold into one item that keeps each session's id and time", () => {
+    const folded = withSittings([work("scheduled:wo1:v1s1", "09:00", "10:30"), work("scheduled:wo1:v1s1:2", "10:40", "12:10"),
+      { ...work("activity:a", "09:00", "09:30"), kind: "activity" }]);
+    const sitting = folded.find((item) => item.kind === "scheduled")!;
+    expect(folded).toHaveLength(2);
+    expect(sitting).toMatchObject({ id: "scheduled:wo1:v1s1", start: "09:00", end: "12:10", breaks: [{ start: "10:30", end: "10:40" }],
+      members: [{ id: "scheduled:wo1:v1s1", start: "09:00", end: "10:30" }, { id: "scheduled:wo1:v1s1:2", start: "10:40", end: "12:10" }] });
+    // Counting minutes unfolds it: the rest is not work.
+    expect(unfoldSittings(folded).filter((item) => item.kind === "scheduled").map((item) => [item.id, item.start, item.end]))
+      .toEqual([["scheduled:wo1:v1s1", "09:00", "10:30"], ["scheduled:wo1:v1s1:2", "10:40", "12:10"]]);
+  });
+
+  test("a started or locked block, another standing or an event in the rest keeps the cards apart", () => {
+    expect(withSittings([work("scheduled:wo1:v1s1", "09:00", "10:00", { frozen: "pinned" }), work("scheduled:wo1:v1s1:2", "10:10", "11:00")])).toHaveLength(2);
+    expect(withSittings([work("scheduled:wo1:v1s1", "09:00", "10:00", { missed: true }), work("scheduled:wo1:v1s1:2", "10:10", "11:00")])).toHaveLength(2);
+    expect(withSittings([work("scheduled:wo1:v1s1", "09:00", "10:00"), work("graph_calendar:x", "10:02", "10:08", { kind: "calendar", stepId: "" }),
+      work("scheduled:wo1:v1s1:2", "10:10", "11:00")])).toHaveLength(3);
+    // A single block passes through untouched.
+    expect(withSittings([work("scheduled:wo1:v1s1", "09:00", "10:00")])[0]).not.toHaveProperty("members");
+  });
 });

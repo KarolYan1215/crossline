@@ -9,8 +9,10 @@ import type { TimelineItem } from "./model";
 export async function lockOnStart(item: TimelineItem, locale?: Locale): Promise<string | null> {
   // A missed block's time is gone: starting it starts the work now, with nothing to lock.
   if ((item.kind !== "optional" && item.kind !== "scheduled") || item.missed) return null;
+  // A folded sitting starts with its first session: that one block is locked at its own time, the later ones still follow the plan.
+  const own = item.members?.[0] ?? item;
   const response = await fetch("/api/plan/pin", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ blockId: item.id, day: item.day, start: item.start, end: item.end, reason: "pinned" }) }).catch(() => null);
+    body: JSON.stringify({ blockId: own.id, day: item.day, start: own.start, end: own.end, reason: "pinned" }) }).catch(() => null);
   return response?.ok ? null : tFor(locale)("未能锁定这段时间，请重试");
 }
 

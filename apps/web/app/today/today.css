@@ -158,13 +158,14 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 .nd-sub{margin:0;font-size:0.75rem;line-height:1.45;color:var(--graphite);overflow-wrap:anywhere}
 .nd-actions,.nd-row .task-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .nd-row .task-actions .task-actions-choices{flex-basis:100%}
-.nd-quick{display:inline-flex;align-items:center;gap:4px;max-width:min(240px,100%);min-height:30px;padding:3px 10px 3px 8px;border:1px solid transparent;border-radius:999px;
-  background:var(--ds-accent-soft);color:var(--ds-accent-ink);font-size:0.75rem;font-weight:600}
-.nd-quick span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nd-quick:hover{border-color:var(--ds-accent)}
 .nd-row small[role="status"]{font-size:0.75rem;color:var(--graphite)}
 .nd-row[data-kind="missed"] .nd-title{font-weight:600}
-.nd-actions .nd-open{text-decoration:none}
+/* The week's urgent decisions as a deck (item 7, 2026-12-01): one card open, the next two as edges under it. */
+.nd-deck{display:grid;gap:6px;padding:10px 0;border-top:1px solid var(--ds-line)}
+.nd-deck-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0;font-size:0.75rem;color:var(--graphite)}
+.nd-deck-head .nd-open{margin-left:auto;color:var(--graphite)}
+.nd-deck .ak-deck{display:grid;gap:0;min-width:0}
+.nd-deck .ask-deck{list-style:none;margin:0;padding:0}
 .nd-foot{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--ds-line);font-size:0.75rem}
 .nd-foot .pending-total-link{color:var(--graphite)}
 .td-card-head>small{font-size:0.75rem;color:var(--graphite)}
@@ -192,13 +193,12 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 @media (max-width:1024px){
   .td-grid{grid-template-columns:minmax(0,1fr);gap:16px}
   .td-main,.td-side{display:contents}
-  /* The input box, the calendar with its 下一项, then one decision at a time: answered, the next comes up (2026-11-03, the owner). */
+  /* The input box, the calendar with its 下一项, then one decision at a time: the deck (2026-11-03, the owner; a deck since 2026-12-01). */
   .td-input{order:1}
   .td-cal{order:2}
   .td-side .nd{order:3}
   .energy-card{order:4}
   .ov{order:5}
-  .nd-list>.nd-row:not(:first-child){display:none}
   .td-head{grid-template-columns:auto minmax(0,1fr);padding:14px 0 12px}
   .td-week{grid-column:1 / -1;justify-self:stretch;justify-content:space-between}
 }

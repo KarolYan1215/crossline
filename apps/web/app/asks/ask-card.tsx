@@ -62,7 +62,9 @@ const needsFields = (ask: Ask, option: AskOption) => Boolean(option.fields?.leng
  * opens them under the options); a multiple-choice ask is ticked and confirmed once; the person's own words go in the input that is
  * always there when the ask takes them, its placeholder the recommended answer.
  */
-export function AskCard({ ask, preview, onDone, level = 3, keys = false }: { ask: Ask; preview?: AskPreviewData | undefined; onDone: (id: string, opId?: string) => void; level?: 3 | 4;
+export function AskCard({ ask, preview, onDone, onSkip, level = 3, keys = false }: { ask: Ask; preview?: AskPreviewData | undefined; onDone: (id: string, opId?: string) => void; level?: 3 | 4;
+  /** In a deck: 「还不确定，换一张」 brings up the next card and puts this one at the back, recording nothing. */
+  onSkip?: (() => void) | undefined;
   /** The card in front on 待确认 (2026-10-29): number keys pick an option, Enter sends it, H asks again tomorrow — only while nothing takes typing. */
   keys?: boolean }) {
   const many = ask.select === "many";
@@ -215,6 +217,7 @@ export function AskCard({ ask, preview, onDone, level = 3, keys = false }: { ask
     </div>}
 
     <p className="ask-later">
+      {onSkip && <button type="button" className="text-button" disabled={busy} onClick={onSkip}>{t("还不确定，换一张")}</button>}
       {!ask.inReview && <button type="button" className="text-button" disabled={busy} onClick={() => snooze("tomorrow")}>{t("明天再问")}</button>}
       <button type="button" className="text-button" disabled={busy} onClick={() => snooze("week")}>{t("下周再问")}</button>
       {status && <small role="status">{status}</small>}

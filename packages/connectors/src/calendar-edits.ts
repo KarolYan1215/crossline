@@ -17,6 +17,8 @@ export type PublishedEntry = {
   end: string;
   reminder?: number | null;
   recurrence?: string;
+  /** The note written with it (a folded sitting's rests); when the plan's rests change the body is written again. */
+  note?: string;
   /** The title the person gave it; later writes keep it. */
   personTitle?: string;
   /** The person deleted the event: the block is not written again. */

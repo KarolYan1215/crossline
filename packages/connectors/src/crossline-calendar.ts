@@ -30,6 +30,11 @@ export type PublishBlock = {
    * keeps its clock time across a daylight-saving change.
    */
   recurrence?: { daysOfWeek: string[]; startDate: string; endDate: string; localStart: string; localEnd: string; timeZone: string };
+  /**
+   * The sessions of a sitting written as this one event (item 17, 2026-12-01): not written anywhere, read back by the caller when the
+   * person drags the event, so each session is locked shifted by the same amount.
+   */
+  members?: Array<{ id: string; start: string; end: string }>;
 };
 /**
  * What was last written for each block, kept by the caller between runs: the event, its title and instants as written, the reminder
@@ -106,6 +111,12 @@ export class CrosslineCalendarWriter {
     this.#credential = config.credential;
     this.#fetch = config.fetchImpl ?? fetch;
     this.#now = config.now ?? (() => new Date());
+  }
+
+  /** What an event this writer makes says: how it follows the plan, then the block's own note (a sitting's rests). */
+  #body(block: PublishBlock): { contentType: "text"; content: string } {
+    const about = tFor(this.#locale)("由 Crossline 排入。在 Crossline 里改计划，这里会跟着变；在这里拖到别的时间，Crossline 会把它锁定在那里；删掉它，Crossline 不会再放回来。");
+    return { contentType: "text", content: block.note ? `${block.note}\n\n${about}` : about };
   }
 
   /** The single gate every non-read request goes through. */
@@ -277,13 +288,13 @@ export class CrosslineCalendarWriter {
         const response = await this.#call("POST", events, {
           subject: block.title, start: asGraphTime(block.start), end: asGraphTime(block.end), categories: [CROSSLINE_CALENDAR_NAME], showAs: "free", ...reminderFields,
           ...(block.recurrence ? { ...seriesFields(block.recurrence), showAs: "busy" } : {}),
-          body: { contentType: "text", content: block.note ?? tFor(this.#locale)("由 Crossline 排入。在 Crossline 里改计划，这里会跟着变；在这里拖到别的时间，Crossline 会把它锁定在那里；删掉它，Crossline 不会再放回来。") },
+          body: this.#body(block),
           singleValueExtendedProperties: [{ id: OWNER_PROPERTY_ID, value: block.id }]
         });
         const made = response.ok ? await response.json() as { id?: string } : undefined;
         if (!made?.id) throw new Error(`CALENDAR_EVENT_CREATE_FAILED:${response.status}`);
         this.#owned.add(made.id);
-        next[block.id] = { eventId: made.id, title: block.title, start: block.start, end: block.end, reminder, ...series };
+        next[block.id] = { eventId: made.id, title: block.title, start: block.start, end: block.end, reminder, ...series, ...(block.note ? { note: block.note } : {}) };
         result.created += 1;
         continue;
       }
@@ -301,15 +312,18 @@ export class CrosslineCalendarWriter {
       const reminderTheirs = currentReminder !== (entry.reminder ?? null);
       const reminderChange = !reminderTheirs && currentReminder !== reminder;
       const seriesChange = recurrenceKey(block.recurrence) !== (entry.recurrence ?? "");
-      const written = { eventId: existing.id, title: block.title, ...(entry.personTitle ? { personTitle: entry.personTitle } : {}), start: block.start, end: block.end, ...series };
-      if (!timeChange && !titleChange && !reminderChange && !seriesChange) {
+      // A folded sitting's rests moved (or it folded or split): the note is written again with them. Otherwise the body is never touched.
+      const noteChange = (block.note ?? "") !== (entry.note ?? "");
+      const written = { eventId: existing.id, title: block.title, ...(entry.personTitle ? { personTitle: entry.personTitle } : {}), start: block.start, end: block.end, ...series,
+        ...(block.note ? { note: block.note } : {}) };
+      if (!timeChange && !titleChange && !reminderChange && !seriesChange && !noteChange) {
         result.unchanged += 1;
         next[block.id] = { ...written, reminder: reminderTheirs ? entry.reminder ?? null : reminder };
         continue;
       }
       const response = await this.#call("PATCH", `${events}/${encodeURIComponent(existing.id)}`, {
         ...(timeChange || titleChange || seriesChange ? block.recurrence ? { subject, ...seriesFields(block.recurrence) } : { subject, start: asGraphTime(block.start), end: asGraphTime(block.end) } : {}),
-        ...(reminderChange ? reminderFields : {}) });
+        ...(reminderChange ? reminderFields : {}), ...(noteChange ? { body: this.#body(block) } : {}) });
       if (!response.ok) throw new Error(`CALENDAR_EVENT_UPDATE_FAILED:${response.status}`);
       next[block.id] = { ...written, reminder: reminderChange ? reminder : entry.reminder ?? null };
       result.updated += 1;
