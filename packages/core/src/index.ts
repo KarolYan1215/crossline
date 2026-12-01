@@ -627,3 +627,4 @@ export * from "./mcp";
 export * from "./web-egress";
 export * from "./rule-spec";
 export * from "./event-types";
+export * from "./sittings";

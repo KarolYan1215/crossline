@@ -1,5 +1,6 @@
 "use client";
 import { Prepared } from "../task/prepared";
+import { BlockMaterials } from "./block-materials";
 
 import { useEffect, useState } from "react";
 import type { TaskDetail } from "../../lib/task-detail";
@@ -44,9 +45,14 @@ function LockToggle({ item }: { item: TimelineItem }) {
   const locked = item.tag === "已锁定"; // i18n-ignore: compared with the tag the schedule builds
   const toggle = async () => {
     setBusy(true); setFailed(false);
-    const response = await fetch("/api/plan/pin", { method: locked ? "DELETE" : "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify(locked ? { blockId: item.id } : { blockId: item.id, day: item.day, start: item.start, end: item.end, reason: "locked" }) }).catch(() => null);
-    if (response?.ok) { window.location.reload(); return; }
+    // A folded sitting locks (or unlocks) every session at its own time; the rests between them stay free.
+    let ok = true;
+    for (const own of item.members ?? [item]) {
+      const response = await fetch("/api/plan/pin", { method: locked ? "DELETE" : "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(locked ? { blockId: own.id } : { blockId: own.id, day: item.day, start: own.start, end: own.end, reason: "locked" }) }).catch(() => null);
+      ok &&= Boolean(response?.ok);
+    }
+    if (ok) { window.location.reload(); return; }
     setBusy(false); setFailed(true);
   };
   return <>
@@ -133,6 +139,8 @@ export function BlockOverview({ item, items, today, labels, details, compact = f
     <h4 className="dq-title">{detail?.title ?? item.title}</h4>
     <p className="dq-meta"><span className="mono">{slotText(item, locale)}</span>{item.tag ? ` · ${t(item.tag)}` : ""}
       {detail && <> · {t(stateLabelFor(detail.state, detail.paused))}</>}</p>
+    {item.members && item.breaks?.length ? <p className="dq-meta">{t("{{count}} 段，中间休息 {{rests}}", { count: item.members.length,
+      rests: item.breaks.map((rest) => `${rest.start}–${rest.end}`).join(t("、")) })}</p> : null}
     {item.merged?.length ? <p className="dq-meta">{t("已合并：{{titles}}", { titles: item.merged.map((title) => `「${title}」`).join("、") })}</p> : null}
     {item.agent && <p className="dq-agent"><Tag tone="info">{t(AGENT_TEXT[item.agent])}</Tag></p>}
     {(step || progress !== undefined) && <div className="dq-step">
@@ -162,6 +170,7 @@ export function BlockOverview({ item, items, today, labels, details, compact = f
       {live && !FINISHED.includes(detail.state) && <button type="button" aria-expanded={postponing} onClick={() => setPostponing((value) => !value)}>{t("推迟")}</button>}
       {live && !FINISHED.includes(detail.state) && <LockToggle item={item} />}
     </TaskActions>}
+    {detail && <BlockMaterials detail={detail} />}
     {!compact && live && !FINISHED.includes(detail.state) && <HeldBlock item={item} items={items} title={detail.title} />}
     {postponing && detail && <div className="dq-defer" role="group" aria-label={t("推迟到")}>
       <button type="button" disabled={impact.busy} onClick={() => void impact.propose({ kind: "defer", workOrderId: detail.id, date: shiftDay(today, 1) })}>{t("明天")}</button>

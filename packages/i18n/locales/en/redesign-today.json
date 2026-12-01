@@ -43,5 +43,13 @@
   "还剩 {{hours}}": "{{hours}} left",
   "已过 {{hours}}": "{{hours}} gone by",
   "后台服务正在重启": "The background service is restarting",
-  "更新或自动恢复中，通常一两分钟；已收集的内容不受影响，排队的分析会在恢复后自动继续。": "An update or automatic recovery, usually a minute or two; nothing collected is affected, and queued analysis continues once it is back."
+  "更新或自动恢复中，通常一两分钟；已收集的内容不受影响，排队的分析会在恢复后自动继续。": "An update or automatic recovery, usually a minute or two; nothing collected is affected, and queued analysis continues once it is back.",
+  "还不确定，换一张": "Not sure yet — next card",
+  "材料 · {{count}}": "Materials · {{count}}",
+  "打开项目文件夹": "Open project folder",
+  "暂无材料。": "No materials yet.",
+  "未能打开文件夹": "Could not open the folder",
+  "{{count}} 段，中间休息 {{rests}}": "{{count}} sessions, rests at {{rests}}",
+  "剩 {{count}} 张": "{{count}} left",
+  "中间休息：{{rests}}": "Rests: {{rests}}"
 }

@@ -1,6 +1,6 @@
 import type { Locale } from "../../lib/i18n";
 import { hoursText } from "./format";
-import { toMinutes, type TimelineItem } from "./model";
+import { toMinutes, unfoldSittings, type TimelineItem } from "./model";
 
 /**
  * What the day panel beside the timeline shows, as pure functions over the timeline's items: the day's load, the next block to start,
@@ -19,7 +19,8 @@ const ALL_DAY_MINUTES = 20 * 60;
  * 「休息」 event and the day read 「固定日程 7.5 小时」 (W-156). It still keeps work off those hours.
  */
 export function dayLoad(items: TimelineItem[], day: string, nowMinute?: number): { planned: number; pencilled: number; fixed: number; allDay: string[]; past: number } {
-  const ofDay = items.filter((item) => item.day === day);
+  // A sitting counts its sessions, not the rests between them.
+  const ofDay = unfoldSittings(items).filter((item) => item.day === day);
   const sum = (kinds: Array<TimelineItem["kind"]>) => ofDay.filter((item) => kinds.includes(item.kind)).reduce((total, item) => total + length(item), 0);
   const fixedItems = ofDay.filter((item) => item.kind === "calendar" || item.kind === "import");
   const allDay = fixedItems.filter((item) => length(item) >= ALL_DAY_MINUTES);

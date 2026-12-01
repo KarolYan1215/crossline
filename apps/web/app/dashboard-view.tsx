@@ -212,7 +212,7 @@ export function DashboardView({ data }: { data: DashboardData }) {
               <div key={item.title}><dt>{item.title}</dt><dd>{t("最低 {{minutes}} 分钟", { minutes: item.minimumMinutes })}</dd></div>)}</dl>}
           </EnergyCard>
           <OverviewCard availableMinutes={data.todayCapacity.availableMinutes} committedMinutes={data.todayCapacity.committedMinutes} weekCount={data.progress.weekCount} weekSteps={data.progress.weekSteps ?? 0} {...(data.todayCapacity.basis ? { basis: data.todayCapacity.basis } : {})} />
-          <NeedsCard asks={data.asks ?? []} reminders={data.reminders ?? []} labels={data.calendar?.labels ?? {}} today={today} notes={notes} />
+          <NeedsCard asks={data.asks ?? []} reminders={data.reminders ?? []} labels={data.calendar?.labels ?? {}} today={today} notes={notes} previews={data.askPreviews} />
         </div>
       </div>
 

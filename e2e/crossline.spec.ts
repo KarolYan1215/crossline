@@ -441,12 +441,15 @@ test("Today points at what only the person knows; 待确认 asks it with options
   await page.goto("/");
   const list = page.getByRole("region", { name: /件需要处理$/ });
   await expect(list.getByRole("heading", { name: /件需要处理$/ })).toBeVisible();
-  // Today lists the urgent ones as rows that enter 待确认 (2026-10-29, scenarios.md §3.1): no card is answered there.
-  const waitingRow = list.locator('.nd-row[data-kind="ask"]').filter({ hasText: "师兄的「实测数据」到了吗？" });
-  await expect(waitingRow).toBeVisible();
-  await expect(list.locator(".ask-card")).toHaveCount(0);
-  // 「打开」 brings that card to the front of 待确认's deck.
-  await Promise.all([page.waitForURL(/\/approvals\?ask=/), waitingRow.locator(".nd-open").click()]);
+  // Today shows the urgent ones as the same deck 待确认 does (item 7, 2026-12-01): one card open, 「还不确定，换一张」 brings up the next.
+  const todayDeck = list.locator(".nd-deck");
+  await expect(todayDeck.locator(".ask-card")).toHaveCount(1);
+  const waitingOnTop = todayDeck.locator(".ask-card").filter({ hasText: "师兄的「实测数据」到了吗？" });
+  for (let turn = 0; turn < 6 && !(await waitingOnTop.count()); turn += 1)
+    await todayDeck.getByRole("button", { name: "还不确定，换一张" }).click();
+  await expect(waitingOnTop).toBeVisible();
+  // 「在待确认打开」 brings that card to the front of 待确认's deck.
+  await Promise.all([page.waitForURL(/\/approvals\?ask=/), todayDeck.locator(".nd-open").click()]);
   const deck = page.locator(".ap-deck");
   const waiting = deck.locator(".ask-card").filter({ hasText: "师兄的「实测数据」到了吗？" });
   const backplan = deck.locator(".ask-card").filter({ hasText: "未能自动拆分" });

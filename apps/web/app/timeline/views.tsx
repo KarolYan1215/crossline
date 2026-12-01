@@ -19,6 +19,8 @@ const KIND_LABEL: Record<TimelineItem["kind"], string> = { calendar: "日历", s
 const lineOf = (identityId?: string) => identityId ?? "none";
 const WORK = new Set<TimelineItem["kind"]>(["scheduled", "optional", "proposed"]);
 const timeText = (item: { start: string; end: string }) => `${item.start}–${item.end}`;
+/** 「 · 休息 10:30–10:40、12:10–12:20」 for a folded sitting, nothing otherwise. */
+const restText = (item: TimelineItem, label: string) => item.breaks?.length ? ` · ${label} ${item.breaks.map(timeText).join(", ")}` : "";
 /** Kept in Chinese (it is the key); translated where shown. */
 const OVERLAP_TEXT = { clash: "时间冲突", allowed: "已允许重叠" } as const;
 
@@ -98,7 +100,7 @@ export function DayTimeline({ day, items, deadlines, nowMinute, labels, quiet, s
               // `piece.item` carries the end being dragged; `item` is the block as stored, which the resize handle measures from.
               const item = rows.find((row) => row.id === piece.item.id) ?? piece.item, end = piece.item.end;
               const state = overlapState.get(item.id);
-              const title = `${item.title}${item.step ? ` · ${item.step}` : ""} ${timeText(item)}${item.identityId ? ` · ${labels[item.identityId] ?? item.identityId}` : ""}${state ? ` · ${t(OVERLAP_TEXT[state])}` : ""}`;
+              const title = `${item.title}${item.step ? ` · ${item.step}` : ""} ${timeText(item)}${restText(item, t("休息"))}${item.identityId ? ` · ${labels[item.identityId] ?? item.identityId}` : ""}${state ? ` · ${t(OVERLAP_TEXT[state])}` : ""}`;
               const common = {
                 "data-line": lineOf(item.identityId), "data-kind": item.kind, "data-missed": item.missed || undefined, "data-agent": item.agent, "data-work-order": item.workOrderId,
                 "data-clash": state === "clash" || undefined, "data-overlap-ok": state === "allowed" || undefined, "aria-pressed": selectedId === item.id,
@@ -117,6 +119,7 @@ export function DayTimeline({ day, items, deadlines, nowMinute, labels, quiet, s
                   {item.agent && <em className="dv-tag" data-agent={item.agent}>{item.agent === "running" ? t("Agent 执行中") : t("Agent 将执行")}</em>}
                   {state && WORK.has(item.kind) && <em className="dv-tag" data-overlap={state}>{t(OVERLAP_TEXT[state])}</em>}</span>
                 <small>{item.step ? `${item.step} · ` : ""}<span className="mono">{timeText({ start: item.start, end })}</span>{minutes >= 60 ? ` · ${t("{{n}} 小时", { n: Math.round(minutes / 6) / 10 })}` : ` · ${t("{{n}} 分", { n: minutes })}`}</small>
+                <Breaks item={item} pxPerHour={DAY_HOUR_PX} label={t("休息")} />
                 {resizable && <i className="dv-resize" aria-hidden="true" title={t("拖动调整时长")}
                   onClick={(event) => event.stopPropagation()}
                   onPointerDown={(event) => {
@@ -152,6 +155,17 @@ export function DayTimeline({ day, items, deadlines, nowMinute, labels, quiet, s
 
 const HOUR_PX = 44;
 
+/**
+ * The rests inside one sitting (`withSittings`), drawn as striped bands across the card at their true time, so a long task is one card
+ * whose sessions still read (the owner's decision of 2026-12-01, item 17). Decorative: the card's title and the panel say the times.
+ */
+function Breaks({ item, pxPerHour, label }: { item: TimelineItem; pxPerHour: number; label: string }) {
+  if (!item.breaks?.length) return null;
+  const from = toMinutes(item.start);
+  return <>{item.breaks.map((rest) => <i key={rest.start} className="tl-break" aria-hidden="true" title={`${label} ${timeText(rest)}`}
+    style={{ top: ((toMinutes(rest.start) - from) / 60) * pxPerHour, height: Math.max(2, ((toMinutes(rest.end) - toMinutes(rest.start)) / 60) * pxPerHour) }} />)}</>;
+}
+
 /** Seven days side by side, each with the same vertical hour axis, so the shape of the week reads at a glance. */
 export function WeekView({ anchor, today, items, deadlines, labels, selectedId, onSelect, onStart, onOpenDay }: {
   anchor: string; today: string; items: TimelineItem[]; deadlines: TimelineDeadline[]; labels: LineLabels;
@@ -186,6 +200,7 @@ export function WeekView({ anchor, today, items, deadlines, labels, selectedId, 
                 style={{ top, height, left: `${(column / columns) * 100}%`, width: `${100 / columns}%` }} onClick={() => onSelect?.(item)} onDoubleClick={() => onStart?.(item)}
                 title={`${item.title} ${timeText(item)}${item.identityId ? ` · ${labels[item.identityId] ?? item.identityId}` : ""}${overlapState.get(item.id) ? ` · ${t(OVERLAP_TEXT[overlapState.get(item.id)!])}` : ""}${item.tag === OVER_CAPACITY_TAG ? ` · ${t(item.tag)}` : ""}`}>
                 <b>{item.title}</b><small>{item.start}</small>
+                <Breaks item={item} pxPerHour={HOUR_PX} label={t("休息")} />
               </button>;
             })}
           </div>;

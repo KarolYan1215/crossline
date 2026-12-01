@@ -1,17 +1,17 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import type { Ask, AskOption } from "@crossline/core";
-import { AlarmClock, Check, ChevronRight, Flag, Infinity as Loop } from "lucide-react";
-import { useAskList } from "../asks/ask-drawer";
-import { answerBody, answerProblem } from "../asks/model";
+import type { ReactNode } from "react";
+import type { Ask } from "@crossline/core";
+import { ChevronRight, Flag, Infinity as Loop } from "lucide-react";
+import { AskDeck, deckOrder, useAskList, useDeck, useSkips } from "../asks/ask-drawer";
+import type { AskPreviews } from "../asks/types";
 import { PendingTotalLink } from "../pending-badge";
 import { shiftDay } from "../timeline/model";
 import type { LineLabels } from "../timeline/views";
 import type { Reminder } from "../../lib/reminders";
 import { LineTag } from "../ui/tag";
-import { ICON, IconButton } from "../ui/icon-button";
-import { useLocale, useT } from "../locale-context";
+import { ICON } from "../ui/icon-button";
+import { useT } from "../locale-context";
 
 /** How many of the week's urgent decisions Today lists; the rest are on 待确认 (scenarios.md §3.1). */
 export const TODAY_ASKS = 4;
@@ -44,41 +44,40 @@ export function needRows({ asks, reminders }: { asks: Ask[]; reminders: Reminder
   ];
 }
 
-/** The option a row may settle in one press: the recommended one, when it needs no follow-up, no words and is not a link. */
-export function quickOption(ask: Ask): AskOption | undefined {
-  if (ask.select === "many") return undefined;
-  const option = ask.options.find((item) => item.recommended && !item.href);
-  if (!option || option.needsNote) return undefined;
-  const fields = option.fields ?? [];
-  if (fields.length && (fields.some((field) => field.required) || !ask.freeText)) return undefined;
-  return option;
-}
-
 /** Where a row's 「打开」 leads: the card on 待确认, or — for yesterday's blocks — the wrap-up of yesterday, where each is settled. */
 export function openHref(row: Extract<NeedRow, { kind: "ask" | "missed" }>, today: string): string {
   return row.kind === "missed" ? `/wrap?day=${shiftDay(today, -1)}` : `/approvals?ask=${encodeURIComponent(row.ask.id)}#asks`;
 }
 
-async function post(path: string, body: Record<string, unknown>): Promise<{ ok?: boolean; code?: string; op?: { id: string } } | null> {
-  const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-  return await response?.json().catch(() => null) as { ok?: boolean; code?: string; op?: { id: string } } | null;
-}
-
 /**
- * 「N 件需要处理」 (2026-10-28 reference design, narrowed 2026-10-29 by scenarios.md): an entry to 待确认, not a second place to answer. Each
- * row is the line's tag, one sentence and a red flag when it is due today, with three presses — the recommended answer in one tap
- * (undoable like any answer), 「明天再问」 and 「打开」 (the card on 待确认). Yesterday's blocks that did not start are one row whose 「打开」
- * is the wrap-up of yesterday; what other pages flag (overdue, unplaced, clashes) are rows that only link. 「全部按推荐」 is not here: a
- * batch needs its kinds listed first, which is 待确认's.
+ * 「N 件需要处理」 (2026-10-28 reference design, narrowed 2026-10-29 by scenarios.md; a deck since 2026-12-01, item 7): the week's urgent
+ * decisions as the same drawer of cards 待确认 shows — the top one open and answerable in place, the next two as edges, 「剩 N 张」 — and
+ * 「还不确定，换一张」 puts the top one at the back for this visit. Yesterday's blocks that did not start are one card among them. What other
+ * pages flag (overdue, unplaced, clashes) are rows that only link, the urgent ones above the deck. The full list is 待确认's.
  */
-export function NeedsCard({ asks: initialAsks, reminders, labels, today, notes }: {
+export function NeedsCard({ asks: initialAsks, reminders, labels, today, notes, previews }: {
   asks: Ask[]; reminders: Reminder[]; labels: LineLabels; today: string;
   /** Lines above the list (a proposal due within a week). */
   notes?: ReactNode;
+  previews?: AskPreviews | undefined;
 }) {
   const t = useT();
   const { asks, onDone, receipts } = useAskList(initialAsks, (ask) => !ask.entersOn);
   const rows = needRows({ asks, reminders });
+  const { skipped, skip } = useSkips();
+  const cards = deckOrder(rows.filter((row): row is Extract<NeedRow, { kind: "ask" | "missed" }> => row.kind !== "reminder").map((row) => ({ ...row, id: row.ask.id })), skipped);
+  const { at, pick } = useDeck(cards.length);
+  const top = cards[at];
+  const onSkip = (id: string) => { skip(id); if (at >= cards.length - 1) pick(0); };
+  const reminderRow = (row: Extract<NeedRow, { kind: "reminder" }>) => <li key={row.key} className="nd-row" data-kind="reminder" {...(row.reminder.line ? { "data-line": row.reminder.line } : {})}>
+    <div className="nd-line">
+      {row.reminder.urgent && <UrgentFlag label={t("今天要处理")} />}
+      {row.reminder.line && labels[row.reminder.line] && <LineTag line={row.reminder.line}>{labels[row.reminder.line]}</LineTag>}
+      <a className="nd-title" href={row.reminder.href} title={row.reminder.text}>{row.reminder.text}</a>
+      <ChevronRight {...ICON} className="nd-go" />
+    </div>
+  </li>;
+  const links = (urgent: boolean) => rows.filter((row): row is Extract<NeedRow, { kind: "reminder" }> => row.kind === "reminder" && Boolean(row.reminder.urgent) === urgent);
   return <section className="td-card nd" id="asks" aria-labelledby="needs-title">
     <Loop className="nd-loop" size={64} strokeWidth={1} aria-hidden="true" />
     <header className="td-card-head">
@@ -87,54 +86,21 @@ export function NeedsCard({ asks: initialAsks, reminders, labels, today, notes }
     </header>
     {notes}
     {receipts}
-    {rows.length > 0 ? <ol className="nd-list">{rows.map((row) => row.kind === "reminder"
-      ? <li key={row.key} className="nd-row" data-kind="reminder" {...(row.reminder.line ? { "data-line": row.reminder.line } : {})}>
-        <div className="nd-line">
-          {row.reminder.urgent && <UrgentFlag label={t("今天要处理")} />}
-          {row.reminder.line && labels[row.reminder.line] && <LineTag line={row.reminder.line}>{labels[row.reminder.line]}</LineTag>}
-          <a className="nd-title" href={row.reminder.href} title={row.reminder.text}>{row.reminder.text}</a>
-          <ChevronRight {...ICON} className="nd-go" />
-        </div>
-      </li>
-      : <AskRow key={row.key} row={row} labels={labels} today={today} onDone={onDone} />)}</ol>
-      : <p className="nd-note">{t("本周没有紧急的待决事项。")}</p>}
+    {links(true).length > 0 && <ol className="nd-list">{links(true).map(reminderRow)}</ol>}
+    {top && <div className="nd-deck" data-kind={top.kind}>
+      <p className="nd-deck-head">
+        <span className="mono" aria-live="polite">{t("剩 {{count}} 张", { count: cards.length })}</span>
+        {top.kind === "missed" && top.count > 1 && <span>{t("昨天 {{count}} 块没开始", { count: top.count })}</span>}
+        <a className="nd-open" href={openHref(top, today)}>{top.kind === "missed" ? t("逐个处理") : t("在待确认打开")}</a>
+      </p>
+      <AskDeck asks={cards.map((card) => card.ask)} at={at} pick={pick} onDone={onDone} onSkip={onSkip} previews={previews} />
+    </div>}
+    {links(false).length > 0 && <ol className="nd-list">{links(false).map(reminderRow)}</ol>}
+    {rows.length === 0 && <p className="nd-note">{t("本周没有紧急的待决事项。")}</p>}
     <p className="nd-foot"><PendingTotalLink href="/approvals#asks" /></p>
   </section>;
 }
 
 function UrgentFlag({ label }: { label: string }) {
   return <span className="nd-flag" title={label}><Flag {...ICON} /><span className="sr-only">{label}</span></span>;
-}
-
-function AskRow({ row, labels, today, onDone }: { row: Extract<NeedRow, { kind: "ask" | "missed" }>; labels: LineLabels; today: string; onDone: (id: string, opId?: string) => void }) {
-  const t = useT(), locale = useLocale();
-  const { ask } = row;
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const quick = quickOption(ask);
-  const send = async (path: string, body: Record<string, unknown>) => {
-    setBusy(true); setStatus("");
-    const result = await post(path, body);
-    setBusy(false);
-    if (result?.ok) { onDone(ask.id, result.op?.id); return; }
-    setStatus(answerProblem(result?.code, locale));
-  };
-  const line = ask.line ? labels[ask.line] : undefined;
-  const title = row.kind === "missed" && row.count > 1 ? t("昨天 {{count}} 块没开始", { count: row.count }) : ask.title;
-  const href = openHref(row, today);
-  return <li className="nd-row" data-kind={row.kind === "missed" ? "missed" : "ask"} data-urgency={ask.urgency} {...(ask.line ? { "data-line": ask.line } : {})}>
-    <div className="nd-line">
-      {line && <LineTag line={ask.line}>{line}</LineTag>}
-      <a className="nd-title" href={href} title={ask.title}>{title}</a>
-      {ask.urgency === "now" && <UrgentFlag label={t("今天要答")} />}
-    </div>
-    <div className="nd-actions">
-      {quick && <button type="button" className="nd-quick" disabled={busy} title={t("按推荐：{{label}}", { label: quick.label })}
-        onClick={() => void send("/api/asks/answer", answerBody(ask.id, [quick.id], {}, ""))}><Check {...ICON} /><span>{quick.label}</span></button>}
-      <IconButton label={t("明天再问")} icon={<AlarmClock {...ICON} />} disabled={busy} onClick={() => void send("/api/asks/snooze", { askId: ask.id, choice: "tomorrow" })} />
-      <a className="ds-icon nd-open" href={href} aria-label={row.kind === "missed" ? t("逐个处理") : t("在待确认打开")} title={row.kind === "missed" ? t("逐个处理") : t("在待确认打开")}>
-        <ChevronRight {...ICON} /></a>
-      {status && <small role="status">{status}</small>}
-    </div>
-  </li>;
 }

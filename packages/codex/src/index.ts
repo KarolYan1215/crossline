@@ -556,7 +556,8 @@ export async function startCodexSupervisor(options: {
   growWorkflows?: (workspaceId: string) => void;
   /** Writes plan blocks to the person's Crossline calendar. Only blocks; never touches any other calendar or event. */
   publishCalendar?: (workspaceId: string, blocks: Array<{ id: string; title: string; start: string; end: string; note?: string; reminderMinutes?: number | null;
-    recurrence?: { daysOfWeek: string[]; startDate: string; endDate: string; localStart: string; localEnd: string; timeZone: string } }>,
+    recurrence?: { daysOfWeek: string[]; startDate: string; endDate: string; localStart: string; localEnd: string; timeZone: string };
+    members?: Array<{ id: string; start: string; end: string }> }>,
     scope: "work" | "fixed") => Promise<unknown>;
   /**
    * Writes the person's calendar items to Google through the Google Calendar connector of this workspace's own runtime (path c of
@@ -1200,7 +1201,12 @@ export async function startCodexSupervisor(options: {
           return typeof row.id === "string" && row.id.length <= 200 && typeof row.title === "string" && row.title.length > 0 && iso(row.start) && iso(row.end) && Date.parse(row.end as string) > Date.parse(row.start as string)
             ? [{ id: row.id, title: row.title.slice(0, 200), start: row.start as string, end: row.end as string, ...(typeof row.note === "string" ? { note: row.note.slice(0, 500) } : {}),
               ...(typeof row.reminderMinutes === "number" && Number.isInteger(row.reminderMinutes) && row.reminderMinutes >= 0 && row.reminderMinutes <= 1440 ? { reminderMinutes: row.reminderMinutes } : {}),
-              ...(recurrenceOf(row.recurrence) ? { recurrence: recurrenceOf(row.recurrence)! } : {}) }] : [];
+              ...(recurrenceOf(row.recurrence) ? { recurrence: recurrenceOf(row.recurrence)! } : {}),
+              // A folded sitting's sessions (item 17): what a drag of its one event locks, each shifted the same.
+              ...((members) => members.length > 1 ? { members } : {})((Array.isArray(row.members) ? row.members as unknown[] : []).slice(0, 24).flatMap((member) => {
+                const part = (typeof member === "object" && member !== null ? member : {}) as Record<string, unknown>;
+                return typeof part.id === "string" && part.id.length <= 200 && iso(part.start) && iso(part.end) ? [{ id: part.id, start: part.start as string, end: part.end as string }] : [];
+              })) }] : [];
         }).slice(0, 300);
         if (body?.path === "google") {
           if (!options.publishGoogleCalendar) { sendJson(response, 200, { state: "blocked", code: "CALENDAR_GOOGLE_UNAVAILABLE", message: say("Google 日历写入未完成；其他日历未受影响。") }); return; }

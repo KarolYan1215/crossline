@@ -37,3 +37,6 @@ export const viewerHref = (src: string, name: string) => `/materials/view?src=${
 export const KIND_LABEL: Record<MaterialKind, string> = {
   markdown: "文档", docx: "Word 文档", pdf: "PDF", csv: "表格", image: "图片", text: "文本", office: "Office 文件", other: "文件"
 };
+
+/** The tutorial's own files (its book, flow, index and step nodes): the tutorial, not separate materials. */
+export const isTutorialPart = (uri: string) => /[\/](flow|manifest|materials)\.json$|[\/]manual\.md$|[\/]nodes[\/]/.test(uri);

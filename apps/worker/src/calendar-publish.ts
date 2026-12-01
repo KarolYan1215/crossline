@@ -39,6 +39,26 @@ function serialized<T>(workspaceId: string, run: () => Promise<T>): Promise<T> {
   return current;
 }
 
+const MINUTE = 60_000;
+/**
+ * What a drag of one event locks. A plain block is locked where the person put it. A folded sitting (one event for several sessions of
+ * one task, item 17) locks each session moved by the same amount, so the rests stay rests and the work stays its length; a sitting the
+ * person also stretched or shortened gives that to its last session (at least five minutes of it left). Exported for its test.
+ */
+export function draggedLocks(moved: { blockId: string; start: string; end: string }, block?: Pick<PublishBlock, "start" | "end" | "members">):
+  Array<{ blockId: string; start: string; end: string }> {
+  const members = block?.members;
+  if (!block || !members || members.length < 2) return [{ blockId: moved.blockId, start: moved.start, end: moved.end }];
+  const shift = Date.parse(moved.start) - Date.parse(block.start);
+  const stretch = (Date.parse(moved.end) - Date.parse(moved.start)) - (Date.parse(block.end) - Date.parse(block.start));
+  const iso = (time: number) => new Date(time).toISOString();
+  return members.map((member, index) => {
+    const start = Date.parse(member.start) + shift;
+    const end = Date.parse(member.end) + shift + (index === members.length - 1 ? stretch : 0);
+    return { blockId: member.id, start: iso(start), end: iso(Math.max(end, start + 5 * MINUTE)) };
+  });
+}
+
 export function createCalendarPublisher(store: CrosslineStore, workspaceId: string, deps: {
   /** A credential for one account, asked for the calendar-write scopes. */
   credentialFor: (accountId: string) => { getAccessToken(): Promise<string | undefined> };
@@ -68,7 +88,8 @@ export function createCalendarPublisher(store: CrosslineStore, workspaceId: stri
       if (dragged.length) {
         const now = deps.now?.() ?? new Date();
         let frozen = parseFrozen(store.getSetting(workspaceId, FROZEN_SETTING), now);
-        for (const item of dragged) frozen = withFrozen(frozen, { blockId: item.blockId, start: item.start, end: item.end, reason: "locked", via: "calendar" });
+        for (const item of dragged) for (const lock of draggedLocks(item, blocks.find((block) => block.id === item.blockId)))
+          frozen = withFrozen(frozen, { ...lock, reason: "locked", via: "calendar" });
         store.setSetting(workspaceId, FROZEN_SETTING, JSON.stringify(frozen));
       }
       const ownerId = store.getWorkspaceOwnerId(workspaceId);
