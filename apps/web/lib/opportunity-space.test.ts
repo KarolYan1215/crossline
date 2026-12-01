@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("./codex-runtime", () => ({ requestCodexSupervisor: vi.fn(async () => ({ state: "published" })), CodexSupervisorRequestError: class extends Error {} }));
 import { answerAsk } from "./asks";
 import { getStore, saveSchedulePreferences } from "./crossline";
-import { recordDeviceLocation, setDeviceLocationConsent } from "./device-location";
+import { deviceLocationState, recordDeviceLocation, recordIpLocation, setDeviceLocationConsent } from "./device-location";
 import { answerOpportunityOffer, opportunityOfferAsks } from "./opportunities";
 import { FIXED_ADJUSTMENTS_SETTING, readFixedAdjustments } from "./opportunity-space";
 import { TEST_CTX } from "./test-support";
@@ -81,4 +81,17 @@ test("the device location is kept only while its consent is on, rounded to about
   expect(JSON.parse(getStore().getSetting(ws, DEVICE_LOCATION_SETTING)!)).toEqual({ lat: 43.07, lon: -89.38, at: NOW.toISOString() });
   setDeviceLocationConsent(TEST_CTX, false);
   expect(getStore().getSetting(ws, DEVICE_LOCATION_SETTING)).toBeFalsy();
+});
+
+// The local edition's fallback (2026-12-01): the network's city, under the same consent and the same rounding, marked as such.
+test("a network location is kept only under the same consent, rounded, and marked as the network's", () => {
+  setup([]);
+  const answer = { lat: 43.074761, lon: -89.384375, city: "Madison", region: "Wisconsin", country: "United States" };
+  expect(recordIpLocation(TEST_CTX, answer, NOW)).toEqual({ ok: false, code: "DEVICE_LOCATION_NOT_ENABLED" });
+  setDeviceLocationConsent(TEST_CTX, true);
+  expect(recordIpLocation(TEST_CTX, { ...answer, city: "" }, NOW)).toEqual({ ok: false, code: "IP_LOCATION_FAILED" });
+  expect(recordIpLocation(TEST_CTX, answer, NOW)).toEqual({ ok: true });
+  expect(JSON.parse(getStore().getSetting(ws, DEVICE_LOCATION_SETTING)!)).toEqual({ lat: 43.07, lon: -89.38, at: NOW.toISOString(),
+    city: "Madison", region: "Wisconsin", country: "United States", source: "ip" });
+  expect(deviceLocationState(TEST_CTX).reading).toMatchObject({ city: "Madison", source: "ip" });
 });

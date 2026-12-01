@@ -1,5 +1,6 @@
 import type { SkillTools } from "@crossline/codex";
 import type { CrosslineStore } from "@crossline/db";
+import { FOLDER_TOOL_NAMES, folderToolsFor } from "./folder-tools";
 
 /** Most text one run reads through these lookups (as the step planner's material tools, about 30k characters). */
 const BUDGET_CHARS = 30_000;
@@ -9,7 +10,8 @@ const oneLine = (text: string, max = 160) => text.replace(/\s+/g, " ").trim().sl
 /**
  * The person's own files as lookups for any model run (the owner, 2026-11-18: local first, the web only when nothing local is relevant).
  * Read-only over the passages already indexed for search (`doc_chunks`); nothing leaves the ledger but what the model reads. Undefined
- * for a workspace with no files, so a run without them is offered nothing.
+ * for a workspace with no files, so a run without them is offered nothing. On the person's own computer the authorized folders are offered
+ * too, as glob / grep / read (folder-tools.ts, 2026-12-01), under the same reading budget.
  */
 export function localLookupsFor(store: CrosslineStore, workspaceId: string): SkillTools | undefined {
   if (!store.listSourceDocuments(workspaceId).length) return undefined;
@@ -19,8 +21,10 @@ export function localLookupsFor(store: CrosslineStore, workspaceId: string): Ski
     spent += text.length;
     return text;
   };
+  const folders = folderToolsFor(store, workspaceId, spend);
   return {
     specs: [
+      ...(folders?.specs ?? []),
       { name: "search_my_files", description: "Search the person's own files (uploads, folders they shared, course material, notes) for passages about "
         + "a topic, in Chinese or English. Returns up to 8 passages: id, file name and their opening. Use it before any web search.",
         inputSchema: { type: "object", additionalProperties: false, required: ["query"], properties: { query: { type: "string", minLength: 1, maxLength: 200 } } } },
@@ -28,6 +32,7 @@ export function localLookupsFor(store: CrosslineStore, workspaceId: string): Ski
         inputSchema: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", minLength: 1, maxLength: 20 } } } }
     ],
     call: (name, args) => {
+      if (folders && (FOLDER_TOOL_NAMES as readonly string[]).includes(name)) return folders.call(name, args);
       const input = (args ?? {}) as { query?: unknown; id?: unknown };
       // i18n-ignore-start: answers to the model
       if (name === "search_my_files") {

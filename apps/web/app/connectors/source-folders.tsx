@@ -175,7 +175,7 @@ export function SourceFolders({ onChanged }: { onChanged?: () => void }) {
         <span className="st-row-label">{folder.label}
           <small>{folder.lastError ? folder.lastError
             : !folder.lastScanAt ? t("正在读取…")
-            : [folder.onDemand ? t("{{count}} 个可读文件，访谈时按需读取，已读入 {{imported}} 个", { count: folder.files ?? 0, imported: folder.imported ?? 0 }) : t("已读 {{count}} 个文件", { count: folder.files ?? 0 }), ...(folder.nameOnly ? [t("{{count}} 个只记文件名", { count: folder.nameOnly })] : []),
+            : [t("已读 {{count}} 个文件", { count: folder.files ?? 0 }), ...(folder.waiting ? [t("还有 {{count}} 个排队读入", { count: folder.waiting })] : []), ...(folder.nameOnly ? [t("{{count}} 个只记文件名", { count: folder.nameOnly })] : []),
               ...(folder.duplicates ? [t("{{count}} 个相同副本只读一份", { count: folder.duplicates })] : [])].join(en ? ", " : "，")
               + (folder.over ? (en ? "; " : "；") + t("超出上限，最早改动的 {{count}} 个未读", { count: folder.over }) : "")}</small>
         </span>

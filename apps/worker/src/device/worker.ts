@@ -11,7 +11,7 @@ import { extractText } from "../extract";
 import { gitRepos, privacyOf, readGitSeen, readNewCommits, saveGitSeen } from "../git-commits";
 import { runtimeOwner } from "../owner";
 import { recordingPass, recordingsOn, transcribeConcurrency } from "../recordings";
-import { addFolder, folderFileBytes, importScreenedFiles, listFolderEntries, personNames, readFolderFile, previewFolder, removeFolder, setFolderLines, setFolderRules, syncFolders, type ScreenListed } from "../source-folders";
+import { addFolder, folderFileBytes, listFolderEntries, personNames, readFolderFile, previewFolder, removeFolder, setFolderLines, setFolderRules, syncFolders } from "../source-folders";
 import { createTranscriber, createWhisperEngine, modelsDirectory } from "../transcribe";
 import { startNodeAgent } from "../node/agent";
 import { createNodeBrowsers } from "../node/browser";
@@ -115,31 +115,25 @@ export async function runDeviceWorker(options: DeviceWorkerOptions): Promise<voi
     } finally { transcribing = false; }
   };
 
-  // On demand (D3): what a folder held when it was authorized is listed, screened by the site's model and only then read in; what is
-  // written there afterwards is read as it arrives (source-folders.ts `importScreenedFiles`).
-  const folderDeps = (workspaceId: string) => ({ dataDir, home: homedir(), readText: extractText, audio: recordingsOn(store, workspaceId), onDemand: true });
-  const screen: ScreenListed = async (folder, files) => {
-    if (!link.token) return undefined;
-    const response = await fetchImpl(new URL("/api/device/folder-screen", link.url), { method: "POST", signal: AbortSignal.timeout(180_000),
-      headers: { "content-type": "application/json", authorization: `Bearer ${link.token}`, "x-crossline-device": label },
-      body: JSON.stringify({ folder, files }) }).catch(() => undefined);
-    if (!response?.ok) return undefined;
-    const answer = await response.json().catch(() => undefined) as { ok?: boolean; keep?: unknown } | undefined;
-    if (answer?.ok && Array.isArray(answer.keep)) return answer.keep.filter((item): item is string => typeof item === "string");
-    return answer?.ok === false ? "unavailable" : undefined;
-  };
+  // Everything an authorized folder holds is read in (the owner's decision of 2026-12-01), a time budget a pass; a pass that left files
+  // waiting runs again ten seconds later (source-folders.ts `syncFolder`).
+  const folderDeps = (workspaceId: string) => ({ dataDir, home: homedir(), readText: extractText, audio: recordingsOn(store, workspaceId) });
   let readingFolders = false;
   const folders = async () => {
     if (!owner || readingFolders) return;
     readingFolders = true;
+    let waiting = false;
     try {
       const outcomes = await syncFolders(store, owner, folderDeps(owner)).catch(() => []);
-      const screened = await importScreenedFiles(store, owner, folderDeps(owner), screen).catch(() => 0);
-      if (outcomes.some((item) => item.read || item.removed) || screened) log({ type: "device.folders_read", outcomes, screened });
+      waiting = outcomes.some((item) => item.waiting > 0);
+      if (outcomes.some((item) => item.read || item.removed)) log({ type: "device.folders_read", outcomes });
       queue(sourceItems(store, owner, state));
       void flush();
       void transcribe();
-    } finally { readingFolders = false; }
+    } finally {
+      readingFolders = false;
+      if (waiting) setTimeout(() => { void folders(); }, 10_000).unref?.();
+    }
   };
 
   const activity = () => {

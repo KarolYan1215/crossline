@@ -149,6 +149,25 @@ export function showToast(title: string, body: string, url: string): Promise<boo
   });
 }
 
+/**
+ * The local edition's reminders through its own tray (the owner's decision of 2026-12-01): Web Push needs https, which a loopback app never
+ * has, and a PowerShell toast opens its page in the default browser instead of Crossline's window. The worker writes the launcher's notice
+ * line (`@crossline:notify`, apps/launcher/src/supervise.ts `noticeFrom`) and the tray shows a balloon whose click brings the window back
+ * on the page. The path keeps only what `noticeFrom` accepts (no query or fragment); what is shown and when is still `notifyPass`'s
+ * (push policy, quiet hours, the daily cap).
+ */
+export function trayNoticeLine(title: string, body: string, url: string): string {
+  let page = "/";
+  try { page = new URL(url, "http://127.0.0.1").pathname; } catch { /* a bad address opens the app's start page */ }
+  if (!/^\/[A-Za-z0-9/_-]*$/.test(page) || page.startsWith("//") || page.length > 120) page = "/";
+  const cut = (text: string, max: number) => text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+  return `@crossline:notify ${JSON.stringify({ title: cut(title.trim() || "Crossline", 60), text: cut(body.trim() || title.trim() || "Crossline", 200), path: page })}`;
+}
+export const showTrayNotice = async (title: string, body: string, url: string): Promise<boolean> => {
+  process.stdout.write(`${trayNoticeLine(title, body, url)}\n`);
+  return true;
+};
+
 const localParts = (now: Date, zone: string) => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" }).formatToParts(now).map((part) => [part.type, part.value]));

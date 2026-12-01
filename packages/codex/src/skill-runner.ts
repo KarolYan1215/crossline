@@ -687,7 +687,7 @@ function runQueryReview(client: CodexRpcBoundary, input: ReviewInput, parent: Sc
 }
 
 export const SOURCE_ORDER_INSTRUCTION = "Sources, in this order, each only when the work needs it: (1) this run's input and the person's own "
-  + "material — call the lookup functions that read their files, ledger or documents (search_my_files, search_material, read_document, read_file, "
+  + "material — call the lookup functions that read their files, ledger or documents (search_my_files, grep_my_files, glob_my_files, search_material, read_document, read_file, "
   + "read_ledger, whichever this run has) before anything else; (2) the web, only when their material does not have what the work needs and the "
   + "answer depends on an outside fact you do not reliably know or that may have changed (current methods, tools, prices, rules, dates). Never search "
   + "for what the input already says. A search query carries only the general topic: never a person's name, email, phone, address, account number "
@@ -696,7 +696,8 @@ export const SOURCE_ORDER_INSTRUCTION = "Sources, in this order, each only when 
 export const RESEARCH_SOURCE_INSTRUCTION = `${SOURCE_ORDER_INSTRUCTION.replace("(2) the web,", "(2) the web through `web_research`,")}\n\n${UNTRUSTED_WEB_INSTRUCTION}`;
 /** Where the run has the person's files but no web. */
 const LOCAL_SOURCE_INSTRUCTION = "Sources: this run's input and the person's own material first — call the lookup functions that read their files "
-  + "(search_my_files, read_my_file_passage) before answering from general knowledge. This run has no web access.";
+  + "(search_my_files, read_my_file_passage; on the person's computer also grep_my_files, glob_my_files, read_my_folder_file) before answering from general "
+  + "knowledge. This run has no web access.";
 
 const lookupNames = (tools: SkillTools | undefined) => new Set((tools?.specs ?? []).map((spec) => spec.name));
 

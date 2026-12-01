@@ -5,19 +5,27 @@ import { tFor, type Locale } from "./i18n";
 
 /**
  * Folders the person authorized (docs/onboarding-v3.md 「文件夹授权」, decided 2026-10-14): walked recursively, skipping version control,
- * dependencies, caches and anything that looks like a secret, and kept up to date in the background. On the person's own computer an
- * authorized folder is not imported (D3, 2026-11-22): its readable files are listed and the interview opens the ones it needs; what is
- * written there afterwards is read as it arrives. A linked device lists them the same way, has its site's model screen the list by name,
- * size and date (`DEVICE_FOLDER_SCREEN_LIMIT`), and imports only what the screening keeps, since its server cannot open the rest later. A
+ * dependencies, caches and anything that looks like a secret, and kept up to date in the background. Everything readable is read in
+ * advance (the owner's decision of 2026-12-01, which replaced D3's 「list, then read on demand or after a model screened the names」), then
+ * kept current incrementally: a live watcher names what changed, and a per-directory roll-up skips unchanged subtrees after a restart. A
  * file over 50 MB is recorded by name only. A folder belongs to one or more lines, proposed by a model and changeable by the person.
  */
 export const SOURCE_FOLDERS_SETTING = "sources.folders";
 /** Per folder, what was read: relative path → size, modification time and the document it became. */
 export const sourceFolderIndexSetting = (id: string) => `sources.folder.index:${id}`;
+/**
+ * Per folder, the per-directory roll-up of the last complete walk (apps/worker/src/folder-tree.ts): read by the next start's walk, which
+ * compares only the directories whose roll-up moved. Device-local like the folder list; written and read only by `syncFolder`.
+ */
+export const sourceFolderTreeSetting = (id: string) => `sources.folder.tree:${id}`;
 
 export const FOLDER_FILE_LIMIT = 50 * 1024 * 1024;
-/** Files read from one folder at most; a folder with more reads its most recently changed files up to here and says how many are left. */
-export const FOLDER_MAX_FILES = 1000;
+/**
+ * Files read from one folder at most. It was 1000 until 2026-12-01, when the owner asked for every authorized folder to be read in advance
+ * like a coding agent's workspace; now only a safety ceiling (a folder with more reads its most recently changed files up to here and
+ * says how many are left). Reading is paced by `READ_BUDGET_MS` per pass, not by a count.
+ */
+export const FOLDER_MAX_FILES = 50_000;
 /**
  * Entries walked at most, so a folder that is really a whole disk cannot hold the worker. Files whose name rules them out are never
  * stat'ed, so this is a count of names, not of disk reads.
@@ -46,6 +54,8 @@ export type SourceFolder = {
   over?: number;
   /** Copies whose content equals a file already read here, kept as one stored file. */
   duplicates?: number;
+  /** Readable files the last pass had no time for; the next pass, soon after, reads on (the card shows 「还有 N 个排队」). */
+  waiting?: number;
   /**
    * On the person's own computer the folder is listed, not imported (D3, 2026-11-22): `files` can be read when needed, `imported` of them
    * have been (opened by the interview, or written there after authorizing).

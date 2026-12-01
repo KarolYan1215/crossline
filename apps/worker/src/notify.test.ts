@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { CrosslineStore } from "@crossline/db";
 import { BRIEF_TIME_SETTING } from "@crossline/core";
-import { notifyPass, planNotifications, unconfirmedLastNight, type NotifyInput } from "./notify";
+import { notifyPass, planNotifications, trayNoticeLine, unconfirmedLastNight, type NotifyInput } from "./notify";
 
 const windows = [{ days: [1, 2, 3, 4, 5], start: "09:00", end: "12:00", energy: "high" as const }, { days: [1, 2, 3, 4, 5], start: "14:00", end: "18:00", energy: "medium" as const }];
 const base: NotifyInput = { today: "2026-10-08", clock: "09:05", weekday: 4, level: "normal", windows, sent: new Set(), urgentSentToday: 0,
@@ -297,4 +297,18 @@ test("new opportunities ride in the brief; one closing today is never pushed (20
   expect(planned.some((item) => item.key === "opportunity:o2")).toBe(false);
   expect(planned.filter((item) => item.kind === "urgent")).toEqual([]);
   expect(planNotifications({ ...base, dueSoon: [], opportunities, clock: "10:30", quiet: { from: "10:00", to: "11:00" }, sent: new Set(["brief:2026-10-08"]) })).toEqual([]);
+});
+
+// The local edition's reminders go through the tray (2026-12-01): the line the worker writes is one the launcher accepts.
+test("a tray notice is a line the launcher reads, with the page's path only", async () => {
+  const { noticeFrom } = await import("../../launcher/src/supervise");
+  expect(noticeFrom(trayNoticeLine("待确认", "有 3 项等你决定", "http://127.0.0.1:3210/approvals?from=push#top")))
+    .toEqual({ type: "notify", title: "待确认", text: "有 3 项等你决定", path: "/approvals" });
+  // A path the launcher would refuse opens the start page instead of dropping the notice.
+  expect(noticeFrom(trayNoticeLine("提醒", "内容", "/计划/今天"))?.path).toBe("/");
+  expect(noticeFrom(trayNoticeLine("提醒", "内容", "https://evil.example//x"))?.path).toBe("/");
+  const long = noticeFrom(trayNoticeLine("标".repeat(80), "字".repeat(300), "/"))!;
+  expect(long.title).toHaveLength(60);
+  expect(long.text).toHaveLength(200);
+  expect(noticeFrom(trayNoticeLine("", "", "/"))).toMatchObject({ title: "Crossline", text: "Crossline" });
 });

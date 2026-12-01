@@ -13,7 +13,7 @@ import { createCaptureAnalyzer } from "./analysis";
 import { closeInterruptedCollections, createFavouritesTopicsService, createTopicClassifier, refreshFavouritesTopicsText } from "./favourites-topics";
 import { sweepLegacyDrills } from "./drill-sweep";
 import { localLookupsFor } from "./local-lookups";
-import { notifyPass } from "./notify";
+import { notifyPass, showTrayNotice } from "./notify";
 import { createActivityTracker } from "./activity-recorder";
 import { agentHistoryPass } from "./agent-history";
 import { createDeviceLinkService, readDeviceLink, standardDeviceService } from "./device/link";
@@ -88,6 +88,7 @@ import { methodResearchPass, publicSkillPass, workflowPass } from "./passes/skil
 import { runSelfCheck, tick } from "./tick";
 import { redrawFigureFor, writePortraitFor } from "./passes/portrait";
 import { calendarLinePass, extractDocument, folderPass, resumeWaitingRecordings } from "./passes/intake";
+import { createIpLocationService } from "./ip-location";
 
 export const repoRoot = path.resolve(import.meta.dirname, "../../..");
 // The worker runs with its own package as cwd, and nothing else here reads .env files — so without
@@ -147,6 +148,7 @@ export const beat = (): void => {
  */
 // On the hosted beta the machine is a shared server: nobody's account reads its folders, screen or logs, and nobody gets its shell.
 const hostedBeta = process.env.CROSSLINE_PUBLIC_BETA === "1";
+const localInstall = process.env.CROSSLINE_INSTALL_MODE === "local";
 export const machineOwner = (workspaceId: string) => !hostedBeta && runtimeOwner(analysisStore) === workspaceId;
 // A compute node of the account's own whose person allowed the shell assistant on it (docs/compute-node.md P3). The hub is created
 // further down; read before that (a pass at start-up) it is not there yet.
@@ -176,7 +178,7 @@ const folderDeps: FolderDeps = { dataDir, home: homedir(), readText: (bytes, kin
  * only the files it keeps are read in (the person's decision of 2026-11-23, docs/plans/desktop-window-1123.md §6); the interview can still
  * open any listed file when it needs it.
  */
-export const folderDepsFor = (workspaceId: string): FolderDeps => ({ ...folderDeps, audio: recordingsOn(analysisStore, workspaceId), onDemand: true });
+export const folderDepsFor = (workspaceId: string): FolderDeps => ({ ...folderDeps, audio: recordingsOn(analysisStore, workspaceId) });
 configureFolderReading({ deps: folderDeps, allowed: machineOwner });
 
 export let codexSupervisor: CodexSupervisor | undefined;
@@ -1003,6 +1005,8 @@ if (!capabilitySecret) {
       { prefix: "/v1/apply-logins", handle: formService.handle },
       { prefix: "/v1/skills/public", handle: publicSkillInstaller.handle },
       { prefix: "/v1/workflows/favourites-topics", handle: createFavouritesTopicsService(analysisStore).handle },
+      // The device location's network fallback (ip-location.ts): only the machine owner on their own computer, never the hosted server.
+      { prefix: "/v1/location", handle: createIpLocationService(machineOwner).handle },
       // The login browser on the server, shown in a dialog on the page (remote-browser.ts); only where there is no screen of our own.
       ...(remoteBrowsers ? [{ prefix: "/v1/remote-browser", handle: remoteBrowsers.handle }] : []),
       // Linking this computer as a device of the hosted account (docs/device-mode.md); the worker restarts into device mode.
@@ -1248,7 +1252,9 @@ if (process.env.CROSSLINE_RUN_ONCE === "1") {
       for (const workspace of analysisStore.listWorkspaces()) {
         try {
           // The desktop toast shows on this computer's screen: only for its owner. A guest is told on their own subscribed devices.
-          const sent = await notifyPass(analysisStore, workspace.id, new Date(), machineOwner(workspace.id) ? undefined : async () => false, undefined, pushToPhones);
+          // The installed copy runs under its tray: the balloon there opens Crossline's own window, not the browser (notify.ts).
+          const sent = await notifyPass(analysisStore, workspace.id, new Date(), machineOwner(workspace.id) ? (localInstall ? showTrayNotice : undefined) : async () => false,
+            undefined, pushToPhones);
           if (sent.length) console.info(JSON.stringify({ type: "notification.sent", workspaceId: workspace.id, sent }));
         } catch { /* a notification is never worth a crash */ }
       }
