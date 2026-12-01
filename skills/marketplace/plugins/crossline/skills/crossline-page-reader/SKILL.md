@@ -23,7 +23,7 @@ Input is `crossline.opportunity-reading.v4`:
 - `lines`: the person's lines (goal and milestones), for the tags.
 - `today`, `timeZone`.
 
-Return raw JSON only: `{items, blocked}`.
+Return raw JSON only: `{items, blocked}` — plus `next` when the input's `watch` asks for it (`watch.next: true`), see 「The watch itself」.
 
 ### How to read a page
 
@@ -51,6 +51,14 @@ The person's rule (2026-11-25): show every opening they could plausibly reach or
 - `why`: one sentence on the stage and the direction, in the output language.
 
 A news item or a paper: `stageFit` `fits`, `directionFit` as above, `reachable` `true`, both lists empty.
+
+### The watch itself (`next`)
+
+When `watch.next` is true, also judge the watch, not only the pages (2026-12-01): the system no longer looks on a fixed schedule, you decide.
+
+- `days` (1–60) and `reason`: when this matter next needs a look. Near a deadline, in an open application window, or while results are due: 1–3. A stream that posts weekly: 7. Nothing moves until a known date months away, or `watch.lastResultsSame` says the last searches found the same pages: 30–60. Code never lets the next look pass a date it knows (a cycle opening, the day preparation starts).
+- `stage`: a step of the matter itself this reading shows (「初筛名单已公布，本人在列」「第一轮截止已过，第二轮 3 月开」), in a few words; empty when none. It is kept on the watch (`watch.notes`) and does not end it.
+- `ended`: `result` when the final outcome this watch exists for is out (the offer, the decision, the award list); `deadline` when its last deadline has passed and nothing about it is still open; else empty. `conclusion`: one sentence on what ended it. An ended watch never runs again, so when in doubt leave it empty.
 
 ### Search mode
 

@@ -119,3 +119,12 @@ test("a scout find waits for 视野外 unless it must be prepared within two wee
   expect(rows.get("opp-far")).toBe(false);
   expect(rows.get("opp-near")).toBe(true);
 });
+
+test("the person's 「不用了」 ends a watch at once: never run again, listed with why, restorable (2026-12-01)", () => {
+  saveWatchList(store, ws, [watch({ id: "a", state: "active", nextCheckAt: "2026-11-02T00:00:00.000Z" })]);
+  expect(setWatchState(store, ws, owner, "a", "concluded", NOW, "已经拿到别家的实习")).toMatchObject({ state: "concluded",
+    conclusion: { by: "person", text: "已经拿到别家的实习" } });
+  const back = setWatchState(store, ws, owner, "a", "active", NOW);
+  expect(back?.conclusion).toBeUndefined();
+  expect(back?.nextCheckAt).toBeUndefined();
+});

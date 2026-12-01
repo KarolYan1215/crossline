@@ -15,6 +15,8 @@ import { absorbParts, decideFold, existingTasksFor, openTasks, recentlyDoneTasks
 import { materialExcerpts, relevantFacts } from "./material-context";
 import { localeOf, tOfWorkspace } from "./locale";
 import { ASK_PERSON_INSTRUCTIONS, createAskTool } from "./ask-tool";
+import { withSkillBody } from "./skill-body";
+
 const SKILL = "crossline:crossline-goal-backplanner:backplan";
 /**
  * How many items an automatic (rolling) backplan keeps when the answer has no core task of the person's. With one, a round keeps that
@@ -147,6 +149,8 @@ export function createGoalBackplanner(store: CrosslineStore, workspaceId: string
       const input = { ...context, missingInputs };
       const runSources = [...sources, ...materials.map((item) => item.text), ...missingInputs.flatMap((item) => [item.message, item.what])];
       return runCodexSkill<Answer>(client, input, { skillName: SKILL, cwd, redoOnRepair: true, onWebResearch: () => { browsed = true; },
+        // The `backplan` section before the input and one cache group per workspace (2026-12-01, docs/token-economy.md §10).
+        ...withSkillBody("crossline-goal-backplanner", "backplan"), cacheGroup: `backplan:${workspaceId}`,
         optionalTools: { tools: askTool, withoutTools: (value) => value,
           instructions: ASK_PERSON_INSTRUCTIONS + " Here: an input only the person knows (their plan, preference, a fact about themselves) is "
             + "asked with ask_person and the milestone is split on the assumption; a blocker (what, whoHas) is for what someone else holds or "

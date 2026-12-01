@@ -21,6 +21,7 @@ import { mergeTools, READ_LEDGER_INSTRUCTIONS } from "./ledger-index";
 import { ASK_PERSON_INSTRUCTIONS, withAskTool } from "./ask-tool";
 
 import { libraryInstruction, librarySkillsFor } from "./skill-library";
+import { withSkillBody } from "./skill-body";
 const PLANNER = "crossline:crossline-task-planner:steps";
 const REVIEWER = "crossline:crossline-validation-reviewer";
 const JUDGE = "crossline:crossline-evidence-judge:progress";
@@ -390,6 +391,9 @@ export function createStepPlanner(store: CrosslineStore, workspaceId: string, cw
     // Any run may reach the web through `web_research` (on by default): once it has, its questions are marked (review of 2026-11-25).
     let browsed = false;
     const result = await runCodexSkill<StepPlan>(client, input, { skillName: PLANNER, cwd, ...(extraSkills.length ? { extraSkills } : {}), redoOnRepair: true,
+      // The 34 KB `steps` section before the input, one cache group per workspace (2026-12-01, docs/token-economy.md §10): the whole 49 KB
+      // merged Skill used to be injected after the input on every plan, never cached.
+      ...withSkillBody("crossline-task-planner", "steps"), cacheGroup: `task-planner:${workspaceId}`,
       // ask_person (ask-tool.ts): what only the person knows and the plan cannot be right without; a run researching on the web has read
       // pages, so its questions are marked and may carry no link.
       optionalTools: { tools: withAskTool(mergeTools(grounding.material.tools, grounding.factIndex.tools), { store, workspaceId, skill: PLANNER,
@@ -645,14 +649,15 @@ export function createWarningReviewer(store: CrosslineStore, workspaceId: string
       : item.subject === "milestone_line" ? lineSubject(store, workspaceId, item)
       : item.subject === "analysis" ? analysisSubject(store, workspaceId, item) : stepSubject(store, workspaceId, item);
     if (!input) { record({ verdict: "dismiss", notes: "已被新版本取代" }); return undefined; } // i18n-ignore: the ledger's own note, not shown
+    // A redo is never redone, so its review could only end in dismiss: settled without the model run (2026-12-01, docs/token-economy.md §10).
+    // i18n-ignore: the ledger's own note, not shown
+    if (item.revised) { const kept: ValidationReview = { verdict: "dismiss", notes: "已重排过一次，保留当前版本。" }; record(kept); return kept; }
     const result = await runCodexSkill<ValidationReview>(client, input, { skillName: REVIEWER, cwd,
       developerInstructions: REVIEW_INSTRUCTIONS[item.subject] ?? REVIEW_INSTRUCTIONS.task_steps!,
       outputSchema: VALIDATION_REVIEW_SCHEMA, prepareInput: () => input, validateOutput: validateValidationReview,
       onAudit: () => {}, timeoutMs: 30 * 60_000 });
     if (!result.ok) return undefined;
-    const verdict: ValidationReview = item.revised && result.output.verdict === "redo"
-      // i18n-ignore: the ledger's own note, not shown
-      ? { verdict: "dismiss", notes: `已重排过一次，保留当前版本。${result.output.notes}`.slice(0, 1200) } : result.output;
+    const verdict = result.output;
     record(verdict);
     if (verdict.verdict === "redo") {
       if (item.subject === "milestone_relation") await reviseRelation?.(item.entityId, verdict.notes);

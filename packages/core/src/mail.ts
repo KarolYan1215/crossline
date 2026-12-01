@@ -37,7 +37,22 @@ export type MailAccount = {
 export type MailLogKind = MailTriageKind | "needs_reply" | "known" | "unlisted";
 export type MailLogEntry = { accountId: string; uid: number; from: string; subject: string; date: string; kind: MailLogKind; title: string; at: string;
   /** The message's own key (`mailMessageKey`): the same mail in a second mailbox is not sorted again. Absent on entries written before. */
-  key?: string };
+  key?: string;
+  /**
+   * How much of the person's attention it got (`MailNotice`, 2026-12-01). `know` entries are what the morning brief's mail line reads;
+   * absent on entries written before (read as `log`).
+   */
+  notice?: MailNotice };
+
+/**
+ * How much of the person's attention a mail is worth (the owner's decision of 2026-12-01: 「大部分异常登录、陌生扣款也不要报告；只报告要我做事的，
+ * 或真有用的信息；默认只记录」). The model judges it per mail; code only maps it to a home (`mailHome`):
+ * - `act`: the mail itself asks the person to do something (reply, decide, pay, submit, attend, confirm a change they did not make).
+ * - `know`: nothing to do, but genuinely useful to the person's own lines and milestones — one line in the next morning brief, never pushed.
+ * - `log`: everything else, the default — kept in the mail log only (ordinary login, charge, statement and renewal notices among them).
+ */
+export type MailNotice = "act" | "know" | "log";
+export const MAIL_NOTICES: readonly MailNotice[] = ["act", "know", "log"];
 
 /**
  * One key for a message wherever it arrives (docs/mail-bookkeeping.md §4.3, layer 0): its Message-ID, else its sender, subject, minute
@@ -105,6 +120,8 @@ export type MailTrip = { city: string; country: string; from: string; to: string
  * against the mail's own text (`moneyEventFromMail`); `event` "" and the rest empty when the mail is not about money.
  */
 export type MailTriage = { items: Array<{ uid: number; kind: MailTriageKind; title: string; waitingId: string; why: string; money: MoneyReading;
+  /** `MailNotice`; optional only for answers recorded before 2026-12-01 (`noticeOf` reads those). */
+  notice?: MailNotice;
   /**
    * Read against the ledger brief (docs/plans/near-term-and-mail-bar-1120.md §3.2), for `todo`, `date` and `event`; empty for the other kinds.
    * `serves`: the milestone id it bears on, `line:<id>` for a line's long-term goal, or `none`. `known`: the id of the open or done task or
@@ -120,9 +137,10 @@ export type MailTriage = { items: Array<{ uid: number; kind: MailTriageKind; tit
 export const MAIL_TRIAGE_SCHEMA = {
   type: "object", additionalProperties: false, required: ["items"], properties: {
     items: { type: "array", maxItems: 40, items: { type: "object", additionalProperties: false,
-      required: ["uid", "kind", "title", "waitingId", "why", "serves", "known", "courseStaff", "due", "money", "trip", "meet"], properties: {
+      required: ["uid", "kind", "notice", "title", "waitingId", "why", "serves", "known", "courseStaff", "due", "money", "trip", "meet"], properties: {
       uid: { type: "integer", minimum: 1 },
       kind: { type: "string", enum: ["todo", "reminder", "date", "event", "reply", "transaction", "opportunity", "travel", "info", "ignore"] },
+      notice: { type: "string", enum: [...MAIL_NOTICES] },
       title: { type: "string", maxLength: 140 },
       waitingId: { type: "string", maxLength: 128 },
       why: { type: "string", maxLength: 800 },
@@ -210,6 +228,39 @@ export function validateMailTriage(value: unknown, uids: number[], waitingIds: s
   return answer;
 }
 /* i18n-ignore-end */
+
+/** The notice of an answer; one recorded before 2026-12-01 has none, and is read as what reached the person then. */
+export const noticeOf = (item: Pick<MailTriage["items"][number], "kind" | "notice">): MailNotice =>
+  item.notice ?? (["todo", "date", "reply", "reminder"].includes(item.kind) ? "act" : "log");
+
+/**
+ * Where a sorted mail goes (2026-12-01). `capture`: a line in the inbox, planned like anything typed (its own schedule reminds; nothing is
+ * said now). `draft`: a reply draft and one message. `nudge`: one message in the bell and the 小帮手; `urgent` when it is due within a day, the
+ * only mail that may be pushed. `brief`: one line in the next morning brief. `log`: the mail log only. `path`: the kind's own path (an event,
+ * a reply to a wait, a transaction, a trip, an opportunity, ignore). A mail from course staff with a due day is always a capture, whatever the
+ * notice: it is scheduled silently, never reported (the owner's 「保留保底」).
+ */
+export type MailHome = "capture" | "draft" | "nudge" | "brief" | "log" | "path";
+export function mailHome(item: Pick<MailTriage["items"][number], "kind" | "notice" | "waitingId" | "courseStaff" | "due">, today: string): { home: MailHome; urgent: boolean } {
+  const notice = noticeOf(item);
+  const quiet = notice === "know" ? "brief" : "log";
+  const dated = /^\d{4}-\d{2}-\d{2}$/.test(item.due ?? "");
+  switch (item.kind) {
+    case "todo": case "date":
+      return { home: (item.courseStaff === true && dated) || notice === "act" ? "capture" : quiet, urgent: false };
+    case "reply":
+      return { home: item.waitingId ? "path" : notice === "act" ? "draft" : quiet, urgent: false };
+    case "reminder": {
+      if (notice !== "act") return { home: quiet, urgent: false };
+      const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      return { home: "nudge", urgent: dated && item.due! <= tomorrow };
+    }
+    case "info":
+      return { home: quiet, urgent: false };
+    default:
+      return { home: "path", urgent: false };
+  }
+}
 
 /**
  * Mail that needs the person's reply (docs/personal-agent.md §3.1, 2026-10-19): a cheap run drafts an answer, the draft is kept as a file in

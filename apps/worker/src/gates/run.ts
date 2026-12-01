@@ -5,6 +5,7 @@ import { GATE_JUDGED, GATE_SPEC, gateExhausted, gateNeedsPerson, gateRunsDisagre
 import { routeForSkill, runCodexSkill, type CodexRpcBoundary } from "@crossline/codex";
 import { appendTick, type CrosslineStore } from "@crossline/db";
 import { ownerOf } from "../owner";
+import { withSkillBody } from "../skill-body";
 import { GATE_LIMITS, gateAttemptsOf } from "./context";
 
 /**
@@ -81,6 +82,10 @@ async function runOnce<I>(spec: GateRun<I>, input: I, corrections: readonly Gate
     developerInstructions: (spec.developerInstructions ?? `Judge every subject as the ${spec.skill} Skill describes, from the evidence given, and return only the requested JSON: one item per subject, \`subject\` copied from its id.`)
       + (corrections.length ? CORRECTIONS_NOTE : ""),
     outputSchema: gateSchema(spec.gate, spec.detail), prepareInput: () => sent, ...(spec.stableKeys ? { stableKeys: spec.stableKeys } : {}),
+    // The Skill's body before the input and one cache group per gate and workspace (2026-12-01, docs/token-economy.md §10): the second,
+    // swapped judgement and the next pass reuse the cached opening instead of a fresh thread's. The owner's own drill Skill is not ours to read.
+    ...(spec.skill.startsWith("crossline-personal:") ? {} : withSkillBody(spec.skill.split(":")[0]!, spec.skill.split(":")[1])),
+    cacheGroup: `gate:${spec.gate}:${spec.workspaceId}`,
     validateOutput: (output) => output as GateBatch, onAudit: () => {}, timeoutMs: spec.timeoutMs ?? GATE_LIMITS.runTimeoutMs
   });
   return result.ok ? result.output : undefined;

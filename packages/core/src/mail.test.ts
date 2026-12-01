@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import {
-  MAIL_DRAFT_NOTE, draftBodyOf, draftFileText, mailReplyQuiet, replyDraftsOn, validateMailReplyDraft, validateMailTriage, type MailReplyDraft
+  MAIL_DRAFT_NOTE, draftBodyOf, draftFileText, mailHome, mailReplyQuiet, noticeOf, replyDraftsOn, validateMailReplyDraft, validateMailTriage, type MailReplyDraft
 } from "./mail";
 
 test("a reply with no wait behind it is a message that needs the person's answer; a named wait must still be open", () => {
@@ -49,4 +49,25 @@ test("a mail that only asks to look at something is the triage Skill's `reminder
     trip: { city: "", country: "", from: "", to: "", quote: "" } });
   expect(validateMailTriage({ items: [item("reminder", "Check an unrecognised charge on the Chase card")] }, [1], []).items[0]!.kind).toBe("reminder");
   expect(() => validateMailTriage({ items: [item("reminder", " ")] }, [1], [])).toThrow("MAIL_TRIAGE_INVALID");
+});
+
+test("notice picks the home (2026-12-01): log is recorded only, know waits for the brief, act reaches the person, pushed only within a day", () => {
+  const home = (kind: string, notice: "act" | "know" | "log", extra: { waitingId?: string; courseStaff?: boolean; due?: string } = {}) =>
+    mailHome({ kind: kind as "info", ...(notice ? { notice } : {}), waitingId: extra.waitingId ?? "", courseStaff: extra.courseStaff ?? false, due: extra.due ?? "" }, "2026-12-01");
+  expect(home("info", "log")).toEqual({ home: "log", urgent: false });
+  expect(home("info", "know")).toEqual({ home: "brief", urgent: false });
+  expect(home("reminder", "log")).toEqual({ home: "log", urgent: false });
+  expect(home("reminder", "act", { due: "2026-12-02" })).toEqual({ home: "nudge", urgent: true });
+  expect(home("reminder", "act", { due: "2026-12-09" })).toEqual({ home: "nudge", urgent: false });
+  expect(home("reminder", "act")).toEqual({ home: "nudge", urgent: false });
+  expect(home("todo", "act")).toEqual({ home: "capture", urgent: false });
+  expect(home("todo", "know")).toEqual({ home: "brief", urgent: false });
+  // The one floor code keeps: a course's due day is scheduled whatever the notice.
+  expect(home("todo", "log", { courseStaff: true, due: "2026-12-05" }).home).toBe("capture");
+  expect(home("reply", "log", { waitingId: "w1" }).home).toBe("path");
+  expect(home("reply", "act").home).toBe("draft");
+  expect(home("reply", "log").home).toBe("log");
+  // An answer from before the field: what used to be shown still is, the rest is logged.
+  expect(noticeOf({ kind: "todo" })).toBe("act");
+  expect(noticeOf({ kind: "info" })).toBe("log");
 });

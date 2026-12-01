@@ -29,6 +29,7 @@ const LAST_FULL = "gates.completion.lastFullAt";
 /** How far back a judgement looks for evidence, and how long a finished task stays a subject. */
 export const COMPLETION_WINDOW_DAYS = 14;
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
 
 export type CompletionEvidence = { id: string; kind: "file" | "mail" | "commit" | "event"; at: string; ref: string; text: string };
 
@@ -149,7 +150,9 @@ export function completionDue(store: CrosslineStore, workspaceId: string, now: D
   if (!lastRun || !lastFull || now.getTime() - Date.parse(lastFull) >= DAY) return { due: true, full: true };
   const fresh = [store.latestEventAt(workspaceId, { type: "deliverable.changed", change: "judged" }), store.latestEventAt(workspaceId, { type: "mail.changed", change: "sent_seen" }),
     store.latestEventAt(workspaceId, { type: GIT_COMMIT_SEEN_EVENT })].some((at) => at !== undefined && at > lastRun);
-  return { due: fresh, full: false };
+  // At most once an hour between full passes (2026-12-01, docs/token-economy.md §10): each pass re-sends every open P1 or outward task
+  // and two weeks of evidence, judged twice, and a working afternoon of commits and saves used to start one every tick.
+  return { due: fresh && now.getTime() - Date.parse(lastRun) >= HOUR, full: false };
 }
 
 /* i18n-ignore-end */

@@ -51,6 +51,11 @@ export type Card = {
   nudgeKind?: string;
   /** Set on a message about a mail reply draft: the draft its 「已回复」 and 「不用回」 close. */
   mailReplyId?: string;
+  /**
+   * Set on a mail that asked the person to act (`mail_check`, 2026-12-01): its 「这类不用告诉我」 is kept as the person's standing word about
+   * this sender (a `mail` preference every later sorting reads), not as a week's mute of every such mail.
+   */
+  mailMute?: { sender: string; name: string; subject: string };
   confidence: ConciergeTurn["confidence"]; error?: string;
   /** The words this card is a reading of (for remembering a correction of it). */
   heard?: string;
@@ -498,7 +503,11 @@ export async function decideCard(ctx: AccessContext, messageId: string,
     const option = card.clarify.options[decision.option];
     if (!option || option.kind === "copy" || card.clarify.chosen !== undefined) return { ok: false, code: "OPTION_NOT_AVAILABLE" };
     card.clarify.chosen = decision.option;
-    if (option.kind === "mute" && card.nudgeKind) muteNudgeKind(ctx, card.nudgeKind, now);
+    if (option.kind === "mute" && card.mailMute) {
+      store.addPreference({ workspaceId: ctx.workspaceId, source: "correction", scope: "mail", weight: 1, refId: `mail-sender:${card.mailMute.sender}`,
+        // i18n-ignore: context for the triage model
+        text: `来自 ${card.mailMute.name}（${card.mailMute.sender}）的这类邮件（如「${card.mailMute.subject}」）不用告诉本人，记录即可；除非邮件明确要本人在一天内处理会有损失的事。` });
+    } else if (option.kind === "mute" && card.nudgeKind) muteNudgeKind(ctx, card.nudgeKind, now);
     if (option.close && card.mailReplyId) closeDraft = option.close;
     chosen = option.actions;
     // The candidates not chosen will never run.

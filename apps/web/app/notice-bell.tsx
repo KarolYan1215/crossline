@@ -32,8 +32,9 @@ export function noticeTime(at: string, now = new Date(), locale?: Locale): strin
 }
 
 /**
- * The newest unread reminder that has not popped yet, if it is one that may interrupt whatever the person is doing — account-security mail
- * (`pushPolicyOf` 「always」). Everything else waits behind the red dot (2026-11-20, A4: 「铃铛不弹出」). Exported for its test.
+ * The newest unread reminder that has not popped yet, if it is one that may interrupt whatever the person is doing (`pushPolicyOf`
+ * 「always」). Everything else waits behind the red dot (2026-11-20, A4: 「铃铛不弹出」). Since 2026-12-01 no kind is `always`: the one
+ * that was, account-security mail, is pushed only when it asks the person to act within a day, and the push is its one home. Exported for its test.
  */
 export function toastCandidate(body: NoticesBody, toasted: string): NoticeView | undefined {
   const newest = body.items[0];

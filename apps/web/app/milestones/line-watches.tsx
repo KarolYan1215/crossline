@@ -10,10 +10,11 @@ import { VoiceField } from "../ui/voice/voice-input";
  * workspace (the page passes none elsewhere).
  */
 export type WatchView = { id: string; lineId: string; title: string; why: string; query: string; judge: string; where: string;
-  origin: "derived" | "migrated" | "scout" | "person"; explore: boolean; state: "proposed" | "active" | "paused" | "retired"; everyDays: number;
-  runs: number; surfaced: number; yield: number; cost: number; lastRunAt?: string; lastYieldAt?: string; retiredBy?: "person" | "system" };
+  origin: "derived" | "migrated" | "scout" | "person"; explore: boolean; state: "proposed" | "active" | "paused" | "retired" | "concluded"; everyDays: number;
+  runs: number; surfaced: number; yield: number; cost: number; lastRunAt?: string; lastYieldAt?: string; retiredBy?: "person" | "system";
+  conclusion?: { by: "result" | "deadline" | "person"; text: string } };
 
-const STATE_LABEL = { proposed: "待定", active: "运行中", paused: "已暂停", retired: "已关闭" } as const;
+const STATE_LABEL = { proposed: "待定", active: "运行中", paused: "已暂停", retired: "已关闭", concluded: "已结束" } as const;
 const ORIGIN_LABEL = { derived: "系统推导", migrated: "系统推导", scout: "侦察提议", person: "本人" } as const;
 
 export async function postWatch(body: Record<string, unknown>): Promise<{ ok: boolean; code?: string }> {
@@ -69,6 +70,7 @@ export function LineWatches({ lineId, watches }: { lineId: string; watches: Watc
             {watch.state === "active" && <button type="button" onClick={() => void act({ action: "state", id: watch.id, state: "paused" })}>{t("暂停")}</button>}
             {watch.state === "paused" && <button type="button" onClick={() => void act({ action: "state", id: watch.id, state: "active" })}>{t("恢复")}</button>}
             <button type="button" onClick={() => setEditing(watch.id)}>{t("修改")}</button>
+            {watch.state !== "proposed" && <button type="button" onClick={() => void act({ action: "state", id: watch.id, state: "concluded" })}>{t("不用了")}</button>}
             <button type="button" onClick={() => void act(watch.state === "proposed" ? { action: "decide", id: watch.id, decision: "retired" } : { action: "state", id: watch.id, state: "retired" })}>{t("关闭")}</button>
           </p>}
       </li>)}

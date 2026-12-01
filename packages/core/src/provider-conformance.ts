@@ -18,7 +18,7 @@ import { FORM_OBSERVE_SCHEMA } from "./form-observe";
 import { CONCIERGE_SCHEMA } from "./concierge";
 import { MAIL_REPLY_DRAFT_SCHEMA, MAIL_TRIAGE_SCHEMA } from "./mail";
 import { OPPORTUNITY_READING_SCHEMA } from "./opportunity-discovery";
-import { OPPORTUNITY_WATCHES_SCHEMA } from "./opportunity-watches";
+import { OPPORTUNITY_WATCHES_SCHEMA, WATCH_NEXT_SCHEMA } from "./opportunity-watches";
 import { IMPORT_TRIAGE_SCHEMA } from "./task-import";
 import { AUTOMATION_PLAN_SCHEMA } from "./automations";
 import { WORKFLOW_TURN_SCHEMA } from "./workflow-authoring";
@@ -158,7 +158,7 @@ export const SKILL_NEEDS: Record<string, SkillNeeds> = {
   "crossline-inbox-triage:import": { label: "导入清单整理", schemas: ["IMPORT_TRIAGE_SCHEMA"] },
   "crossline-automation-designer": { label: "自动化设计", schemas: ["AUTOMATION_PLAN_SCHEMA", "WORKFLOW_TURN_SCHEMA"], tools: true },
   "crossline-research:needs": { label: "机会监视项推导", schemas: ["OPPORTUNITY_WATCHES_SCHEMA"], webSearch: true },
-  "crossline-page-reader:opportunity": { label: "机会页面解读", schemas: ["OPPORTUNITY_READING_SCHEMA"] },
+  "crossline-page-reader:opportunity": { label: "机会页面解读", schemas: ["OPPORTUNITY_READING_SCHEMA", "WATCH_NEXT_SCHEMA"] },
   "crossline-page-reader:visa": { label: "签证核实", schemas: ["VISA_READING_SCHEMA"], webSearch: true },
   // The search run behind `web_research` (docs/plans/harness-1125.md §10): given queries and a purpose only, nothing of the person's.
   "crossline-web-scout": { label: "联网检索", schemas: ["WEB_SCOUT_SCHEMA"], webSearch: true },
@@ -276,7 +276,7 @@ const CONFORMANCE_SCHEMAS: Record<string, Record<string, unknown>> = {
   FORM_FILL_SCHEMA, FORM_CHECK_SCHEMA, FORM_OBSERVE_SCHEMA, DICTATION_CORRECTION_SCHEMA, WORKFLOW_TURN_SCHEMA, TIME_ATTRIBUTION_SCHEMA,
   // Appended, not sorted in: a case's position is its id's order in the conformance run, which recorded fixtures index by.
   METHOD_RESEARCH_SCHEMA, DELIVERABLE_CHECK_SCHEMA, SCALE_ANALYSIS_SCHEMA, FOLDER_SCREEN_SCHEMA, SOURCE_VERSIONS_SCHEMA, FILE_PROJECTS_SCHEMA, CHAT_DIGEST_SCHEMA, SKILL_INJECTION_CHECK_SCHEMA, WEB_SCOUT_SCHEMA,
-  QUERY_REVIEW_SCHEMA
+  QUERY_REVIEW_SCHEMA, WATCH_NEXT_SCHEMA
 } as unknown as Record<string, Record<string, unknown>>;
 
 /** How many times a critical Skill's schema is run: at 3 runs, "repair rate ≤ 5%" means no repair at all. */
@@ -386,6 +386,8 @@ export const SCHEMA_PROXIES: Record<string, string> = { MAIL_TRIAGE_SCHEMA: "CAL
   // The opportunity agent (2026-11-01, watches since 2026-11-02): watches with a nested cycle and an anyOf of targets, like the artifact
   // plan's lists of nested objects; a page read into items with quoted dates and terms, like extracted dates with their quotes.
   OPPORTUNITY_WATCHES_SCHEMA: "ARTIFACT_PLAN_SCHEMA", OPPORTUNITY_READING_SCHEMA: "DATE_EXTRACTION_SCHEMA",
+  // A watch run's call on the watch itself (2026-12-01): one small object with an integer, an enum and short strings, like a review.
+  WATCH_NEXT_SCHEMA: "VALIDATION_REVIEW_SCHEMA",
   // A form page's actions (2026-11-01): a list of small objects with enums, short strings and an anyOf value with a null, like the input box's answer.
   FORM_FILL_SCHEMA: "CONCIERGE_SCHEMA",
   // The pre-submission check: a boolean and a short list of two-string objects, like a review.

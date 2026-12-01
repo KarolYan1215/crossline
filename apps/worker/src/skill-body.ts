@@ -9,12 +9,26 @@ import path from "node:path";
  */
 const SKILLS = path.resolve(import.meta.dirname, "../../../skills/marketplace/plugins/crossline/skills");
 const read = new Map<string, string | null>();
-export function withSkillBody(skill: string): { skillBody?: string } {
-  if (!read.has(skill)) {
+/**
+ * `mode`: a merged Skill's run sends only its own mode's section (`## \`mode: "<mode>"\``, up to the next mode's heading), so a mail sorting
+ * run no longer carries the import mode's text (2026-12-01). A mode with no such section sends the whole body.
+ */
+export function withSkillBody(skill: string, mode?: string): { skillBody?: string } {
+  const key = mode ? `${skill}#${mode}` : skill;
+  if (!read.has(key)) {
     let body: string | null = null;
     try { body = readFileSync(path.join(SKILLS, skill, "SKILL.md"), "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim() || null; } catch { body = null; }
-    read.set(skill, body);
+    if (body && mode) body = modeSection(body, mode) ?? body;
+    read.set(key, body);
   }
-  const body = read.get(skill);
+  const body = read.get(key);
   return body ? { skillBody: body } : {};
+}
+
+/** One mode's section of a merged Skill's body, or undefined when it has none. */
+export function modeSection(body: string, mode: string): string | undefined {
+  const start = body.indexOf(`## \`mode: "${mode}"\``);
+  if (start < 0) return undefined;
+  const next = body.indexOf("\n## `mode: ", start + 1);
+  return body.slice(start, next < 0 ? undefined : next).trim();
 }

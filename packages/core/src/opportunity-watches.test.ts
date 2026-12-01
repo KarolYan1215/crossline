@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   OPPORTUNITY_WATCHES_SCHEMA, SCOUT_PURPOSE, applyLess, dayInZone, emptyStats, emptyTuning, exploreAccount, holdBack, mergeWatches, readScoutFile,
   retireCandidates, scoutDirections, undoLess, validateWatchProposals, watchFromNeed, watchFromProposal, watchYield, withOutcome,
+  afterRun, cadenceDays, mergeWatchNext, watchDue, WATCH_NEXT_SCHEMA, type WatchNext,
   type ProposedWatch, type StoredWatch
 } from "./opportunity-watches";
 import { structuredOutputProblems } from "./structured-output";
@@ -21,6 +22,7 @@ const proposal = (over: Partial<ProposedWatch> = {}): ProposedWatch => ({
 
 test("the watches schema meets the strict structured-output rules", () => {
   expect(structuredOutputProblems(OPPORTUNITY_WATCHES_SCHEMA)).toEqual([]);
+  expect(structuredOutputProblems(WATCH_NEXT_SCHEMA)).toEqual([]);
 });
 
 test("today is the person's day, not UTC's", () => {
@@ -50,8 +52,45 @@ test("a derivation keeps the person's decisions and stats, and does not propose 
     watchFromProposal("research", proposal({ key: "open-day", title: "开放日活动！" }), "2026-11-01", NOW),
     watchFromProposal("research", proposal({ key: "done", title: "ISCA 投稿" }), "2026-11-01", NOW)];
   const merged = mergeWatches(kept, "research", fresh, ["ISCA 投稿"]);
-  expect(merged.find((item) => item.id === "need:research:intern")).toMatchObject({ state: "active", everyDays: 3, stats: { runs: 4 } });
+  // The new reading's cadence (2026-12-01); only 「少来」 (strictness) keeps a floor.
+  expect(merged.find((item) => item.id === "need:research:intern")).toMatchObject({ state: "active", everyDays: 2, stats: { runs: 4 } });
   expect(merged.map((item) => item.id).sort()).toEqual(["need:research:intern", "need:research:old", "person:research:x"]);
+  const less = mergeWatches([watch({ strictness: 1, everyDays: 6 })], "research", [fresh[0]!]);
+  expect(less[0]).toMatchObject({ everyDays: 6 });
+  // An ended matter stays ended and is not proposed again.
+  const ended = mergeWatches([watch({ state: "concluded", conclusion: { by: "result", text: "已收到录用", at: NOW } })], "research",
+    [watchFromProposal("research", proposal({ key: "intern-2" }), "2026-11-01", NOW)]);
+  expect(ended.map((item) => [item.id, item.state])).toEqual([["need:research:intern", "concluded"]]);
+});
+
+test("cadence is the model's per watch (2026-12-01): weekly for a watch from before, bounded, tighter near its own dates, a stage kept, an ending final", () => {
+  const next = (over: Partial<WatchNext> = {}): WatchNext => ({ days: 14, reason: "窗口 3 月才开", stage: "", ended: "", conclusion: "", ...over });
+  // A migrated need said daily; until a reading sets it, weekly at most often.
+  expect(cadenceDays(watch({ everyDays: 1 }))).toBe(7);
+  expect(cadenceDays(watch({ everyDays: 1, cadenceReason: "截止在即" }))).toBe(1);
+  const ran = { ...emptyStats(), runs: 1, lastRunAt: NOW };
+  expect(watchDue(watch({ everyDays: 1, stats: ran }), new Date("2026-11-03T12:00:00Z"))).toBe(false);
+  expect(watchDue(watch({ everyDays: 1, stats: ran }), new Date("2026-11-08T12:00:00Z"))).toBe(true);
+  const after = afterRun(watch({ stats: ran }), next(), NOW);
+  expect(after).toMatchObject({ everyDays: 14, cadenceReason: "窗口 3 月才开", nextCheckAt: "2026-11-15T12:00:00.000Z", state: "active" });
+  expect(watchDue(after, new Date("2026-11-10T12:00:00Z"))).toBe(false);
+  expect(watchDue(after, new Date("2026-11-15T11:30:00Z"))).toBe(true);
+  // Bounded to 1–60, and never under a 「少来」 floor.
+  expect(afterRun(watch(), next({ days: 200 }), NOW).everyDays).toBe(60);
+  expect(afterRun(watch({ strictness: 1, everyDays: 12 }), next({ days: 2 }), NOW).everyDays).toBe(12);
+  // The next check never passes a date of the watch's own: the day preparation starts.
+  expect(afterRun(watch({ prepStartsOn: "2026-11-05" }), next({ days: 30 }), NOW).nextCheckAt).toBe("2026-11-05T00:00:00.000Z");
+  // No reading (a list read without a model): the cadence it had.
+  expect(afterRun(watch({ everyDays: 3, cadenceReason: "x" }), undefined, NOW).nextCheckAt).toBe("2026-11-04T12:00:00.000Z");
+  // A stage result is kept on the watch and does not end it; an ending does.
+  const staged = afterRun(watch(), next({ stage: "初筛名单已公布" }), NOW);
+  expect(staged).toMatchObject({ state: "active", notes: ["2026-11-01 初筛名单已公布"] });
+  const done = afterRun(staged, next({ ended: "result", conclusion: "录用结果已出" }), NOW);
+  expect(done).toMatchObject({ state: "concluded", conclusion: { by: "result", text: "录用结果已出" } });
+  expect(watchDue(done, new Date("2027-01-01T00:00:00Z"))).toBe(false);
+  // Several readings in one run: the soonest check, every stage, the first ending.
+  expect(mergeWatchNext([next({ days: 9, stage: "a" }), next({ days: 2, reason: "快截止", stage: "b" })])).toMatchObject({ days: 2, reason: "快截止", stage: "a; b", ended: "" });
+  expect(mergeWatchNext([])).toBeUndefined();
 });
 
 test("exploration may start under 20% of the week's opportunity spend, or when nothing was explored yet", () => {

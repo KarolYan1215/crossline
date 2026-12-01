@@ -49,7 +49,10 @@ test("stretches are drafted by rule and block first; the model attributes the re
       { id: ids.at(-1), workOrderId: "old", stepId: "", why: "" }] });
   };
   const runtime = fakeRuntime([answer], TIME_ATTRIBUTOR);
-  expect(await createTimeDraftPass(store, ws, "C:\\repo", () => runtime.rpc)(new Date(at("23:00")))).toEqual({ drafted: 4, attributed: 1 });
+  // Two stretches wait, just drafted: the model is not asked yet (2026-12-01); three hours on it is, once for both.
+  expect(await createTimeDraftPass(store, ws, "C:\\repo", () => runtime.rpc)(new Date(at("23:00")))).toEqual({ drafted: 4, attributed: 0 });
+  expect(prompt).toBe("");
+  expect(await createTimeDraftPass(store, ws, "C:\\repo", () => runtime.rpc)(new Date(at("02:00", "2026-11-11")))).toEqual({ drafted: 0, attributed: 1 });
   // The titles of the stretches nothing placed go to the model, with the open tasks; placed stretches and closed tasks do not.
   expect(prompt).toContain("ECE555 hw3.py");
   expect(prompt).toContain("Overleaf – something");
@@ -60,7 +63,7 @@ test("stretches are drafted by rule and block first; the model attributes the re
   // Nothing of a title is kept in the drafts.
   expect(store.getSetting(ws, TIME_DRAFTS)).not.toMatch(/docx|hw3|Overleaf/);
   // The next pass drafts nothing again and does not ask the model about the stretch it could not place.
-  expect(await createTimeDraftPass(store, ws, "C:\\repo", () => undefined)(new Date(at("23:30")))).toEqual({ drafted: 0, attributed: 0 });
+  expect(await createTimeDraftPass(store, ws, "C:\\repo", () => undefined)(new Date(at("03:30", "2026-11-11")))).toEqual({ drafted: 0, attributed: 0 });
   expect(drafts(store)).toHaveLength(4);
 });
 

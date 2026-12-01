@@ -37,13 +37,13 @@ export type ReplyDeps = {
   open: (accountId: string) => Promise<{ mail: ImapMail; address: string } | undefined>;
 };
 
-const zoneOf = (store: CrosslineStore, workspaceId: string) => {
+export const zoneOf = (store: CrosslineStore, workspaceId: string) => {
   let zone = process.env.CROSSLINE_TIME_ZONE?.trim() || "America/Chicago";
   try { zone = (JSON.parse(store.getSetting(workspaceId, "schedule.preferences") ?? "null") as { timeZone?: string } | null)?.timeZone || zone; } catch { /* default */ }
   try { new Intl.DateTimeFormat("en", { timeZone: zone }); } catch { zone = "America/Chicago"; }
   return zone;
 };
-const localDay = (zone: string, at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+export const localDay = (zone: string, at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
 const localClock = (zone: string, at: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
 const md = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 const senderName = (from: string) => from.replace(/\s*<[^>]*>\s*$/, "").trim() || from;
