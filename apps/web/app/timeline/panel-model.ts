@@ -43,6 +43,24 @@ export function dayLoad(items: TimelineItem[], day: string, nowMinute?: number):
   return { planned, pencilled: sum(["optional"]), fixed, allDay: [...new Set(allDay.map((item) => item.title))], past };
 }
 
+/**
+ * The minutes of the day the person has, outside its unavailable stretches (`quiet`), from `nowMinute` on when given: the scale of the
+ * 当日负荷 bar. Measured against the day's own load alone, a day with nothing planned and one 75-minute class drew a full bar beside
+ * 「还剩 0 小时 · 固定日程 1.3 小时」 while 今日概览 said 可用 11 时 45 分 (2026-11-30).
+ */
+export function dayHours(quiet: Array<[string, string]>, nowMinute?: number): number {
+  const from = nowMinute ?? 0;
+  const spans = quiet.map(([start, end]) => [Math.max(toMinutes(start), from), toMinutes(end) || 24 * 60] as const)
+    .filter(([start, end]) => end > start).sort((a, b) => a[0] - b[0]);
+  let covered = 0, reach = from;
+  for (const [start, end] of spans) {
+    if (end <= reach) continue;
+    covered += end - Math.max(start, reach);
+    reach = end;
+  }
+  return Math.max(0, 24 * 60 - from - covered);
+}
+
 /** The first block of work on the day that has not ended yet (on today, after `nowMinute`; on another day, the first of the day). */
 export function nextBlock(items: TimelineItem[], day: string, today: string, nowMinute: number | undefined): TimelineItem | undefined {
   const after = day === today ? nowMinute ?? 0 : 0;

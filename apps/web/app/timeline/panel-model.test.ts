@@ -1,6 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { itemsFromPlan, withAgentMarks, type TimelineItem } from "./model";
-import { agentStepFor, dayLoad, followingBlock, nextBlock, stepOfBlock } from "./panel-model";
+import { agentStepFor, dayHours, dayLoad, followingBlock, nextBlock, stepOfBlock } from "./panel-model";
+
+test("the load bar's scale is the day's own hours still ahead, not the day's load (2026-11-30: a full bar beside 可用 11 时 45 分)", () => {
+  // Available 09:00–12:00, 13:00–23:00: quiet the rest.
+  const quiet: Array<[string, string]> = [["00:00", "09:00"], ["12:00", "13:00"], ["23:00", "24:00"]];
+  expect(dayHours(quiet)).toBe(13 * 60);
+  expect(dayHours(quiet, 8 * 60 + 43)).toBe(13 * 60);
+  expect(dayHours(quiet, 12 * 60 + 30)).toBe(10 * 60);
+  expect(dayHours(quiet, 23 * 60 + 30)).toBe(0);
+  expect(dayHours([])).toBe(24 * 60);
+});
 
 const item = (id: string, over: Partial<TimelineItem>): TimelineItem =>
   ({ id, title: id, day: "2026-10-12", start: "09:00", end: "10:00", kind: "scheduled", source: "排程", readOnly: false, ...over });

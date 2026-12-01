@@ -73,3 +73,21 @@ test("a copy under another name is still offered", () => {
   setup([{ title: "ECE555 Lecture", day: "2026-10-12", start: "14:30", end: "15:45" }]);
   expect(collectAsks(TEST_CTX, NOW).filter((ask) => ask.kind === "event_propose").map((ask) => ask.title)).toContain("日历中没有「ECE 555 上课」，要创建吗？");
 });
+
+test("a dated lecture in the weekly class's own slot is that class's meeting, not a second event to create (2026-11-30)", () => {
+  const store = setup();
+  // 2026-10-16 is a Friday: the class meets 14:30–15:45 then.
+  store.appendEvent({ ownerId: "o", workspaceId: ws, idempotencyKey: "dates:3", type: "dates.extracted", entityId: "b2", payload: { documentIds: [], recurring: [],
+    dates: [{ id: "l9", title: "ECE 555 第 9 讲：Domino Logic", project: "ECE 555", date: "2026-10-16", startTime: "14:30", endTime: "15:45", kind: "session", sourceRef: "src-3" }], undated: [] } });
+  store.appendEvent({ ownerId: "o", workspaceId: ws, idempotencyKey: "dates:4", type: "dates.decided", entityId: "b2", payload: { included: ["l9"], excluded: [] } });
+  expect(collectAsks(TEST_CTX, NOW).filter((ask) => ask.kind === "event_propose").map((ask) => ask.title))
+    .toEqual(["日历中没有「ECE 555 上课」，要创建吗？", "日历中没有「ECE 555 期中考试」，要创建吗？"]);
+});
+
+test("the Microsoft path's last failure is asked about only while that path is on (2026-11-30)", () => {
+  const store = setup();
+  store.setSetting(ws, "calendar.publish.failure", JSON.stringify({ code: "DEVICE_MODE", message: "这台电脑是网页版账号的设备", at: "2026-10-12T08:10:28.329Z" }));
+  expect(collectAsks(TEST_CTX, NOW).filter((ask) => ask.kind === "calendar_publish_failed")).toHaveLength(1);
+  store.setSetting(ws, "calendar.write.paths", JSON.stringify({ ics: true, imip: false, google: true, graph: false }));
+  expect(collectAsks(TEST_CTX, NOW).filter((ask) => ask.kind === "calendar_publish_failed")).toEqual([]);
+});

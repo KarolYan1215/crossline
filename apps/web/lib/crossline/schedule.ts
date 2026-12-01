@@ -104,9 +104,16 @@ export function plannerItemsFor(ctx: AccessContext, orders: ActionableOrder[], {
   // calendar time until it arrives, and neither does anything after it (2026-10-28: 「完成 ECE 555 作业 3」 waited for its problem set and
   // still held three morning hours; the NeuroSim task's checking steps filled an afternoon behind 「等待实测数据回传」, because a wait step
   // is not on the calendar and so was dropped as a dependency). The forecast (`hold: false`) still counts the work.
+  // Material of the person's own (`kind: "personal"`: their manuscript, their data, an account) holds only the assistant's steps: the
+  // person has it with them and can do their own steps whether or not it was uploaded here. Held, an approved paper due in two weeks got
+  // no block at all for days because 「提供论文当前稿件」 had not been answered (2026-11-30, the owner's Today).
+  const holdsStep = (plan: NonNullable<ReturnType<typeof stepPlans.get>>, step: (typeof plan.steps)[number]) => {
+    const personal = new Set((plan.needs ?? []).filter((need) => need.kind === "personal").map((need) => need.id));
+    return openNeedsOf(plan, step).some((need) => step.executor !== "human" || !personal.has(need));
+  };
   const waitingOnMaterial = (orderId: string) => {
     const plan = stepPlans.get(orderId);
-    const blocked = new Set(hold ? plan?.steps.filter((step) => step.status === "planned" && (step.role === "wait" || openNeedsOf(plan, step).length))
+    const blocked = new Set(hold ? plan?.steps.filter((step) => step.status === "planned" && (step.role === "wait" || holdsStep(plan, step)))
       .map((step) => step.id) ?? [] : []);
     for (let grew = blocked.size > 0; grew;) {
       grew = false;

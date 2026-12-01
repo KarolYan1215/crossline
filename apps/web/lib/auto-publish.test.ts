@@ -14,9 +14,13 @@ const blocksToPublish = vi.fn(async (..._args: unknown[]): Promise<{ blocks: typ
 vi.mock("./calendar-publish", () => ({ blocksToPublish: (...args: unknown[]) => blocksToPublish(...args) }));
 const requestCodexSupervisor = vi.fn(async (..._args: unknown[]) => ({ state: "published" }));
 vi.mock("./codex-runtime", () => ({ requestCodexSupervisor: (...args: unknown[]) => (requestCodexSupervisor as (...a: unknown[]) => unknown)(...args) }));
+let linked: string | undefined;
+vi.mock("./device-mode", () => ({ devicePrimaryUrl: () => linked }));
+const optimalListeners = vi.hoisted(() => [] as Array<(workspaceId: string) => void>);
+vi.mock("./optimal-schedule", () => ({ onOptimalWritten: (listener: (workspaceId: string) => void) => optimalListeners.push(listener), optimalSettled: () => true }));
 import { autoPublishPass, publishNow } from "./auto-publish";
 
-afterEach(() => { settings.clear(); requestCodexSupervisor.mockClear(); blocksToPublish.mockClear(); });
+afterEach(() => { settings.clear(); requestCodexSupervisor.mockClear(); blocksToPublish.mockClear(); linked = undefined; });
 
 test("while the optimal plan is being solved nothing is written; once it is, publishNow writes it at once", async () => {
   blocksToPublish.mockResolvedValueOnce({ blocks: [], pending: true });
@@ -34,4 +38,20 @@ test("publishes a changed schedule once, as a system job, and skips a workspace 
   expect(requestCodexSupervisor.mock.calls[0]![0]).toMatchObject({ workspaceId: "ws", authMethod: "system-job" });
   expect(await autoPublishPass(new Date("2098-12-31T12:10:00Z"))).toEqual([{ workspaceId: "ws", state: "unchanged" }]);
   expect(requestCodexSupervisor).toHaveBeenCalledTimes(1);
+});
+
+test("a Microsoft-path failure is cleared once that path is no longer on, so its ask does not stand forever (2026-11-30)", async () => {
+  settings.set("no-account:calendar.publish.failure", JSON.stringify({ code: "DEVICE_MODE", message: "x", at: "2026-11-29T08:10:28.329Z" }));
+  await autoPublishPass(new Date("2098-12-31T12:00:00Z"));
+  expect(settings.get("no-account:calendar.publish.failure")).toBe("");
+});
+
+test("a linked computer does not publish when its replica solves the optimal plan: the hosted site does", async () => {
+  linked = "https://app.crossline.lol";
+  for (const listener of optimalListeners) listener("ws");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(requestCodexSupervisor).not.toHaveBeenCalled();
+  linked = undefined;
+  for (const listener of optimalListeners) listener("ws");
+  await vi.waitFor(() => expect(requestCodexSupervisor).toHaveBeenCalledTimes(1));
 });

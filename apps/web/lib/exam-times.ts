@@ -1,5 +1,5 @@
 import "server-only";
-import { dateItemAttributes, dateKindOf, parseTimeRange, urgencyFor, type AccessContext, type Ask, type DateCandidate } from "@crossline/core";
+import { dateItemAttributes, dateKindOf, parseTimeRange, sameTitle, urgencyFor, type AccessContext, type Ask, type DateCandidate } from "@crossline/core";
 import { ensureSeeded, getStore, type PersistedScheduleBlock } from "./crossline";
 import type { Translate } from "./i18n";
 
@@ -27,6 +27,11 @@ function untimedSittings(ctx: AccessContext, today: string): Array<{ key: string
   const projects = store.listProjects(ctx.workspaceId);
   const courseOf = (ref: string) => projects.find((project) => project.id === ref) ?? projects.find((project) => project.name.trim().toLowerCase() === ref.trim().toLowerCase());
   const answered = answers(ctx);
+  // A sitting the plan already holds at a time — the same title on that day from another file, a synced calendar or an added event — is
+  // not asked about: 「『ECE 555 期末考试』几点到几点？」 stood beside a 14:30–15:45 block of that very exam (2026-11-30).
+  const timed = (((store.listPlanVersions(ctx.workspaceId)[0]?.payload as { blocks?: PersistedScheduleBlock[] } | undefined)?.blocks) ?? [])
+    .filter((block) => block.day && block.start && block.end && block.start !== block.end && !/^(scheduled|proposed|optional|travel):/.test(block.id));
+  const onPlan = (item: DateCandidate) => timed.some((block) => block.day === item.date && sameTitle(block.title, item.title));
   const seen = new Set<string>();
   const out: Array<{ key: string; batchId: string; item: DateCandidate; course: string }> = [];
   for (const event of [...store.listEvents(ctx.workspaceId, { type: "dates.extracted" })].reverse()) {
@@ -38,7 +43,7 @@ function untimedSittings(ctx: AccessContext, today: string): Array<{ key: string
       if (!included.has(item.id) || item.date < today || !dateItemAttributes(item, Boolean(course)).needsTime || dateKindOf(item.kind) === "session") continue;
       const key = `${event.entityId}:${item.id}`;
       const same = `${course!.id}|${item.date}|${item.title}`;
-      if (answered[key] || seen.has(same)) continue;
+      if (answered[key] || seen.has(same) || onPlan(item)) continue;
       seen.add(same);
       out.push({ key, batchId: event.entityId, item, course: course!.name });
     }

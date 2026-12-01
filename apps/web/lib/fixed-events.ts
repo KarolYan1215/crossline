@@ -88,7 +88,13 @@ export function eventProposals(ctx: AccessContext): FixedEvent[] {
   const decided = eventDecisions(ctx);
   const present = [...storedSlots(ctx, "graph_calendar:"), ...fixedEventBlocks(inputEvents(ctx), check)];
   const imported = storedSlots(ctx, "import:");
-  return offerableEvents(ctx).filter((event) => !decided[event.id] && occurrences(event, ahead).length > 0
+  const offerable = offerableEvents(ctx);
+  // A dated lecture in a weekly class's own slot is that class's meeting (the plan keeps one block for the slot, `writeItems`): offering it
+  // as its own event asked for 「ECE 548 第 25 讲：MOSFET」 beside 「ECE 548 上课」, a second copy of the same hour (2026-11-30).
+  const series = offerable.filter((event) => event.repeat);
+  const inSeries = (event: FixedEvent) => !event.repeat && series.some((other) => other.lineId === event.lineId
+    && occurrences(other, [event.date]).length > 0 && other.start === event.start && other.end === event.end);
+  return offerable.filter((event) => !decided[event.id] && occurrences(event, ahead).length > 0 && !inSeries(event)
     && !inCalendar(event, event.source === "recording" ? [...present, ...imported] : present, check));
 }
 
