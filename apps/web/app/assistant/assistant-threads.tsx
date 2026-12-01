@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ThreadView } from "../../lib/threads";
 import { Conversation } from "../chat/conversation";
 import { useT } from "../locale-context";
+import { ResizeSeam } from "../ui/layout-sync";
 
 const call = (url: string, method: string, body?: unknown) => fetch(url, { method, headers: { "content-type": "application/json" },
   ...(body === undefined ? {} : { body: JSON.stringify(body) }) }).then((response) => response.json().catch(() => ({}))).catch(() => ({}));
@@ -51,6 +52,7 @@ export function AssistantThreads({ initial, open: first }: { initial: ThreadView
   const current = [...threads, ...(archived ?? [])].find((thread) => thread.id === open);
   return <div className="assistant-page">
     <nav className="assistant-threads" aria-label={t("对话列表")}>
+      <ResizeSeam id="threads" edge="right" />
       <header><b>{t("对话")}</b><button type="button" className="ui-button" onClick={() => void create()}>{t("新对话")}</button></header>
       <ThreadList threads={threads} open={open} onOpen={setOpen} onChange={change} />
       <details onToggle={async (event) => {

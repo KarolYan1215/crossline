@@ -14,6 +14,7 @@ import { radarValues, rhythmStats } from "./poster-geometry";
 import { joinList, type Locale, type Translate } from "../../lib/i18n";
 import { useLocale, useT } from "../locale-context";
 import { VoiceField } from "../ui/voice/voice-input";
+import { ResizeSeam } from "../ui/layout-sync";
 
 type Line = { id: string; label: string; rank: number | null; hard: boolean };
 /** 重新生成 and 更新画像: the portrait writer's run (`POST /api/portrait`); exported for its test. */
@@ -349,6 +350,7 @@ export function PortraitView({ initial, publicUrl, name }: { initial: State; pub
     <p className="muted pt-agent-hint" data-no-export="">{t("「导出给 Agent」得到一份 Markdown，可贴进 ChatGPT、Claude 或 Codex，作为 AGENTS.md 或自定义指令，让它们按本人的方式协作。")}</p>
     <div className="pt-layout">
       <aside className="pt-side" data-no-export="">
+        <ResizeSeam id="portraitNav" edge="right" />
         <Contents present={state.narrative ? ["narrative", ...numbering] : numbering} />
         <FigurePicker onCurrent={showFigure} appearance={state.appearance} />
       </aside>

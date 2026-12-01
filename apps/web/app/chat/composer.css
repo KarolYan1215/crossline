@@ -9,27 +9,27 @@
 .composer-end{display:flex;align-items:center;gap:4px}
 .composer-end .model-picker-compact select{max-width:120px}
 .composer-end .voice-button{width:34px;height:34px;border-radius:50%}
-.composer-send{width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--paper);font-size:16px;font-weight:700}
+.composer-send{width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--paper);font-size:1rem;font-weight:700}
 .composer-send:disabled{background:var(--mist);color:var(--paper);cursor:default}
 .composer-chips{display:flex;flex-wrap:wrap;gap:4px}
-.composer-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border:1px solid var(--mist);font-size:12px;max-width:100%}
+.composer-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border:1px solid var(--mist);font-size:0.75rem;max-width:100%}
 .composer-chip[data-kind="task"]{border-color:var(--ink)}
 .composer-chip[data-kind="milestone"]{border-color:var(--now-ink)}
 .composer-chip[data-kind="batch"]{background:var(--chalk);font-weight:700}
-.composer-chip button{font-size:13px;line-height:1;color:var(--graphite)}
-.composer-clear{font-size:12px;color:var(--graphite);text-decoration:underline}
+.composer-chip button{font-size:0.8125rem;line-height:1;color:var(--graphite)}
+.composer-clear{font-size:0.75rem;color:var(--graphite);text-decoration:underline}
 .composer-picker{position:absolute;left:44px;top:100%;z-index:20;display:grid;gap:2px;width:min(420px,calc(100% - 44px));max-height:300px;overflow:auto;
   margin-top:4px;padding:6px;border:1px solid var(--ink);background:var(--paper)}
 .composer-picker input{margin-bottom:4px}
-.composer-picker button[role="option"]{display:flex;gap:8px;align-items:baseline;padding:6px 8px;text-align:left;font-size:13px}
+.composer-picker button[role="option"]{display:flex;gap:8px;align-items:baseline;padding:6px 8px;text-align:left;font-size:0.8125rem}
 .composer-picker button[role="option"]:hover,.composer-picker button[role="option"]:focus-visible{background:var(--chalk)}
-.composer-kind{flex:none;padding:0 5px;border:1px solid var(--mist);font-size:12px;color:var(--graphite)}
-.composer-picker-close{justify-self:end;font-size:12px;color:var(--graphite);text-decoration:underline}
-.composer-status{font-size:12px}
+.composer-kind{flex:none;padding:0 5px;border:1px solid var(--mist);font-size:0.75rem;color:var(--graphite)}
+.composer-picker-close{justify-self:end;font-size:0.75rem;color:var(--graphite);text-decoration:underline}
+.composer-status{font-size:0.75rem}
 .schedule-change{display:grid;gap:4px;padding:8px;border-left:3px solid var(--ink);background:var(--chalk)}
-.schedule-change p{margin:0;font-size:13px}
-.schedule-change-auto{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--graphite)}
-.routed-written{margin:0;padding:8px;list-style:none;display:grid;gap:4px;border-left:3px solid var(--ink);background:var(--chalk);font-size:13px}
+.schedule-change p{margin:0;font-size:0.8125rem}
+.schedule-change-auto{display:flex;gap:6px;align-items:center;font-size:0.75rem;color:var(--graphite)}
+.routed-written{margin:0;padding:8px;list-style:none;display:grid;gap:4px;border-left:3px solid var(--ink);background:var(--chalk);font-size:0.8125rem}
 .routed-written a{margin-left:6px}
 .schedule-change-actions{display:flex;gap:8px;align-items:center}
 .assistant-panel .composer-box{border-color:var(--mist)}
@@ -37,43 +37,43 @@
 /* The one input box's conversation (apps/web/app/chat/conversation.tsx). */
 .conversation{display:grid;gap:8px;min-height:0}
 .conversation-log{margin:0;padding:0;list-style:none;display:grid;gap:8px;align-content:start}
-.conversation-person p{margin:0;justify-self:end;max-width:90%;padding:6px 10px;background:var(--chalk);font-size:13px;white-space:pre-wrap}
+.conversation-person p{margin:0;justify-self:end;max-width:90%;padding:6px 10px;background:var(--chalk);font-size:0.8125rem;white-space:pre-wrap}
 .conversation-person{display:grid}
-.conversation-withdraw{justify-self:end;font-size:12px;padding:0 4px;min-height:0;border:0;color:var(--graphite);text-decoration:underline;text-underline-offset:2px}
+.conversation-withdraw{justify-self:end;font-size:0.75rem;padding:0 4px;min-height:0;border:0;color:var(--graphite);text-decoration:underline;text-underline-offset:2px}
 @media (pointer:coarse){.conversation-withdraw{min-height:44px;padding:0 10px}}
-.conversation-reply{display:grid;gap:6px;font-size:13px;line-height:1.5}
+.conversation-reply{display:grid;gap:6px;font-size:0.8125rem;line-height:1.5}
 .conversation-reply>.gen p{margin:0}
 .conversation-card{display:grid;gap:6px;padding:8px;border-left:3px solid var(--ink);background:var(--chalk)}
 .conversation-card[data-error]{border-left-color:var(--graphite)}
 .conversation-card ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
-.conversation-card li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;font-size:13px}
+.conversation-card li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;font-size:0.8125rem}
 .conversation-card li b{flex:none}
 .conversation-card li[data-risk="commitment"] b{text-decoration:underline}
 .conversation-card li[data-state="dismissed"],.conversation-card li[data-state="failed"]{color:var(--graphite)}
 .conversation-card li[data-state="dismissed"] .gen{text-decoration:line-through}
-.conversation-state{margin-left:auto;font-size:12px;color:var(--graphite)}
-.conversation-links{display:inline-flex;gap:10px;font-size:12px}
+.conversation-state{margin-left:auto;font-size:0.75rem;color:var(--graphite)}
+.conversation-links{display:inline-flex;gap:10px;font-size:0.75rem}
 .conversation-setting{display:flex;flex-direction:column;gap:2px;flex-basis:100%}
 .conversation-actions{display:flex;gap:10px;align-items:center}
 .conversation-clarify{display:grid;gap:6px}
 .conversation-clarify p{margin:0;font-weight:700}
 .conversation-options{display:flex;flex-wrap:wrap;gap:6px}
-.conversation-options button{padding:5px 10px;border:1px solid var(--ink);font-size:13px;background:var(--paper)}
-.conversation-more{flex-basis:100%;font-size:13px}
+.conversation-options button{padding:5px 10px;border:1px solid var(--ink);font-size:0.8125rem;background:var(--paper)}
+.conversation-more{flex-basis:100%;font-size:0.8125rem}
 .conversation-more>summary{cursor:pointer;color:var(--muted);width:fit-content}
 .conversation-more[open]{display:flex;flex-wrap:wrap;gap:6px}
 .conversation-more[open]>summary{flex-basis:100%}
 .conversation-search{display:grid;gap:4px}
 .conversation-search input{width:100%}
-.conversation-search ul{margin:0;padding:0;list-style:none;display:grid;gap:4px;max-height:160px;overflow:auto;font-size:12px}
+.conversation-search ul{margin:0;padding:0;list-style:none;display:grid;gap:4px;max-height:160px;overflow:auto;font-size:0.75rem}
 .assistant-panel .conversation{grid-row:2 / span 2;overflow:auto;padding:8px 10px;grid-template-rows:auto minmax(0,1fr) auto}
 .assistant-panel .conversation-log{overflow:auto}
 
-.conversation-reviewing{font-size:12px;color:var(--graphite)}
+.conversation-reviewing{font-size:0.75rem;color:var(--graphite)}
 .conversation-card[aria-busy] .primary-button{opacity:.5}
 .card-fields{flex-basis:100%;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px 10px;padding:6px 0}
-.card-fields label{display:grid;gap:2px;font-size:12px;color:var(--graphite)}
-.card-fields input,.card-fields select{width:100%;min-height:32px;font-size:13px}
+.card-fields label{display:grid;gap:2px;font-size:0.75rem;color:var(--graphite)}
+.card-fields input,.card-fields select{width:100%;min-height:32px;font-size:0.8125rem}
 
 .conversation-nudge .conversation-card{border-left-color:var(--now-ink)}
 .conversation-nudge .conversation-clarify p{font-weight:400}
@@ -110,8 +110,8 @@
 .assistant-nudge-preview{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;width:max-content;max-width:min(320px,calc(100vw - 112px));
   border:1px solid var(--ink);background:var(--paper);box-shadow:0 4px 12px rgba(0,0,0,.12);animation:nudge-in .18s ease-out}
 .assistant-nudge-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;padding:8px 4px 8px 10px;border:0;
-  background:none;font:inherit;font-size:13px;line-height:1.45;text-align:left;color:var(--ink);cursor:pointer;overflow-wrap:anywhere}
-.assistant-nudge-close{min-width:28px;min-height:28px;padding:0;border:0;background:none;font:inherit;font-size:16px;line-height:1;color:var(--graphite);cursor:pointer}
+  background:none;font:inherit;font-size:0.8125rem;line-height:1.45;text-align:left;color:var(--ink);cursor:pointer;overflow-wrap:anywhere}
+.assistant-nudge-close{min-width:28px;min-height:28px;padding:0;border:0;background:none;font:inherit;font-size:1rem;line-height:1;color:var(--graphite);cursor:pointer}
 .assistant-nudge-close:hover,.assistant-nudge-close:focus-visible{color:var(--ink)}
 /* Folded: a dot on the figure says a message waits; hovering or focusing the figure brings the bubble back. */
 .assistant-bubble.helper-bubble{position:relative}
@@ -122,7 +122,7 @@
   box-shadow:0 0 0 2px var(--paper)}
 @keyframes nudge-in{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.assistant-nudge-preview{animation:none}}
-@media (max-width:520px){.assistant-bubble-wrap{right:8px;bottom:64px}}
+@media (max-width:680px){.assistant-bubble-wrap{right:8px;bottom:64px}}
 
 /* ── 小帮手: the person's figure as the floating button and beside its replies ──
    The portrait figure is full length, head near the top; the frame shows its upper part (head and shoulders) whatever the pose. */
@@ -152,12 +152,12 @@
 .helper-face[data-size="button"][data-mood="down"]{filter:grayscale(1);opacity:.55}
 @media (prefers-reduced-motion:reduce){.helper-face{animation:none!important}}
 /* What only the person can do (helper-calls.tsx): a badge above the 小帮手, the list in a sheet. */
-.helper-calls-badge{font-size:13px;padding:6px 10px;border:1.5px solid var(--ink);background:var(--paper);color:var(--ink);border-radius:999px;cursor:pointer}
+.helper-calls-badge{font-size:0.8125rem;padding:6px 10px;border:1.5px solid var(--ink);background:var(--paper);color:var(--ink);border-radius:999px;cursor:pointer}
 .helper-calls-badge.urgent{background:var(--ink);color:var(--paper)}
 .helper-calls{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .helper-calls li{border:1px solid var(--line);padding:10px 12px;display:grid;gap:8px}
 .helper-calls li.urgent{border:1.5px solid var(--ink)}
-.helper-calls li p{margin:0;font-size:14px}
+.helper-calls li p{margin:0;font-size:0.875rem}
 .helper-calls-actions{display:flex;flex-wrap:wrap;gap:8px}
 
 /* ── 小帮手 as a desktop pet (helper-pet-client.tsx `PetFace`) ──
@@ -171,7 +171,7 @@
 .helper-pet[data-pose="sleep"] .helper-pet-body{animation:helper-sleep 5s ease-in-out infinite}
 .helper-pet[data-pose="sleep"] .helper-face{filter:saturate(.55)}
 .helper-pet[data-pose="sleep"]:has(.helper-face[data-size="button"])::after{content:"z";position:absolute;top:-4px;right:-2px;padding:0 4px;
-  font:700 12px/16px Arial,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:8px}
+  font:700 0.75rem/1rem Arial,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:8px}
 @media (prefers-reduced-motion:reduce){.helper-pet{transition:none;transform:none}.helper-pet-body{animation:none!important;transform:none}}
 /* The 小帮手 is the handle the corner is dragged by (CornerStack): a press that moves is a drag, not a page scroll. */
 .corner-stack [data-drag-handle]{touch-action:none}
@@ -183,50 +183,50 @@
 .assistant-panel.helper-pocket{position:static;inset:auto;z-index:auto;width:auto;height:100dvh;max-height:none;border:0;box-shadow:none}
 .helper-pocket>header{gap:8px}
 .helper-pocket-who{display:inline-flex;align-items:center;gap:8px;min-width:0}
-.helper-pocket-state{font-size:12px;color:var(--graphite);white-space:nowrap}
+.helper-pocket-state{font-size:0.75rem;color:var(--graphite);white-space:nowrap}
 .helper-pocket .assistant-panel-actions{align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.helper-pocket .helper-calls-badge{font-size:12px;padding:4px 8px}
+.helper-pocket .helper-calls-badge{font-size:0.75rem;padding:4px 8px}
 
 /* A pasted list offered to the import's check (docs/personal-agent.md §6). */
-.composer-import{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 0;font-size:13px}
+.composer-import{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 0;font-size:0.8125rem}
 
 /* 小帮手's page (apps/web/app/assistant): the thread list beside one thread, and each turn's tool calls (tool-steps.tsx). */
-.assistant-page{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;min-height:min(78vh,900px)}
+.assistant-page{display:grid;grid-template-columns:var(--seam-threads,240px) minmax(0,1fr);gap:16px;min-height:min(78vh,900px)}
 .assistant-threads{display:grid;align-content:start;gap:8px;border-right:1px solid var(--mist);padding-right:12px}
 .assistant-threads header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .assistant-threads ul{margin:0;padding:0;list-style:none;display:grid;gap:2px}
 .assistant-threads li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
-.assistant-threads li>button.thread-open{all:unset;cursor:pointer;display:grid;gap:2px;padding:6px 8px;min-width:0;font-size:13px}
+.assistant-threads li>button.thread-open{all:unset;cursor:pointer;display:grid;gap:2px;padding:6px 8px;min-width:0;font-size:0.8125rem}
 .assistant-threads li>button.thread-open span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.assistant-threads li>button.thread-open small{font-size:12px;color:var(--graphite)}
+.assistant-threads li>button.thread-open small{font-size:0.75rem;color:var(--graphite)}
 .assistant-threads li[aria-current="true"]>button.thread-open{background:var(--chalk);box-shadow:inset 3px 0 0 var(--ink)}
 .assistant-threads li>button.thread-open:focus-visible{outline:2px solid var(--ink)}
 .assistant-threads .thread-menu{display:flex;gap:4px}
-.assistant-threads input{width:100%;font-size:13px}
+.assistant-threads input{width:100%;font-size:0.8125rem}
 .assistant-thread{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;min-width:0}
 .assistant-thread>header{display:flex;align-items:baseline;gap:8px}
-.assistant-thread>header h2{margin:0;font-size:16px}
+.assistant-thread>header h2{margin:0;font-size:1rem}
 .conversation[data-variant="thread"]{grid-template-rows:minmax(0,1fr) auto;min-height:0}
 .conversation[data-variant="thread"] .conversation-log{overflow:auto;max-height:68vh;padding-right:4px}
-@media (max-width:760px){.assistant-page{grid-template-columns:1fr}.assistant-threads{border-right:0;padding-right:0;border-bottom:1px solid var(--mist);padding-bottom:8px}}
-.tool-steps{font-size:12px;color:var(--graphite);border-left:2px solid var(--mist);padding-left:8px}
+@media (max-width:1024px){.assistant-page{grid-template-columns:1fr}.assistant-threads{border-right:0;padding-right:0;border-bottom:1px solid var(--mist);padding-bottom:8px}}
+.tool-steps{font-size:0.75rem;color:var(--graphite);border-left:2px solid var(--mist);padding-left:8px}
 .tool-steps>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;width:fit-content}
 .tool-steps[data-working]>summary span{color:var(--ink)}
 .tool-steps ol{margin:4px 0 0;padding:0;list-style:none;display:grid;gap:2px}
 .tool-steps li summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline}
 .tool-steps li summary b{font-weight:600;color:var(--ink)}
-.tool-steps code,.tool-steps .mono{font-size:12px;overflow-wrap:anywhere}
-.tool-step-result{margin:2px 0 4px;padding:6px 8px;background:var(--chalk);white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:160px;overflow:auto}
-.conversation-diff{flex-basis:100%;margin:0;padding:6px 8px;list-style:none;display:grid;gap:0;background:var(--paper);font-size:12px;max-height:260px;overflow:auto}
+.tool-steps code,.tool-steps .mono{font-size:0.75rem;overflow-wrap:anywhere}
+.tool-step-result{margin:2px 0 4px;padding:6px 8px;background:var(--chalk);white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.75rem;max-height:160px;overflow:auto}
+.conversation-diff{flex-basis:100%;margin:0;padding:6px 8px;list-style:none;display:grid;gap:0;background:var(--paper);font-size:0.75rem;max-height:260px;overflow:auto}
 .conversation-diff li{display:block;white-space:pre-wrap;padding:0 4px}
 .conversation-diff li[data-kind="added"]{background:var(--tint-add);color:var(--tint-add-ink)}
 .conversation-diff li[data-kind="removed"]{background:var(--tint-del);color:var(--tint-del-ink);text-decoration:line-through}
 .conversation-diff li::before{content:attr(data-sign);display:inline-block;width:1.2em;color:var(--graphite)}
 
 /* One-shot cards vanish (ui/vanish.tsx): a moment's receipt, then gone. */
-.vanish-receipt{margin:0;font-size:13px;color:var(--graphite);display:flex;gap:6px;align-items:baseline;animation:vanish-in .15s ease-out}
+.vanish-receipt{margin:0;font-size:0.8125rem;color:var(--graphite);display:flex;gap:6px;align-items:baseline;animation:vanish-in .15s ease-out}
 /* 撤销 in the receipt reads as part of the line, not as a second card button. */
-.vanish-receipt .text-button{font-size:13px;font-family:inherit;border:0;padding:0 2px;min-height:0;font-weight:inherit;text-decoration:underline;text-underline-offset:2px}
+.vanish-receipt .text-button{font-size:0.8125rem;font-family:inherit;border:0;padding:0 2px;min-height:0;font-weight:inherit;text-decoration:underline;text-underline-offset:2px}
 @media (pointer:coarse){.vanish-receipt .text-button{min-height:44px;padding:0 10px}}
 @keyframes vanish-in{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.vanish-receipt{animation:none}}

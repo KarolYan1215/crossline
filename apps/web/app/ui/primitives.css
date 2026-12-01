@@ -4,7 +4,7 @@
  */
 
 /* ── tags ── */
-.ui-tag{display:inline-flex;align-items:center;gap:3px;padding:0 6px;border:1px solid var(--mist);color:var(--graphite);font-size:12px;line-height:18px;font-weight:700;white-space:nowrap;vertical-align:1px}
+.ui-tag{display:inline-flex;align-items:center;gap:3px;padding:0 6px;border:1px solid var(--mist);color:var(--graphite);font-size:0.75rem;line-height:1.125rem;font-weight:700;white-space:nowrap;vertical-align:1px}
 .ui-tag[data-tone="info"]{border-color:var(--ink);color:var(--ink)}
 .ui-tag[data-tone="warn"]{border-color:var(--warn);color:var(--warn-ink)}
 .ui-tag[data-tone="risk"]{border-color:var(--risk);color:var(--risk-ink)}
@@ -15,7 +15,7 @@
 
 /* ── segmented control ── */
 .ui-segmented{display:inline-flex;border:1px solid var(--ink)}
-.ui-segmented button{min-height:30px;padding:4px 12px;font-size:13px}
+.ui-segmented button{min-height:30px;padding:4px 12px;font-size:0.8125rem}
 .ui-segmented button+button{border-left:1px solid var(--mist)}
 .ui-segmented button[aria-checked="true"]{background:var(--ink);color:var(--paper);font-weight:700}
 .ui-segmented button:disabled{opacity:.45;cursor:default}
@@ -26,11 +26,11 @@
 .ui-slider input::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--paper);border:2px solid var(--lc,var(--ink));cursor:grab}
 .ui-slider input::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--paper);border:2px solid var(--lc,var(--ink));cursor:grab}
 .ui-slider-preset{position:absolute;top:50%;width:2px;height:12px;margin:-6px 0 0 -1px;background:var(--graphite);pointer-events:auto}
-.ui-slider output{min-width:2.5em;text-align:right;font-size:13px}
+.ui-slider output{min-width:2.5em;text-align:right;font-size:0.8125rem}
 
 /* ── date chip ── */
 .ui-date-chip{position:relative;display:inline-flex}
-.ui-date-chip button{min-height:26px;padding:2px 8px;border:1px solid var(--mist);font-size:13px;white-space:nowrap}
+.ui-date-chip button{min-height:26px;padding:2px 8px;border:1px solid var(--mist);font-size:0.8125rem;white-space:nowrap}
 .ui-date-chip button:hover{border-color:var(--ink)}
 .ui-date-chip input{position:absolute;inset:0;opacity:0;pointer-events:none;width:100%}
 
@@ -42,12 +42,12 @@
 .ui-duration[data-editable] .ui-duration-handle{cursor:ew-resize}
 .ui-duration-handle:disabled{cursor:default}
 /* In a narrow card the range moves under the usual value instead of pushing the card wider than its column. */
-.ui-duration-text{font-size:13px;min-width:0}
+.ui-duration-text{font-size:0.8125rem;min-width:0}
 .ui-duration-text>span{white-space:nowrap}
 .ui-duration-text small{display:inline-block;margin-left:6px;color:var(--graphite);max-width:calc(100% - 6px)}
 /* A range like 「1 时 50 分–4 时 30 分」 breaks only after its dash: in a narrow card it overflowed by 22px. */
 .ui-duration-text small>span{white-space:nowrap}
-.ui-duration-live{position:absolute;bottom:100%;transform:translateX(-50%);padding:1px 5px;background:var(--ink);color:var(--paper);font-size:12px;white-space:nowrap}
+.ui-duration-live{position:absolute;bottom:100%;transform:translateX(-50%);padding:1px 5px;background:var(--ink);color:var(--paper);font-size:0.75rem;white-space:nowrap}
 
 /* ── progress ring: red at a quarter, green when full ── */
 .ui-ring{display:inline-flex;vertical-align:middle;line-height:0}
@@ -59,10 +59,10 @@
 button.ui-ring:hover .ui-ring-seg:not([data-on]){stroke:var(--ring-hover)}
 
 /* ── menu (platform popover) ── */
-.ui-menu-trigger{display:inline-grid;place-items:center;width:32px;height:32px;border:1px solid var(--mist);font-size:18px;line-height:1}
+.ui-menu-trigger{display:inline-grid;place-items:center;width:32px;height:32px;border:1px solid var(--mist);font-size:1.125rem;line-height:1}
 .ui-menu-trigger:hover{border-color:var(--ink)}
 .ui-menu{margin:0;padding:4px;border:1px solid var(--ink);background:var(--paper);color:var(--ink);min-width:200px;position-area:top span-right;position-try-fallbacks:flip-block}
-.ui-menu button{display:flex;flex-direction:column;align-items:flex-start;width:100%;padding:7px 10px;text-align:left;font-size:13px}
+.ui-menu button{display:flex;flex-direction:column;align-items:flex-start;width:100%;padding:7px 10px;text-align:left;font-size:0.8125rem}
 .ui-menu button:hover,.ui-menu button:focus-visible{background:var(--chalk)}
 .ui-menu small{color:var(--graphite)}
 
@@ -74,18 +74,18 @@ button.ui-ring:hover .ui-ring-seg:not([data-on]){stroke:var(--ring-hover)}
    holds can lay itself out in columns when the sheet is wide enough. */
 .ui-sheet[data-side="center"][data-size="wide"]{width:min(1040px,94vw);max-height:min(92vh,1000px)}
 .ui-sheet[data-size="wide"] .ui-sheet-body{container-type:inline-size}
-@media (max-width:640px){.ui-sheet[data-side="center"][data-size="wide"]{top:0;left:0;transform:none;width:100vw;height:100dvh;max-height:none;border-width:0}}
+@media (max-width:680px){.ui-sheet[data-side="center"][data-size="wide"]{top:0;left:0;transform:none;width:100vw;height:100dvh;max-height:none;border-width:0}}
 .ui-sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--mist)}
-.ui-sheet-head h2{margin:0;font-size:17px}
+.ui-sheet-head h2{margin:0;font-size:1.0625rem}
 .ui-sheet-body{overflow:auto;padding:12px 14px;min-height:0}
 .ui-sheet-foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--mist)}
-.ui-icon-button{display:inline-grid;place-items:center;width:32px;height:32px;font-size:20px;line-height:1}
-.ui-tip{max-width:260px;padding:5px 8px;background:var(--ink);color:var(--paper);font-size:12px;line-height:1.4;z-index:80}
+.ui-icon-button{display:inline-grid;place-items:center;width:32px;height:32px;font-size:1.25rem;line-height:1}
+.ui-tip{max-width:260px;padding:5px 8px;background:var(--ink);color:var(--paper);font-size:0.75rem;line-height:1.4;z-index:80}
 .ui-tip-arrow{fill:var(--ink)}
 
 /* ── charts ── */
 .ui-bars{display:grid;gap:4px;margin:0}
-.ui-bar-row{display:grid;grid-template-columns:minmax(64px,auto) minmax(60px,1fr) auto;gap:8px;align-items:center;font-size:13px}
+.ui-bar-row{display:grid;grid-template-columns:minmax(64px,auto) minmax(60px,1fr) auto;gap:8px;align-items:center;font-size:0.8125rem}
 .ui-bar-track{width:100%;height:10px;background:var(--chalk)}
 .ui-bar-fill{fill:var(--lc,var(--ink))}
 .ui-bar-value{color:var(--graphite);white-space:nowrap}
@@ -101,54 +101,54 @@ button.ui-ring:hover .ui-ring-seg:not([data-on]){stroke:var(--ring-hover)}
 .ui-bullet-target{fill:var(--ink)}
 .ui-donut-bg{fill:none;stroke:var(--chalk);stroke-width:6}
 .ui-donut-fg{fill:none;stroke:var(--lc,var(--ink));stroke-width:6}
-.ui-donut-text{font-size:12px;font-weight:700;fill:var(--ink)}
+.ui-donut-text{font-size:0.75rem;font-weight:700;fill:var(--ink)}
 .ui-spark-line{fill:none;stroke:var(--lc,var(--ink));stroke-width:1.5}
 .ui-spark-last{fill:var(--lc,var(--ink))}
 .ui-spark-hit{fill:transparent}
 
 /* A deterministic figure next to its label: the number big, the label small. */
 .ui-stat{display:grid;gap:2px}
-.ui-stat b{font-size:20px;font-variant-numeric:tabular-nums}
-.ui-stat span{font-size:12px;color:var(--graphite)}
+.ui-stat b{font-size:1.25rem;font-variant-numeric:tabular-nums}
+.ui-stat span{font-size:0.75rem;color:var(--graphite)}
 
 @media (prefers-reduced-motion:reduce){.ui-sheet,.ui-menu{transition:none}}
 
 /* LineNetwork: the lines as nodes on a ring, the ways they feed each other as directed edges. */
 .ln{display:grid;gap:8px;min-width:0}
-.ln h3{margin:0;font-size:14px}
-.ln-muted{margin:0;font-size:13px;color:var(--graphite)}
+.ln h3{margin:0;font-size:0.875rem}
+.ln-muted{margin:0;font-size:0.8125rem;color:var(--graphite)}
 .ln-graph{width:100%;max-width:420px;height:auto;justify-self:center;overflow:visible}
 .ln-edge{fill:none;stroke:var(--lc,var(--ink));stroke-width:2;cursor:default}
 .ln-edge[data-status="candidate"]{stroke-dasharray:6 4}
 .ln-edge[data-on]{stroke-width:3.5}
 .ln-edge[data-dim],.ln-label[data-dim]{opacity:.18}
 .ln-label rect{fill:var(--paper);stroke:var(--lc,var(--ink));stroke-width:1}
-.ln-label text{font-size:12px;fill:var(--ink);font-family:Arial,"DengXian",sans-serif}
+.ln-label text{font-size:0.75rem;fill:var(--ink);font-family:Arial,"DengXian",sans-serif}
 .ln-graph [onclick],.ln-label,.ln-edge{cursor:pointer}
 .ln-node circle{fill:var(--paper);stroke:var(--lc,var(--ink))}
-.ln-node text{font-size:13px;font-weight:700;fill:var(--ink);font-family:Arial,"DengXian",sans-serif}
-.ln-node .ln-role{font-size:12px;font-weight:400;fill:var(--graphite)}
-.ln-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;font-size:12px}
+.ln-node text{font-size:0.8125rem;font-weight:700;fill:var(--ink);font-family:Arial,"DengXian",sans-serif}
+.ln-node .ln-role{font-size:0.75rem;font-weight:400;fill:var(--graphite)}
+.ln-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;font-size:0.75rem}
 .ln-legend div{display:flex;gap:4px}
 .ln-legend dt{font-weight:700}
 .ln-legend dd{margin:0;color:var(--graphite)}
-.ln-loops{display:flex;flex-wrap:wrap;gap:4px 10px;margin:0;font-size:13px}
+.ln-loops{display:flex;flex-wrap:wrap;gap:4px 10px;margin:0;font-size:0.8125rem}
 .ln-loops span{border:1px solid var(--mist);padding:0 6px}
 .ln-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.ln-list li{border-left:3px solid var(--lc,var(--ink));padding:2px 0 2px 8px;font-size:13px}
+.ln-list li{border-left:3px solid var(--lc,var(--ink));padding:2px 0 2px 8px;font-size:0.8125rem}
 .ln-list li[data-status="candidate"]{border-left-style:dashed}
 .ln-list li[data-on]{background:var(--chalk)}
 .ln-list p{margin:2px 0}
 .ln-pick{all:unset;cursor:pointer;display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
-.ln-kind{font-size:12px;border:1px solid var(--mist);padding:0 4px}
+.ln-kind{font-size:0.75rem;border:1px solid var(--mist);padding:0 4px}
 .ln-actions{display:flex;gap:6px}
-.ln-actions button{font:inherit;font-size:13px;border:1px solid var(--ink);background:var(--paper);color:var(--ink);padding:2px 10px;min-height:28px;cursor:pointer}
+.ln-actions button{font:inherit;font-size:0.8125rem;border:1px solid var(--ink);background:var(--paper);color:var(--ink);padding:2px 10px;min-height:28px;cursor:pointer}
 .ln-actions .ln-quiet{border-color:var(--mist)}
 
 /* Clamp (ui/clamp.tsx): long card text cut to a few lines, 「全文」 opens it in place. */
 .clamp{display:-webkit-box;-webkit-line-clamp:var(--clamp-lines,2);line-clamp:var(--clamp-lines,2);-webkit-box-orient:vertical;overflow:hidden}
 .clamp[data-open]{display:block;-webkit-line-clamp:unset;line-clamp:none;overflow:visible}
-.clamp-more{border:0;background:transparent;padding:0;margin:0 0 0 4px;font:inherit;font-size:12px;color:var(--ink);text-decoration:underline;cursor:pointer}
+.clamp-more{border:0;background:transparent;padding:0;margin:0 0 0 4px;font:inherit;font-size:0.75rem;color:var(--ink);text-decoration:underline;cursor:pointer}
 @media (max-width:680px){.clamp-more{min-height:44px;padding:0 6px}}
 .clamp-block{max-height:calc(var(--clamp-lines,3) * 1.6em);overflow:hidden}
 .clamp-block>*,.clamp-block .md-text>*{line-height:1.6}
@@ -157,9 +157,9 @@ button.ui-ring:hover .ui-ring-seg:not([data-on]){stroke:var(--ring-hover)}
 .clamp,.clamp-block{max-width:46em}
 
 /* ── first-time hint: a ruled note, dismissed once per browser ── */
-.ui-first-hint{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 12px;padding:10px 12px;border-left:3px solid var(--ink);background:var(--chalk);font-size:13px;line-height:1.6;color:var(--ink)}
-.ui-first-hint strong{display:block;margin-bottom:2px;font-size:14px}
-.ui-first-hint button{flex:none;min-height:30px;padding:2px 10px;border:1px solid var(--ink);font-size:13px;background:var(--paper)}
+.ui-first-hint{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 12px;padding:10px 12px;border-left:3px solid var(--ink);background:var(--chalk);font-size:0.8125rem;line-height:1.6;color:var(--ink)}
+.ui-first-hint strong{display:block;margin-bottom:2px;font-size:0.875rem}
+.ui-first-hint button{flex:none;min-height:30px;padding:2px 10px;border:1px solid var(--ink);font-size:0.8125rem;background:var(--paper)}
 .ui-first-hint-list{margin:2px 0 0;padding-left:18px;display:grid;gap:2px}
 
 /* ── stepper (ui/stepper.tsx): numbered steps on a rail; done ✓, the current one filled, the rest outlined ── */
@@ -168,12 +168,12 @@ button.ui-ring:hover .ui-ring-seg:not([data-on]){stroke:var(--ring-hover)}
 .ui-stepper>li:last-child{padding-bottom:0}
 .ui-stepper>li:not(:last-child)::before{content:"";position:absolute;left:12px;top:26px;bottom:2px;width:2px;background:var(--mist)}
 .ui-stepper>li[data-state="done"]:not(:last-child)::before{background:var(--now-ink)}
-.ui-stepper-mark{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;border:2px solid var(--mist);color:var(--graphite);background:var(--paper);position:relative;z-index:1}
+.ui-stepper-mark{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:0.8125rem;font-weight:700;border:2px solid var(--mist);color:var(--graphite);background:var(--paper);position:relative;z-index:1}
 .ui-stepper>li[data-state="current"] .ui-stepper-mark{border-color:var(--ink);background:var(--ink);color:var(--paper)}
 .ui-stepper>li[data-state="done"] .ui-stepper-mark{border-color:var(--now-ink);background:var(--now-ink);color:var(--paper)}
-.ui-stepper-body{display:grid;gap:3px;min-width:0;padding-top:3px;font-size:13px;line-height:1.6}
+.ui-stepper-body{display:grid;gap:3px;min-width:0;padding-top:3px;font-size:0.8125rem;line-height:1.6}
 .ui-stepper-body>b{font-weight:600}
 .ui-stepper>li[data-state="todo"] .ui-stepper-body>b{color:var(--graphite)}
 .ui-stepper>li[data-state="done"] .ui-stepper-body>b{color:var(--graphite);font-weight:400}
-.ui-stepper-body>small{color:var(--graphite);font-size:12px;overflow-wrap:anywhere}
+.ui-stepper-body>small{color:var(--graphite);font-size:0.75rem;overflow-wrap:anywhere}
 .ui-stepper-action{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:4px}

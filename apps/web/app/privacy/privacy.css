@@ -1,6 +1,6 @@
-.privacy{max-width:720px;margin:0 auto;padding:40px 16px 64px;font-family:Arial,"Microsoft YaHei","PingFang SC",sans-serif;font-size:14px;line-height:1.7;color:var(--ink)}
-.privacy h1{font-size:24px;margin:0 0 12px}
-.privacy h2{font-size:16px;margin:28px 0 8px}
+.privacy{max-width:720px;margin:0 auto;padding:40px 16px 64px;font-family:Arial,"Microsoft YaHei","PingFang SC",sans-serif;font-size:0.875rem;line-height:1.7;color:var(--ink)}
+.privacy h1{font-size:1.5rem;margin:0 0 12px}
+.privacy h2{font-size:1rem;margin:28px 0 8px}
 .privacy ul{margin:0;padding-left:20px}
 .privacy li{margin:4px 0}
 .privacy-lede{color:var(--graphite)}

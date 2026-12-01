@@ -10,6 +10,7 @@ import { HelperPocket, isTypingTarget, openPinnedWindow, PetFace, pinSupport, us
 import { OverlayContainer } from "./ui/overlay";
 import { setPinnedVisible } from "./ui/page-visible";
 import { isReminderKind } from "./notice-kinds";
+import { useFloatingPanel } from "./helper-panel-drag";
 import { OPEN_HELPER_EVENT } from "./notice-bell";
 
 const SEEN_KEY = "crossline-nudge-seen";
@@ -61,6 +62,8 @@ export function AssistantWidget() {
   const panel = useRef<HTMLElement>(null);
   const { pose, avatar: figure, known } = usePetPose(root, Boolean(latest));
   const helper = { avatar: figure, known };
+  // Open, the panel moves by its header and resizes by its corner grip, and stays where it was left (helper-panel-drag.ts).
+  useFloatingPanel(panel, open && !full);
   const label = t(POSE_LABEL[pose]);
   useEffect(() => { setPin(pinSupport()); }, []);
   useEffect(() => {
@@ -151,7 +154,7 @@ export function AssistantWidget() {
     </div>}
     {!helper.known
       // Not yet known whether there is a figure: a quiet circle the figure's size, so nothing jumps when the answer comes.
-      ? <button type="button" className="assistant-bubble helper-bubble" data-pending="" onClick={openPanel} aria-label={label} title={label}>
+      ? <button type="button" className="assistant-bubble helper-bubble" data-pending="" data-drag-handle="" onClick={openPanel} aria-label={label} title={label}>
         <span className="helper-face" data-size="button" aria-hidden="true" /></button>
       : helper.avatar
       ? <button type="button" className="assistant-bubble helper-bubble" data-mood={pose} data-drag-handle="" data-unread={latest && !shown ? "" : undefined} onClick={openPanel} aria-label={label} title={label}>
@@ -161,7 +164,8 @@ export function AssistantWidget() {
 
   function panelView() { return <section ref={panel} className="assistant-panel" aria-label={t("小帮手")} data-full={full || undefined}
     onKeyDown={(event) => { if (event.key === "Escape" && full) { event.stopPropagation(); setFull(false); } }}>
-    <header>
+    {!full && <span className="assistant-panel-grip" data-panel-resize="" aria-hidden="true" title={t("拖动调整大小")} />}
+    <header data-panel-handle="" title={full ? undefined : t("拖动标题栏移动")}>
       <span>{helper.avatar && <HelperFace src={helper.avatar} size="reply" />}{t("小帮手")}</span>
       <span className="assistant-panel-actions">
         {pin && !pinned && <button type="button" className="text-button" onClick={() => { void pinToDesktop(); }}

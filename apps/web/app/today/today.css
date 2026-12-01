@@ -12,8 +12,8 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 .td-date{display:flex;align-items:center;gap:14px;margin:0;font-weight:400}
 .td-day{font-size:clamp(48px,5vw,64px);line-height:.9;font-weight:400;color:var(--ink)}
 .td-date-side{display:grid;gap:4px}
-.td-month{font-size:15px;letter-spacing:.06em;color:var(--ink)}
-.td-weekday{font-size:14px;color:var(--graphite)}
+.td-month{font-size:0.9375rem;letter-spacing:.06em;color:var(--ink)}
+.td-weekday{font-size:0.875rem;color:var(--graphite)}
 .td-clock{display:flex;align-items:center;gap:14px;padding-left:28px;border-left:1px solid var(--ds-line)}
 .td-clock .analog-clock{width:58px}
 .today-page .analog-clock .ac-ring{stroke:var(--ds-line);stroke-width:2}
@@ -22,11 +22,11 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 .today-page .analog-clock .ac-hand.minute{stroke-width:3.5;stroke-linecap:round}
 .td-clock-text{display:grid;gap:2px}
 .td-time{font-size:clamp(26px,2.6vw,34px);line-height:1.2;color:var(--ink)}
-.td-clock-text small{font-size:12px;color:var(--graphite)}
+.td-clock-text small{font-size:0.75rem;color:var(--graphite)}
 .td-week{justify-self:end;display:flex;gap:4px}
 .td-week button{display:grid;justify-items:center;gap:3px;width:42px;padding:4px 0 2px;border-radius:10px;color:var(--ink)}
-.td-week button small{font-size:12px;color:var(--graphite)}
-.td-week button b{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;font-size:14px;font-weight:600}
+.td-week button small{font-size:0.75rem;color:var(--graphite)}
+.td-week button b{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;font-size:0.875rem;font-weight:600}
 .td-week button[data-today] b{background:var(--ds-accent);color:var(--ds-on-accent)}
 .td-week button[aria-pressed="true"]:not([data-today]) b{box-shadow:inset 0 0 0 1.5px var(--ds-accent)}
 .td-week button:hover{background:var(--ds-chalk)}
@@ -37,12 +37,12 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 .td-week .td-due svg{fill:currentColor}
 
 /* ── layout ── */
-.td-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,380px);gap:20px;align-items:start}
+.td-grid{display:grid;grid-template-columns:minmax(0,1fr) var(--seam-today-side,minmax(320px,380px));gap:20px;align-items:start}
 .td-main,.td-side{display:grid;gap:20px;min-width:0}
 .td-card{position:relative;min-width:0;padding:16px 18px;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-radius);box-shadow:var(--ds-shadow)}
 .td-card-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px;margin:0 0 12px}
-.td-card-head h2{margin:0;font-size:19px;font-weight:600;line-height:1.2;color:var(--ink)}
-.td-card-head>a,.td-card-head small{font-size:12px;color:var(--graphite)}
+.td-card-head h2{margin:0;font-size:1.1875rem;font-weight:600;line-height:1.2;color:var(--ink)}
+.td-card-head>a,.td-card-head small{font-size:0.75rem;color:var(--graphite)}
 .td-card-head>a:hover{color:var(--ink);text-decoration:underline}
 
 /* Controls in the warm style: 8px corners, the accent for the one primary press. */
@@ -84,7 +84,7 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 
 /* ── input card ── */
 .today-page .td-input{display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:stretch;padding:16px 18px 14px;border:1px solid var(--ds-line)}
-.today-page .td-input .td-card-head h2{font-size:19px;font-weight:600}
+.today-page .td-input .td-card-head h2{font-size:1.1875rem;font-weight:600}
 .today-page .composer-box{gap:6px;padding:8px 8px 8px 10px;border:1px solid var(--ds-line);border-radius:var(--ds-radius);background:var(--ds-card);align-items:center}
 .today-page .composer-box:focus-within{border-color:var(--ds-accent)}
 .today-page .composer-box .ui-menu-trigger{border-color:var(--ds-line);border-radius:50%}
@@ -94,8 +94,8 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 
 /* ── energy card ── */
 .energy-reading{display:flex;align-items:baseline;gap:8px;margin:0 0 8px}
-.energy-reading small{font-size:12px;color:var(--graphite)}
-.energy-reading b{font-size:20px;font-weight:600}
+.energy-reading small{font-size:0.75rem;color:var(--graphite)}
+.energy-reading b{font-size:1.25rem;font-weight:600}
 .energy-curve{position:relative;margin:0;display:grid;gap:4px}
 .energy-curve svg{display:block;width:100%;height:52px;overflow:visible}
 .energy-band-top{stop-color:var(--ds-accent);stop-opacity:.3}
@@ -104,16 +104,16 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 .energy-cut{stroke:var(--ds-muted);stroke-opacity:.45;stroke-dasharray:3 4;vector-effect:non-scaling-stroke}
 .energy-now{stroke:var(--ink);stroke-width:1;vector-effect:non-scaling-stroke}
 .energy-now-dot{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--ds-card);border:2px solid var(--ds-accent)}
-.energy-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--graphite)}
-.energy-legend,.energy-basis,.energy-empty{margin:6px 0 0;font-size:12px;line-height:1.5;color:var(--graphite)}
-.energy-correct{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 0;font-size:13px}
+.energy-axis{display:flex;justify-content:space-between;font-size:0.75rem;color:var(--graphite)}
+.energy-legend,.energy-basis,.energy-empty{margin:6px 0 0;font-size:0.75rem;line-height:1.5;color:var(--graphite)}
+.energy-correct{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 0;font-size:0.8125rem}
 .energy-card .capacity-blocker{margin:6px 0 0}
-.energy-card .rest-prompt{margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--ds-chalk);font-size:13px}
+.energy-card .rest-prompt{margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--ds-chalk);font-size:0.8125rem}
 .energy-card .rest-prompt p{margin:0 0 6px}
 .energy-card .care-band{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;border:0}
 .energy-card .care-band div{padding:4px 10px;border-radius:999px;background:var(--ds-chalk)}
-.energy-card .care-band dt{display:inline;font-size:12px;color:var(--graphite)}
-.energy-card .care-band dd{display:inline;margin:0 0 0 6px;font-size:12px}
+.energy-card .care-band dt{display:inline;font-size:0.75rem;color:var(--graphite)}
+.energy-card .care-band dd{display:inline;margin:0 0 0 6px;font-size:0.75rem}
 
 /* ── overview card ── */
 .ov{container-type:inline-size}
@@ -123,9 +123,9 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 .ov-grid a{display:grid;gap:4px;align-content:start;height:100%;padding:2px 10px;border-radius:8px;color:var(--ink)}
 .ov-grid li:first-child a{padding-left:0}
 .ov-grid a:hover .ov-label{color:var(--ink);text-decoration:underline}
-.ov-label{font-size:12px;color:var(--graphite)}
-.ov-value{font-size:20px;font-weight:600;line-height:1.15;overflow-wrap:anywhere}
-.ov-sub{margin-left:6px;font-size:13px;font-weight:400;color:var(--ds-muted)}
+.ov-label{font-size:0.75rem;color:var(--graphite)}
+.ov-value{font-size:1.25rem;font-weight:600;line-height:1.15;overflow-wrap:anywhere}
+.ov-sub{margin-left:6px;font-size:0.8125rem;font-weight:400;color:var(--ds-muted)}
 .ov-grid a[data-alarm] .ov-value{color:var(--ds-alarm-ink)}
 .ov-grid .time-bar{min-width:0;height:4px;border-radius:2px;overflow:hidden;background:var(--ds-line)}
 .ov-grid .time-bar-fill{background:var(--ds-accent)}
@@ -138,14 +138,14 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 /* ── 「需要处理」 ── */
 .nd-loop{position:absolute;right:14px;bottom:10px;color:var(--ds-line);opacity:.7;pointer-events:none}
 .nd{padding-bottom:44px}
-.nd-head-links .pending-total-link{font-size:12px;color:var(--graphite)}
+.nd-head-links .pending-total-link{font-size:0.75rem;color:var(--graphite)}
 .nd .answer-all{margin:0 0 8px}
-.nd-note{margin:8px 0;font-size:13px;line-height:1.55;color:var(--graphite)}
-.td-seed{margin:10px 0 0;padding:4px 10px;border-radius:8px;font-size:12px}
+.nd-note{margin:8px 0;font-size:0.8125rem;line-height:1.55;color:var(--graphite)}
+.td-seed{margin:10px 0 0;padding:4px 10px;border-radius:8px;font-size:0.75rem}
 .nd-list{margin:0;padding:0;list-style:none;display:grid}
 .nd-row{display:grid;gap:4px;min-width:0;padding:10px 0;border-top:1px solid var(--ds-line)}
 .nd-line{display:flex;align-items:center;gap:8px;min-width:0}
-.nd-title{flex:1 1 auto;min-width:0;padding:2px 0;text-align:left;font-size:14px;line-height:1.4;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nd-title{flex:1 1 auto;min-width:0;padding:2px 0;text-align:left;font-size:0.875rem;line-height:1.4;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nd-title:hover{text-decoration:underline}
 .nd-row[data-open] .nd-title{white-space:normal}
 .nd-go{flex:none;color:var(--graphite)}
@@ -155,26 +155,26 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 .task-actions[data-iconic]>.ds-icon{min-height:0;padding:0;border-color:transparent;font-size:inherit}
 .task-actions[data-iconic]>.ds-icon:hover{border-color:transparent}
 .task-actions[data-iconic] .ui-menu-trigger{width:32px;height:32px;border-color:transparent;border-radius:var(--ds-radius-control)}
-.nd-sub{margin:0;font-size:12px;line-height:1.45;color:var(--graphite);overflow-wrap:anywhere}
+.nd-sub{margin:0;font-size:0.75rem;line-height:1.45;color:var(--graphite);overflow-wrap:anywhere}
 .nd-actions,.nd-row .task-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .nd-row .task-actions .task-actions-choices{flex-basis:100%}
 .nd-quick{display:inline-flex;align-items:center;gap:4px;max-width:min(240px,100%);min-height:30px;padding:3px 10px 3px 8px;border:1px solid transparent;border-radius:999px;
-  background:var(--ds-accent-soft);color:var(--ds-accent-ink);font-size:12px;font-weight:600}
+  background:var(--ds-accent-soft);color:var(--ds-accent-ink);font-size:0.75rem;font-weight:600}
 .nd-quick span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nd-quick:hover{border-color:var(--ds-accent)}
-.nd-row small[role="status"]{font-size:12px;color:var(--graphite)}
+.nd-row small[role="status"]{font-size:0.75rem;color:var(--graphite)}
 .nd-row[data-kind="missed"] .nd-title{font-weight:600}
 .nd-actions .nd-open{text-decoration:none}
-.nd-foot{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--ds-line);font-size:12px}
+.nd-foot{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--ds-line);font-size:0.75rem}
 .nd-foot .pending-total-link{color:var(--graphite)}
-.td-card-head>small{font-size:12px;color:var(--graphite)}
+.td-card-head>small{font-size:0.75rem;color:var(--graphite)}
 
 /* ── flywheel fold ── */
 .td-fold{margin-top:20px}
 .td-fold>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;cursor:pointer}
-.td-fold>summary h2{display:inline;margin:0;font-size:19px;font-weight:600}
-.td-fold>summary small{font-size:12px;color:var(--graphite)}
-.td-fold-link{margin:8px 0;font-size:12px}
+.td-fold>summary h2{display:inline;margin:0;font-size:1.1875rem;font-weight:600}
+.td-fold>summary small{font-size:0.75rem;color:var(--graphite)}
+.td-fold-link{margin:8px 0;font-size:0.75rem}
 
 /* ── wide screen: the top-right cluster sits on the head band's row ── */
 @media (min-width:1025px){
@@ -183,7 +183,7 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
   /* The red bar for a down worker sits on the cluster's row too. */
   .today-page .runtime-banner{margin-right:250px}
 }
-@media (min-width:1025px) and (max-width:1280px){
+@media (min-width:1025px) and (max-width:1279px){
   .today-page .td-head{grid-template-columns:auto auto;padding-right:250px}
   .today-page .td-week{grid-column:1 / -1;justify-self:start}
 }
@@ -216,3 +216,6 @@ body:has(.today-page) .running-head{background:var(--ds-bg)}
 .td-front-title { margin: 0.25rem 0; }
 .td-front-cost { margin: 0 0 0.5rem; color: var(--muted, inherit); }
 .td-front-dismiss { font-size: 0.85em; }
+
+/* Today sets the day view's columns by its own container width (above), so the day-panel seam would move nothing here. */
+.today-page .dv-aside>.seam{display:none}

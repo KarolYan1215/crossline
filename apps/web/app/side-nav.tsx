@@ -7,6 +7,7 @@ import { OPEN_HELPER_EVENT } from "./notice-bell";
 import { useT } from "./locale-context";
 import { NavLink } from "./ui/nav-link";
 import { ICON } from "./ui/icon-button";
+import { ResizeSeam } from "./ui/layout-sync";
 
 /** Each view's icon, by its label (the id pages pass as `active`). */
 const ICONS: Record<string, LucideIcon> = { 今日: Sun, 主线: Route, 记账本: Wallet, 任务: ListTodo, 待确认: Inbox, 导入: FileInput, 画像: ScanFace, 设置: Settings,
@@ -28,6 +29,7 @@ export function SideNav({ active }: { active?: string | undefined }) {
     </NavLink>;
   };
   return <aside className="side-nav">
+    <ResizeSeam id="side" edge="right" />
     <NavLink className="side-nav-brand ds-serif" href="/">Crossline</NavLink>
     <nav aria-label={t("主导航")}>
       <div className="side-nav-group">{WORK_ITEMS.map(item)}{item(DECIDE_ITEM)}</div>

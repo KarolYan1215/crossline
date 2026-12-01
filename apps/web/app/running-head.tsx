@@ -12,6 +12,7 @@ import { NavLink } from "./ui/nav-link";
 import { MenuButton } from "./ui/controls";
 import { ICON } from "./ui/icon-button";
 import { HelperFace, useHelper } from "./helper-state";
+import { layoutMenuItems } from "./ui/layout-sync";
 
 /**
  * The header every signed-in page shares (from `AppShell`); a client component so its labels follow the page's language (docs/i18n.md).
@@ -31,7 +32,7 @@ export function RunningHead({ active, focus }: { active?: string | undefined; fo
     <nav aria-label={t("主导航")}>{(focus ? [] : NAV_ITEMS).map((item) =>
       <NavLink href={item.href} key={item.label} className={item.label === active ? "active" : ""} aria-current={item.label === active ? "page" : undefined}>{t(item.short ?? item.label)}</NavLink>)}
       {/* Without the side bar the pages it alone listed (记账本, Agent 产出, 自动化, 画像, 导入) had no way in under 1025px (2026-11-11). */}
-      {!focus && <MenuButton label={t("更多")} icon={<Ellipsis {...ICON} />} items={MORE_ITEMS.map((item) => ({ label: t(item.label), onSelect: go(item.href) }))} />}</nav>
+      {!focus && <MenuButton label={t("更多")} icon={<Ellipsis {...ICON} />} items={[...MORE_ITEMS.map((item) => ({ label: t(item.label), onSelect: go(item.href) })), ...layoutMenuItems(t)]} />}</nav>
     <div className="system-state">
       {(focus ? SIDE_ITEMS.filter((item) => item.href === "/settings") : SIDE_ITEMS).map((item) => <NavLink href={item.href} key={item.label} className={item.label === active ? "active" : ""} aria-current={item.label === active ? "page" : undefined}>
         {t(item.label)}{item.badge && <PendingBadge />}</NavLink>)}
@@ -43,6 +44,8 @@ export function RunningHead({ active, focus }: { active?: string | undefined; fo
       {!focus && <span className="account-menu"><MenuButton label={t("账号")} icon={avatar ? <HelperFace src={avatar} size="reply" /> : <UserRound {...ICON} />} items={[
         { label: t("设置"), onSelect: go("/settings") },
         { label: t("画像"), onSelect: go("/portrait") },
+        // Text size and 恢复默认布局 (ui/layout-model.ts): kept for the account, per device class.
+        ...layoutMenuItems(t),
         { label: t("退出登录"), onSelect: () => { void signOutHere(); } }
       ]} /></span>}
     </div>

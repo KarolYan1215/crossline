@@ -24,6 +24,7 @@ import type { Suggestion } from "./timeline/quick-actions";
 import "./today/today.css";
 import type { FlywheelGraphData } from "./flywheel/graph-model";
 import { tFor, type Locale, type Translate } from "../lib/i18n";
+import { ResizeSeam } from "./ui/layout-sync";
 
 export type DashboardAction = {
   id: string;
@@ -198,6 +199,7 @@ export function DashboardView({ data }: { data: DashboardData }) {
         </div>
 
         <div className="td-side">
+          <ResizeSeam id="todaySide" edge="left" />
           <EnergyCard estimate={data.energyEstimate} fallback={capacityLabel(data.capacity, t)}>
             {data.workState && <p className="energy-basis" data-testid="work-state" title={data.workState.reasons.join(" ")}>{t("此刻状态：{{label}}", { label: data.workState.label })}
               <small> · {t({ low: "把握低", medium: "把握中", high: "把握高" }[data.workState.confidence])}</small></p>}

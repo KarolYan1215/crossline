@@ -12,7 +12,8 @@
   --ds-alarm:#A3402A; --ds-alarm-ink:#86301F; --ds-alarm-soft:#F6E4DE;
   --ds-radius:12px; --ds-radius-control:8px;
   --ds-shadow:0 1px 2px rgba(40,35,25,.04),0 6px 20px rgba(40,35,25,.05);
-  --ds-side-w:216px;
+  /* The side bar's width: the person's own (the `side` seam, ui/layout-model.ts) or 216px. */
+  --ds-side-w:var(--seam-side,216px);
   /* Latin and digits in Source Serif 4, the Chinese of fixed titles in the display subset (ui/serif-strings.ts). */
   --f-serif-display:"Crossline Poster Serif Latin","Crossline Display Serif",Georgia,serif;
 }
@@ -58,13 +59,13 @@
 @media (min-width:1025px){
   .side-nav{position:fixed;inset:0 auto 0 0;z-index:45;width:var(--ds-side-w);display:flex;flex-direction:column;gap:18px;padding:22px 12px 16px;
     background:var(--ds-side);border-right:1px solid var(--ds-line);color:var(--ds-ink);overflow-y:auto}
-  .side-nav-brand{padding:0 10px;font-size:24px;font-weight:600;color:var(--ds-ink)}
+  .side-nav-brand{padding:0 10px;font-size:1.5rem;font-weight:600;color:var(--ds-ink)}
   .side-nav nav{display:grid;gap:14px}
   .side-nav-group{display:grid;gap:2px}
   .side-nav-group+.side-nav-group{padding-top:14px;border-top:1px solid var(--ds-line)}
-  .side-nav-heading{margin:0 0 4px;padding:0 10px;font-size:12px;font-weight:400;color:var(--ds-muted)}
+  .side-nav-heading{margin:0 0 4px;padding:0 10px;font-size:0.75rem;font-weight:400;color:var(--ds-muted)}
   .side-nav a,.side-nav-foot>button{display:flex;align-items:center;gap:10px;min-height:38px;padding:7px 10px;border-radius:var(--ds-radius-control);
-    font-size:14px;color:var(--ds-muted);text-align:left;width:100%}
+    font-size:0.875rem;color:var(--ds-muted);text-align:left;width:100%}
   .side-nav a svg,.side-nav-foot svg{flex:none}
   .side-nav a:hover,.side-nav-foot>button:hover{background:var(--ds-chalk);color:var(--ds-ink)}
   .side-nav a.active{background:var(--ds-accent-soft);color:var(--ds-ink);font-weight:600}
@@ -90,7 +91,7 @@
   .side-nav-brand{display:none}
   .side-nav-heading{display:none}
   .side-nav a,.side-nav-foot>button{position:relative;justify-content:center;padding:7px 0;font-size:0;gap:0}
-  .side-nav .pending-badge{position:absolute;top:2px;right:2px;margin:0;min-width:16px;padding:0 4px;font-size:11px;line-height:16px}
+  .side-nav .pending-badge{position:absolute;top:2px;right:2px;margin:0;min-width:16px;padding:0 4px;font-size:0.6875rem;line-height:1rem}
 }
 /* The account menu is the wide screen's way to settings and signing out; under 1025px the header carries them as words. */
 .account-menu{display:none}
@@ -109,13 +110,36 @@
   .system-state{flex-wrap:wrap;row-gap:0}
   /* Signing out is under the tab bar's 「更多」 on a phone. */
   .system-state>.sign-out-button{display:none}
-  .bottom-nav-more-panel .sign-out-button{display:block;width:100%;padding:10px 14px;text-align:left;font-size:12px;color:var(--graphite)}
+  .bottom-nav-more-panel .sign-out-button{display:block;width:100%;padding:10px 14px;text-align:left;font-size:0.75rem;color:var(--graphite)}
 }
+.bottom-nav-more-action{display:block;width:100%;min-height:44px;padding:10px 14px;text-align:left;font-size:0.75rem;color:var(--graphite);border-top:1px solid var(--mist)}
 /* The top-right cluster's controls as icons. */
 .undo-trigger{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border-radius:var(--ds-radius-control)}
 .running-head .notice-bell-button{border-radius:var(--ds-radius-control)}
 .running-head .locale-switch{border-radius:var(--ds-radius-control)}
 .running-head .locale-switch:hover{background:var(--chalk);color:var(--ink)}
+
+/* ── seams (ui/layout-sync.tsx ResizeSeam): the handle between two panels, a hairline only while pointed at, focused or dragged.
+   Under 1025px every panel stacks into one column, and the icons-only bar (1025–1279px) keeps its width, so neither has one. ── */
+.seam{position:absolute;top:0;bottom:0;z-index:6;width:9px;cursor:col-resize;touch-action:none;background:transparent}
+.seam[data-edge="right"]{right:-5px}
+.seam[data-edge="left"]{left:-5px}
+.seam::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:1px;background:transparent;transition:background .12s}
+.seam:hover::after,.seam:focus-visible::after,:root[data-seam-dragging] .seam:active::after{background:var(--ds-accent);width:2px;left:3px}
+.seam:focus-visible{outline:none}
+:root[data-seam-dragging],:root[data-seam-dragging] *{cursor:col-resize !important;user-select:none}
+.side-nav>.seam{right:0}
+.td-side,.dv-aside,.assistant-threads{position:relative}
+@media (max-width:1024px){.seam{display:none}}
+/* The open 小帮手 moves by its header and resizes by the grip at its top-left corner (helper-panel-drag.ts); not on a phone or full screen. */
+.assistant-panel>header[data-panel-handle]{cursor:move;user-select:none;touch-action:none}
+.assistant-panel[data-full]>header{cursor:auto}
+.assistant-panel-grip{position:absolute;left:0;top:0;z-index:3;width:16px;height:16px;cursor:nwse-resize;touch-action:none;
+  background:linear-gradient(135deg,transparent 0 3px,var(--graphite) 3px 4px,transparent 4px 7px,var(--graphite) 7px 8px,transparent 8px)}
+.assistant-panel-grip:hover{background-color:var(--chalk)}
+.assistant-panel[data-dragging]{user-select:none}
+@media (max-width:680px){.assistant-panel-grip{display:none}.assistant-panel>header[data-panel-handle]{cursor:auto;touch-action:auto}}
+@media (min-width:1025px) and (max-width:1279px){.side-nav>.seam{display:none}}
 
 /* ── search (top-search.tsx) ── */
 .top-search{position:relative;display:inline-flex}
@@ -123,9 +147,9 @@
   background:var(--paper);color:var(--ink);border:1px solid var(--mist);border-radius:var(--ds-radius);box-shadow:var(--ds-shadow);white-space:normal}
 .top-search-panel input{width:100%;border-radius:var(--ds-radius-control)}
 .top-search-panel ul{margin:0;padding:0;list-style:none;display:grid;gap:2px;max-height:320px;overflow:auto}
-.top-search-panel a{display:flex;gap:8px;align-items:baseline;padding:6px 8px;border-radius:6px;font-size:13px}
+.top-search-panel a{display:flex;gap:8px;align-items:baseline;padding:6px 8px;border-radius:6px;font-size:0.8125rem}
 .top-search-panel a:hover,.top-search-panel a:focus-visible{background:var(--chalk)}
-.top-search-kind{flex:none;padding:0 6px;border:1px solid var(--mist);border-radius:999px;font-size:12px;color:var(--graphite)}
+.top-search-kind{flex:none;padding:0 6px;border:1px solid var(--mist);border-radius:999px;font-size:0.75rem;color:var(--graphite)}
 
 /* ── the input box's icons (chat/composer.tsx) ── */
 .composer-tools{display:inline-flex;gap:2px;align-items:center}
@@ -144,3 +168,8 @@
   .side-nav-foot>.side-nav-helper{display:none}
   :root .page,:root .subpage{padding-bottom:28px}
 }
+/* A corner the person dragged opens toward the middle of the window, on any width (corner-stack.tsx `data-side`). */
+.corner-stack[data-side="right"]{align-items:flex-end}
+.corner-stack[data-side="right"] .assistant-bubble-wrap{flex-direction:row}
+.corner-stack[data-side="left"]{align-items:flex-start}
+.corner-stack[data-side="left"] .assistant-bubble-wrap{flex-direction:row-reverse}
