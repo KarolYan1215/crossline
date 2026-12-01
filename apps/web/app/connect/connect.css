@@ -8,8 +8,8 @@
 .connect-spinner{flex:none;width:20px;height:20px;border:2px solid var(--mist);border-top-color:currentColor;border-radius:50%;animation:connect-spin .9s linear infinite}
 @keyframes connect-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.connect-spinner{animation:none;border-top-color:var(--mist)}}
-.connect-or{font-size:16px;margin:12px 0 0;padding-top:16px;border-top:1px solid var(--mist)}
-.invite-panel{display:grid;gap:8px;padding:10px 12px;background:var(--chalk);font-size:14px}
+.connect-or{font-size:1rem;margin:12px 0 0;padding-top:16px;border-top:1px solid var(--mist)}
+.invite-panel{display:grid;gap:8px;padding:10px 12px;background:var(--chalk);font-size:0.875rem}
 .invite-panel p{margin:0}
 .invite-panel label{display:grid;gap:4px}
 .invite-panel textarea,.invite-panel input{min-width:0;max-width:100%}
@@ -22,10 +22,10 @@
 .connect-way{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:start;text-align:left;padding:14px;border:1px solid var(--mist);background:var(--paper);color:var(--ink);cursor:pointer;font:inherit}
 .connect-way:hover{border-color:var(--ink)}
 .connect-way[aria-checked="true"]{border:2px solid var(--ink);padding:13px;background:var(--chalk)}
-.connect-way-mark{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:2px solid var(--mist);font-size:13px;font-weight:700;color:var(--graphite)}
+.connect-way-mark{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:2px solid var(--mist);font-size:0.8125rem;font-weight:700;color:var(--graphite)}
 .connect-way[aria-checked="true"] .connect-way-mark{border-color:var(--ink);background:var(--ink);color:var(--paper)}
 .connect-way-text{display:grid;gap:4px;min-width:0}
-.connect-way-text b{font-size:15px}
+.connect-way-text b{font-size:0.9375rem}
 .connect-way-text small{color:var(--graphite);line-height:1.5}
-.connect-way-text em{font-style:normal;font-size:12px;font-weight:700;color:var(--now)}
+.connect-way-text em{font-style:normal;font-size:0.75rem;font-weight:700;color:var(--now)}
 .connect-panel:not([hidden]){display:grid;gap:12px}

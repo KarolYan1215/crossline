@@ -7,7 +7,7 @@ html:has(.helper-desk-page),html:has(.helper-desk-page) body,.helper-page.helper
 .helper-desk-page{min-height:100dvh;overflow:hidden}
 /* The 2026-10-28 frame: the warm tokens (shell.css) under the names the pet uses. */
 .desk{--paper:var(--ds-card);--ink:var(--ds-ink);--graphite:var(--ds-muted);--line:var(--ds-chalk);position:fixed;inset:0;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-end;gap:8px;padding:8px 12px 6px;
-  font:14px/1.5 Arial,"Microsoft YaHei",sans-serif;color:var(--ink)}
+  font:0.875rem/1.5 Arial,"Microsoft YaHei",sans-serif;color:var(--ink)}
 .desk-stage{position:relative;display:flex;flex-direction:column;align-items:center;margin-right:8px}
 .desk-figure-button{position:relative;padding:0;border:0;background:none;line-height:0;cursor:grab;touch-action:none;border-radius:12px}
 .desk-figure-button:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
@@ -18,7 +18,7 @@ html:has(.helper-desk-page),html:has(.helper-desk-page) body,.helper-page.helper
 .desk-figure{display:block;width:112px;height:168px;background-color:var(--paper);background-repeat:no-repeat;background-size:cover;
   background-position:50% 30%;border:1px solid var(--ds-line);border-radius:14px;box-shadow:var(--ds-shadow);transform-origin:50% 100%;animation:desk-breathe 4.2s ease-in-out infinite}
 .desk-figure-none{display:flex;align-items:center;justify-content:center;width:72px;height:72px;border:1.5px solid var(--ink);border-radius:50%;
-  background:var(--paper);font-size:13px;line-height:1.2}
+  background:var(--paper);font-size:0.8125rem;line-height:1.2}
 .desk-dot{position:absolute;top:6px;right:10px;width:12px;height:12px;border-radius:50%;background:var(--ds-alarm);box-shadow:0 0 0 2px var(--paper)}
 @keyframes desk-breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(.996,1.018)}}
 /* Idle: a blink every few seconds (a quick squash of the body). */
@@ -43,30 +43,30 @@ html:has(.helper-desk-page),html:has(.helper-desk-page) body,.helper-page.helper
 /* Asleep (night, or no input on the computer for ten minutes): sunk a little, breathing slowly, 「z」s drifting up. */
 .desk[data-pose="sleep"] .desk-body{transform:translateY(4px) scaleY(.97)}
 .desk[data-pose="sleep"] .desk-figure{animation-duration:6.5s;filter:saturate(.55) brightness(.96)}
-.desk-z{position:absolute;top:-30px;right:-4px;z-index:1;width:44px;height:44px;font:700 14px/1 Arial,sans-serif;color:var(--ink)}
+.desk-z{position:absolute;top:-30px;right:-4px;z-index:1;width:44px;height:44px;font:700 0.875rem/1 Arial,sans-serif;color:var(--ink)}
 .desk-z i{position:absolute;bottom:2px;left:4px;font-style:normal;animation:desk-z 3.6s ease-in infinite;opacity:0}
-.desk-z i:nth-child(2){animation-delay:1.2s;font-size:12px}
-.desk-z i:nth-child(3){animation-delay:2.4s;font-size:12px}
+.desk-z i:nth-child(2){animation-delay:1.2s;font-size:0.75rem}
+.desk-z i:nth-child(3){animation-delay:2.4s;font-size:0.75rem}
 @keyframes desk-z{0%{opacity:0;transform:translate(0,0)}20%{opacity:1}100%{opacity:0;transform:translate(22px,-26px)}}
 /* The background stopped: grey, slumped, an 「!」 beside it; the bubble says what. */
 .desk[data-pose="down"] .desk-body{transform:translateY(4px) scaleY(.96)}
 .desk[data-pose="down"] .desk-figure{animation:none;filter:grayscale(1);opacity:.6}
 .desk-alert{position:absolute;top:0;right:4px;z-index:1;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--paper);
-  font:700 14px/22px Arial,sans-serif;text-align:center}
+  font:700 0.875rem/1.375rem Arial,sans-serif;text-align:center}
 /* The bubble, the small input and the menu: paper cards, as on the page. */
 .desk-bubble{position:relative;display:flex;align-items:flex-start;gap:4px;max-width:260px;margin-right:24px;padding:8px 12px;border:1px solid var(--ds-line);
   border-radius:var(--ds-radius);background:var(--paper);box-shadow:var(--ds-shadow)}
 .desk-bubble::after{content:"";position:absolute;bottom:-8px;right:40px;width:12px;height:12px;background:var(--paper);border-right:1px solid var(--ds-line);
   border-bottom:1px solid var(--ds-line);transform:rotate(45deg)}
 .desk-bubble-text{flex:1;min-width:0;padding:0;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
-.desk-bubble-close{padding:0 4px;border:0;background:none;color:var(--graphite);font-size:16px;line-height:1;cursor:pointer}
+.desk-bubble-close{padding:0 4px;border:0;background:none;color:var(--graphite);font-size:1rem;line-height:1;cursor:pointer}
 @keyframes desk-say{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .desk-bubble[data-message]{animation:desk-say .25s ease-out}
 .desk-panel{width:min(316px,calc(100vw - 24px));max-height:calc(100dvh - 210px);overflow:auto;padding:10px 12px;border:1px solid var(--ds-line);
   border-radius:var(--ds-radius);background:var(--paper);box-shadow:var(--ds-shadow)}
 .desk-panel>header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-weight:700}
 .desk-panel-actions{display:inline-flex;align-items:center;gap:6px}
-.desk-panel .helper-calls-badge{font-size:12px;padding:4px 10px}
+.desk-panel .helper-calls-badge{font-size:0.75rem;padding:4px 10px}
 .desk-panel :is(.primary-button,.secondary-button,.text-button,.conversation-options button){border-radius:var(--ds-radius-control)}
 .desk-panel .primary-button{background:var(--ds-accent);border-color:var(--ds-accent);color:var(--ds-on-accent)}
 .desk-menu{display:grid;min-width:180px;margin-right:24px;padding:4px;border:1px solid var(--ds-line);border-radius:var(--ds-radius);background:var(--paper);box-shadow:var(--ds-shadow)}

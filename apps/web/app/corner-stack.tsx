@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, type ReactNode } from "react";
 import { clampDock, DRAG_THRESHOLD, parseDock, type Dock } from "./helper-pet";
+import { classLayout, updateLayout, useClassLayout } from "./ui/layout-store";
 
 /** Scroll movement under this many pixels does not count as a direction (a trackpad's jitter). */
 const SCROLL_STEP = 6;
-/** Where the person dragged the corner to, per browser. */
-const DOCK_KEY = "crossline.helper.dock";
+/** Where the corner was kept before it moved into the layout record (2026-12-01): read once, so a place already chosen is not lost. */
+const LEGACY_DOCK_KEY = "crossline.helper.dock";
 /** A corner further than this above the viewport's foot is not at the foot: no room is kept for it there. */
 const FOOT_BAND = 120;
 /** Off a phone the corner comes back this long after scrolling stops (2026-11-03, the owner): tucked, only the figure shows. */
@@ -32,10 +33,15 @@ export function nextTucked(state: { tucked: boolean; previousY: number; y: numbe
  * the timer never does, since it shows something running.
  *
  * The 小帮手 can be dragged (`[data-drag-handle]`), and the whole corner goes with it — the timer stays above it — to where the person
- * puts it, remembered in this browser and kept inside the window when it is resized. A press that barely moves is still a click.
+ * puts it, kept in the layout record (ui/layout-model.ts, per device class, on every computer of that class) and inside the window when
+ * it is resized. A press that barely moves is still a click.
  */
 export function CornerStack({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const placeRef = useRef<((next: Dock | null) => void) | null>(null);
+  const stored = useClassLayout().dock;
+  // The record arrives after the first paint, and changes when another device of this class moves the corner.
+  useEffect(() => { if (ref.current?.dataset.dragging === undefined) placeRef.current?.(stored ?? null); }, [stored]);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -45,15 +51,24 @@ export function CornerStack({ children }: { children: ReactNode }) {
       const reach = el.childElementCount && atFoot ? Math.max(0, Math.round(window.innerHeight - box.top)) : 0;
       document.documentElement.style.setProperty("--corner-clearance", `${reach + 12}px`);
     };
-    let dock: Dock | null = null;
-    try { dock = parseDock(window.localStorage.getItem(DOCK_KEY)); } catch { /* storage blocked: the default corner */ }
+    let dock: Dock | null = classLayout().dock ?? null;
+    if (!dock) {
+      let legacy: Dock | null = null;
+      try { legacy = parseDock(window.localStorage.getItem(LEGACY_DOCK_KEY)); window.localStorage.removeItem(LEGACY_DOCK_KEY); } catch { /* storage blocked */ }
+      if (legacy) { dock = legacy; updateLayout({ dock: legacy }); }
+    }
     const place = (next: Dock | null) => {
-      dock = next && clampDock(next, { width: el.offsetWidth, height: el.offsetHeight }, { width: window.innerWidth, height: window.innerHeight });
-      if (dock) { el.style.right = `${dock.right}px`; el.style.bottom = `${dock.bottom}px`; el.dataset.docked = ""; }
-      else { el.style.removeProperty("right"); el.style.removeProperty("bottom"); delete el.dataset.docked; }
+      dock = next && clampDock(next, { width: el.offsetWidth, height: el.offsetHeight }, { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight });
+      // `left` is cleared too: on a wide screen the corner's rule anchors it to the left (shell.css), and with both edges set a drag only
+      // stretched it instead of moving it (the owner's item 1 of 2026-12-01).
+      if (dock) { el.style.left = "auto"; el.style.right = `${dock.right}px`; el.style.bottom = `${dock.bottom}px`; el.dataset.docked = "";
+        // Which half of the window it sits in: its preview and the timer open toward the middle, never off the edge.
+        el.dataset.side = document.documentElement.clientWidth - dock.right - el.offsetWidth / 2 < document.documentElement.clientWidth / 2 ? "left" : "right"; }
+      else { el.style.removeProperty("left"); el.style.removeProperty("right"); el.style.removeProperty("bottom"); delete el.dataset.docked; delete el.dataset.side; }
       record();
     };
     place(dock);
+    placeRef.current = place;
     const observer = new ResizeObserver(record);
     observer.observe(el);
     let previousY = window.scrollY;
@@ -74,7 +89,7 @@ export function CornerStack({ children }: { children: ReactNode }) {
       const handle = (event.target as HTMLElement | null)?.closest("[data-drag-handle]");
       if (!handle || event.button !== 0) return;
       const box = el.getBoundingClientRect();
-      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, from: { right: window.innerWidth - box.right, bottom: window.innerHeight - box.bottom }, moved: false };
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, from: { right: document.documentElement.clientWidth - box.right, bottom: document.documentElement.clientHeight - box.bottom }, moved: false };
     };
     const onMove = (event: PointerEvent) => {
       if (!drag || event.pointerId !== drag.id) return;
@@ -89,7 +104,7 @@ export function CornerStack({ children }: { children: ReactNode }) {
       if (drag.moved) {
         swallowClick = true;
         delete el.dataset.dragging;
-        try { if (dock) window.localStorage.setItem(DOCK_KEY, JSON.stringify(dock)); } catch { /* not remembered: still placed */ }
+        if (dock) updateLayout({ dock });
       }
       drag = undefined;
     };
@@ -104,6 +119,7 @@ export function CornerStack({ children }: { children: ReactNode }) {
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
+      placeRef.current = null;
       clearTimeout(settle);
       observer.disconnect();
       el.removeEventListener("pointerdown", onDown);

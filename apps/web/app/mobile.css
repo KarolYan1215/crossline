@@ -4,7 +4,7 @@
 @media (max-width:680px){
   /* iOS Safari zooms the whole page into any field under 16px on focus and leaves it zoomed: every capture, every ask
      follow-up and the login form did this. 16px is the size at which it does not. */
-  input,select,textarea{font-size:16px}
+  input,select,textarea{font-size:1rem}
   /* The tab bar sits on the home indicator otherwise (viewport-fit=cover in layout.tsx makes the inset available). */
   .bottom-nav{padding-bottom:env(safe-area-inset-bottom)}
   .page,.subpage{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
@@ -29,4 +29,21 @@
 @media (max-width:680px){
   /* The language switch stays in the header on a phone too (2026-10-28; it had been one tap deeper, under 「更多」): a 44px target. */
   .system-state .locale-switch{min-height:44px}
+}
+
+@media (max-width:680px){
+  /* Chinese labels wrap on a phone instead of pushing past the screen or under their neighbour (the owner's item 2 of 2026-12-01). */
+  .pt-axes li{grid-template-columns:64px minmax(0,1fr) 64px;column-gap:8px}
+  .pt-axis-side{white-space:normal;overflow-wrap:anywhere;font-size:0.875rem}
+  .st-status-action{white-space:normal;text-align:center}
+  .op-table{min-width:0}
+  .postpone-text input{min-width:0}
+}
+
+@media (max-width:680px){
+  /* With the text scaled up the five tabs keep their fifth of the bar (a label wraps instead of pushing the last tab off the screen),
+     and 「更多」 opens a panel wide enough for its longer items, anchored to the right edge rather than the narrow tab. */
+  .bottom-nav>a,.bottom-nav-more{min-width:0}
+  .bottom-nav>a,.bottom-nav-more>summary{overflow-wrap:anywhere}
+  .bottom-nav-more-panel{left:auto;width:min(240px,100vw)}
 }

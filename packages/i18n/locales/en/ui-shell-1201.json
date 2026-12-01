@@ -1,0 +1,16 @@
+{
+  "放大文字": "Larger text",
+  "缩小文字": "Smaller text",
+  "恢复默认布局": "Reset layout",
+  "文字 {{percent}}%，宽度和位置复原": "Text {{percent}}%; widths and positions go back",
+  "拖动调整「{{name}}」宽度，双击恢复": "Drag to resize “{{name}}”; double-click to reset",
+  "拖动调整宽度，双击恢复": "Drag to resize; double-click to reset",
+  "侧栏": "Sidebar",
+  "今日右栏": "Today's right column",
+  "日视图面板": "Day view panel",
+  "设置目录": "Settings contents",
+  "拖动调整大小": "Drag to resize",
+  "拖动标题栏移动": "Drag the title bar to move",
+  "{{count}} 天": "{{count}} days",
+  "3 日": "3 days"
+}

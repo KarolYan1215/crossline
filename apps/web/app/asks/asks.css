@@ -4,22 +4,22 @@
  */
 .ak-card{display:grid;gap:6px;padding:9px 11px}
 .ak-card .ask-meta{flex-wrap:wrap;row-gap:2px}
-.ak-title{margin:0;font-size:14px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
-.ak-brief{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:0;font-size:13px;line-height:1.5}
+.ak-title{margin:0;font-size:0.875rem;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.ak-brief{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:0;font-size:0.8125rem;line-height:1.5}
 .ak-brief>div{display:contents}
-.ak-brief dt{font-size:12px;font-weight:700;color:var(--graphite);padding-top:1px;white-space:nowrap}
+.ak-brief dt{font-size:0.75rem;font-weight:700;color:var(--graphite);padding-top:1px;white-space:nowrap}
 .ak-brief dd{margin:0;color:var(--ink);overflow-wrap:anywhere;min-width:0}
 .ak-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ak-clamp[data-open]{display:block;-webkit-line-clamp:unset;overflow:visible}
-.ak-more{border:0;background:transparent;padding:0;margin:0;font:inherit;font-size:12px;color:var(--ink);text-decoration:underline;cursor:pointer}
-.ak-sources{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0;font-size:13px}
-.ak-sources>span{font-size:12px;font-weight:700;color:var(--graphite)}
+.ak-more{border:0;background:transparent;padding:0;margin:0;font:inherit;font-size:0.75rem;color:var(--ink);text-decoration:underline;cursor:pointer}
+.ak-sources{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0;font-size:0.8125rem}
+.ak-sources>span{font-size:0.75rem;font-weight:700;color:var(--graphite)}
 .ak-sources a{color:var(--ink);overflow-wrap:anywhere}
 
 /* The preview opens in place: the row height grows from nothing, and the contents fade in. */
 .ak-preview-wrap{display:grid;gap:4px}
-.ak-preview-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0;font-size:13px}
-.ak-preview-bar .text-button{font-size:13px;padding:2px 10px}
+.ak-preview-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0;font-size:0.8125rem}
+.ak-preview-bar .text-button{font-size:0.8125rem;padding:2px 10px}
 .ak-preview-bar a{color:var(--ink)}
 .ak-preview{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .22s ease,opacity .22s ease}
 .ak-preview[data-open]{grid-template-rows:1fr;opacity:1}
@@ -29,19 +29,19 @@
 @media (prefers-reduced-motion:reduce){.ak-preview,.ak-preview-inner{transition:none}}
 .ak-pv-portrait{display:flex;gap:12px;align-items:flex-start}
 .ak-pv-portrait img{width:72px;height:auto;flex:none;border:1px solid var(--mist);background:var(--paper)}
-.ak-pv-portrait p,.ak-pv-task p,.ak-pv-file p{margin:0 0 4px;font-size:13px}
-.ak-pv-type b{font-size:16px;letter-spacing:.04em}
+.ak-pv-portrait p,.ak-pv-task p,.ak-pv-file p{margin:0 0 4px;font-size:0.8125rem}
+.ak-pv-type b{font-size:1rem;letter-spacing:.04em}
 .ak-pv-summary{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .ak-pv-tags{display:flex;flex-wrap:wrap;gap:4px}
-.ak-pv-list{list-style:none;margin:0;padding:0;display:grid;gap:3px;font-size:13px}
+.ak-pv-list{list-style:none;margin:0;padding:0;display:grid;gap:3px;font-size:0.8125rem}
 .ak-pv-list li{display:flex;justify-content:space-between;gap:10px;padding-left:6px;border-left:3px solid var(--lc,var(--mist))}
 .ak-pv-list li[data-done] span{text-decoration:line-through}
-.ak-pv-list small{font-size:12px;color:var(--graphite);white-space:nowrap}
+.ak-pv-list small{font-size:0.75rem;color:var(--graphite);white-space:nowrap}
 
 /* Options: one click for a single choice; ticks and one 确定 for several. */
 .ak-card .ask-options{margin:0}
 .ak-many{border:0;padding:0;min-width:0}
-.ak-legend{padding:0;margin:0 0 4px;font-size:12px;font-weight:700;color:var(--graphite)}
+.ak-legend{padding:0;margin:0 0 4px;font-size:0.75rem;font-weight:700;color:var(--graphite)}
 .ak-check{grid-template-columns:auto minmax(0,1fr);align-items:start;column-gap:8px;cursor:pointer}
 .ak-check input{width:18px;height:18px;margin:1px 0 0;accent-color:var(--ink)}
 .ak-check>span{display:grid;gap:2px;min-width:0}
@@ -49,7 +49,7 @@
 .ak-link b{font-weight:600}
 .ak-card .ask-follow-up{margin:0}
 .ak-free{display:block}
-.ak-free textarea{display:block;width:100%;box-sizing:border-box;min-height:38px;field-sizing:content;max-height:200px;resize:vertical;font:inherit;font-size:14px;
+.ak-free textarea{display:block;width:100%;box-sizing:border-box;min-height:38px;field-sizing:content;max-height:200px;resize:vertical;font:inherit;font-size:0.875rem;
   line-height:1.5;padding:7px 9px;border:1px solid var(--mist);background:var(--paper);color:var(--ink)}
 .ak-free textarea::placeholder{color:var(--graphite);opacity:1}
 .ak-free textarea:focus{border-color:var(--ink);outline:none}
@@ -63,30 +63,30 @@
 
 /* An assistant run that stopped: finished steps as filled cells, the one it stopped at hatched. */
 .ak-progress{display:grid;gap:6px;padding:8px 10px;border:1px solid var(--mist);background:var(--chalk)}
-.ak-progress p{margin:0;font-size:13px}
+.ak-progress p{margin:0;font-size:0.8125rem}
 .ak-progress-head{display:grid;gap:3px}
-.ak-progress-head small{font-size:12px;color:var(--graphite)}
+.ak-progress-head small{font-size:0.75rem;color:var(--graphite)}
 .ak-progress-bar{display:flex;gap:2px;height:8px}
 .ak-cell{flex:1 1 0;min-width:6px;background:var(--mist)}
 .ak-cell[data-state="done"]{background:var(--ink)}
 .ak-cell[data-state="stuck"]{background:repeating-linear-gradient(45deg,var(--ink) 0 2px,transparent 2px 5px);outline:1px solid var(--ink);outline-offset:-1px}
-.ak-steps{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:13px}
+.ak-steps{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:0.8125rem}
 .ak-steps li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:4px}
 .ak-steps li[data-state="done"]{color:var(--graphite)}
-.ak-needs h4{margin:0 0 2px;font-size:12px;color:var(--graphite)}
-.ak-needs ul{margin:0;padding-left:18px;font-size:13px}
+.ak-needs h4{margin:0 0 2px;font-size:0.75rem;color:var(--graphite)}
+.ak-needs ul{margin:0;padding-left:18px;font-size:0.8125rem}
 .ak-external{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
 
 /* 待确认: four quadrants, each a drawer. */
 .ak-board{display:grid;gap:8px;margin:10px 0}
 .ak-board-head{display:grid;gap:6px}
-.ak-board-head h2{margin:0;font-size:15px;font-weight:700}
+.ak-board-head h2{margin:0;font-size:0.9375rem;font-weight:700}
 .ak-empty{margin:0}
 /* Each part is at least as wide as 「N 紧急重要」 and grows by its count; on a narrow screen the parts wrap onto a second row rather than
    cutting the label to 「2 紧…」 (2026-10-21 walkthrough). The exact share is in the hover title. */
 .ak-qbar{display:flex;flex-wrap:wrap;gap:2px;min-height:28px;min-width:0}
-.ak-qbar a{flex-shrink:0;flex-basis:auto;display:flex;align-items:center;gap:6px;min-height:28px;padding:0 8px;white-space:nowrap;text-decoration:none;font-size:12px;border:1px solid transparent;box-sizing:border-box}
-.ak-qbar a .mono{font-size:13px;font-weight:700}
+.ak-qbar a{flex-shrink:0;flex-basis:auto;display:flex;align-items:center;gap:6px;min-height:28px;padding:0 8px;white-space:nowrap;text-decoration:none;font-size:0.75rem;border:1px solid transparent;box-sizing:border-box}
+.ak-qbar a .mono{font-size:0.8125rem;font-weight:700}
 .ak-qbar a[data-quadrant="urgent_important"]{background:var(--ink);color:var(--paper)}
 .ak-qbar a[data-quadrant="important"]{background:var(--graphite);color:var(--paper)}
 .ak-qbar a[data-quadrant="urgent"]{background:var(--chalk);color:var(--ink);border-color:var(--ink)}
@@ -96,7 +96,7 @@
 .ak-quadrant[data-quadrant="important"],.ak-quadrant[data-quadrant="neither"]{border-top-color:var(--graphite)}
 .ak-quadrant[data-empty]{padding:4px 8px;border-top-width:1px}
 .ak-quadrant>header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-.ak-quadrant h3{margin:0;font-size:14px;font-weight:700}
+.ak-quadrant h3{margin:0;font-size:0.875rem;font-weight:700}
 .ak-q-toggle{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
 .ak-q-toggle:disabled{cursor:default;color:var(--graphite)}
 .ak-q-count{font-weight:700}
@@ -109,7 +109,7 @@
 .ak-quadrant .ask-deck{list-style:none;margin:0;padding:0}
 .ak-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 
-@media (max-width:900px){.ak-quadrants{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:1024px){.ak-quadrants{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:680px){
   .ak-q-toggle,.ak-check,.ak-preview-bar .text-button,.ak-preview-bar a,.ak-submit button{min-height:44px}
   .ak-preview-bar a{display:inline-flex;align-items:center}
@@ -121,19 +121,19 @@
 /* A milestone's reviewed risks (milestone_risk_review): the level as three bars, the kind as a tag. Same marks as the 主线 page. */
 .ak-risks{padding:8px 10px;border:1px solid var(--mist);background:var(--chalk)}
 .ak-risks .risk-list{margin:0;padding:0;list-style:none;display:grid;gap:6px}
-.ak-risks .risk-list li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px}
+.ak-risks .risk-list li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:0.8125rem}
 .ak-risks .risk-glyph,.ak-items .risk-glyph{display:inline-block;width:18px;height:18px;flex:none}
 .ak-risks .risk-glyph rect,.ak-items .risk-glyph rect{fill:var(--paper);stroke:var(--ink);stroke-width:1}
 .ak-risks .risk-glyph rect[data-on],.ak-items .risk-glyph rect[data-on]{fill:var(--ink)}
-.ak-risks .risk-kind,.ak-items .risk-kind{display:inline-block;padding:0 5px;border:1px solid var(--ink);font-size:12px;line-height:18px;white-space:nowrap;color:var(--ink);background:var(--paper)}
+.ak-risks .risk-kind,.ak-items .risk-kind{display:inline-block;padding:0 5px;border:1px solid var(--ink);font-size:0.75rem;line-height:1.125rem;white-space:nowrap;color:var(--ink);background:var(--paper)}
 .ak-risks li[data-level="high"] .risk-kind,.ak-items li[data-level="high"] .risk-kind{font-weight:700;border-width:2px}
 /* A folded card's rows (a batch of risk reviews): name | deadline | level and kinds, one row each; on a phone the risk wraps under. */
 .ak-items{display:grid;gap:4px;padding:6px 10px;border:1px solid var(--mist);background:var(--chalk)}
 .ak-item-list{margin:0;padding:0;list-style:none;display:grid}
-.ak-item-list li{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,auto);align-items:center;gap:4px 10px;padding:4px 0;border-top:1px solid var(--mist);font-size:13px}
+.ak-item-list li{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,auto);align-items:center;gap:4px 10px;padding:4px 0;border-top:1px solid var(--mist);font-size:0.8125rem}
 .ak-item-list li:first-child{border-top:0}
 .ak-item-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
-.ak-item-due{white-space:nowrap;font-size:12px;color:var(--graphite)}
+.ak-item-due{white-space:nowrap;font-size:0.75rem;color:var(--graphite)}
 .ak-item-risk{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
 .ak-items-more{justify-self:start;min-height:32px}
 @media (max-width:680px){

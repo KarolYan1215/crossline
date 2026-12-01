@@ -23,6 +23,10 @@ import { htmlLang, tFor } from "../lib/i18n";
 import { getLocale } from "../lib/locale";
 import { LocaleProvider } from "./locale-context";
 import { headers } from "next/headers";
+import { firstPaintScript } from "./ui/layout-model";
+
+/** The person's text scale and panel widths from this browser's copy, set before the first paint (ui/layout-model.ts). */
+const FIRST_PAINT = firstPaintScript();
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale();
@@ -60,7 +64,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const locale = await getLocale();
   // The page's nonce (proxy.ts): without it the rules would be inline script the policy refuses. None in `local` mode, where no policy is sent.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  return <html lang={htmlLang(locale)}>
+  // The first-paint script sets the layout's variables on <html> before React hydrates it.
+  return <html lang={htmlLang(locale)} suppressHydrationWarning>
+    <head><script nonce={nonce} dangerouslySetInnerHTML={{ __html: FIRST_PAINT }} /></head>
     <body><LocaleProvider locale={locale}><UploadLimitsProvider hosted={isHostedBeta()}>{children}</UploadLimitsProvider>
       <LinkTargets />{isLocalInstall() && <PageBeacon />}</LocaleProvider>
       <script type="speculationrules" nonce={nonce} dangerouslySetInnerHTML={{ __html: SPECULATION_RULES }} />

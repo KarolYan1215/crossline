@@ -34,7 +34,9 @@ export function NarrativeSection({ narrative, onChange }: { narrative: Narrative
     {error && <p role="alert" className="pt-claims-error">{error}</p>}
     {narrative.sections.map((section, index) => <article key={section.key} className="pt-narrative-section" data-level={section.level}>
       {index === firstFar && <p className="pt-narrative-far muted">{t("下面几节离本人自己的说法更远一些。先读完整份，过几天再评。")}</p>}
-      <h3 className="pt-serif">{section.heading}</h3>
+      {/* The heading is the model's words: the model's face, set apart by weight and size only. The poster serif is a subset of
+          strings written in code, so a model's heading in it fell back character by character (the owner's item 11 of 2026-12-01). */}
+      <h3 className="gen">{section.heading}</h3>
       {section.paragraphs.map((paragraph, at) => <p key={at} className="gen">{paragraph}</p>)}
       <div className="pt-narrative-rate" data-no-export="">
         {section.ratable ? VERDICTS.map(([verdict, label]) => <button key={verdict} type="button" className="secondary-button" disabled={busy === section.key}

@@ -12,6 +12,7 @@ import { SideNav } from "./side-nav";
 import { TimeZoneSync } from "./time-zone-sync";
 import { HelperCalls } from "./helper-calls";
 import { PlanRefresh } from "./plan-refresh";
+import { LayoutSync } from "./ui/layout-sync";
 
 /**
  * The frame every signed-in page shares: the name, the four working views, the decisions waiting for you, the
@@ -26,6 +27,7 @@ export function AppShell({ active, children, className = "page", focus = false, 
   banner?: boolean }) {
   return <>
     <LineColors />
+    <LayoutSync />
     {/* Every page in the frame is left and returned to as it was: scroll, open folds, and what components register. */}
     <ReturnPoint />
     {/* A pinned clock (tests, visual baselines) keeps the zone it was set up with. */}

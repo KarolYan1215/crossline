@@ -62,8 +62,10 @@ namespace Crossline
             Icon = icon;
             StartPosition = FormStartPosition.Manual;
             BackColor = Color.White;
-            if (kind == WindowKind.Helper) { ClientSize = new Size(380, 560); StartPosition = FormStartPosition.CenterScreen; }
-            else { MinimumSize = new Size(480, 400); WindowPlacement.Restore(this, kind == WindowKind.Main ? "main" : "page"); }
+            // Every window, the 小帮手's included, opens where and as large as it was left (window.json); the 小帮手 used to open centred
+            // at 380x560 every time (the owner's item 1 of 2026-12-01).
+            if (kind == WindowKind.Helper) { MinimumSize = new Size(300, 320); WindowPlacement.Restore(this, PlacementName, new Size(400, 600)); }
+            else { MinimumSize = new Size(480, 400); WindowPlacement.Restore(this, PlacementName, new Size(1280, 860)); }
             waiting.Text = "Crossline 正在启动……";
             waiting.Dock = DockStyle.Fill;
             waiting.TextAlign = ContentAlignment.MiddleCenter;
@@ -74,6 +76,8 @@ namespace Crossline
             Controls.Add(view);
             Controls.Add(waiting);
             FormClosing += OnClosing;
+            // Kept as soon as a move or resize ends, not only on closing: a window never closed (or a crash) still keeps its place.
+            ResizeEnd += (s, e) => WindowPlacement.Save(this, PlacementName);
             Load += (s, e) => Init();
         }
 
@@ -270,10 +274,12 @@ namespace Crossline
 
         void OnClosing(object sender, FormClosingEventArgs e)
         {
-            if (kind != WindowKind.Helper) WindowPlacement.Save(this, kind == WindowKind.Main ? "main" : "page");
+            WindowPlacement.Save(this, PlacementName);
             // The close button hides the main window: the worker keeps the plan, the reminders and the folders going. 退出 is in the tray.
             if (kind == WindowKind.Main && !Quitting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); host.Hidden(); }
         }
+
+        string PlacementName { get { return kind == WindowKind.Main ? "main" : kind == WindowKind.Helper ? "helper" : "page"; } }
 
         public void BringToFront(string url)
         {
@@ -296,11 +302,11 @@ namespace Crossline
             catch (Exception) { return new Dictionary<string, object>(); }
         }
 
-        public static void Restore(Form form, string name)
+        public static void Restore(Form form, string name, Size fallback)
         {
             object saved;
             var place = All().TryGetValue(name, out saved) ? saved as Dictionary<string, object> : null;
-            var bounds = new Rectangle(0, 0, 1280, 860);
+            var bounds = new Rectangle(0, 0, fallback.Width, fallback.Height);
             if (place != null)
             {
                 try { bounds = new Rectangle(Convert.ToInt32(place["x"]), Convert.ToInt32(place["y"]), Convert.ToInt32(place["w"]), Convert.ToInt32(place["h"])); }

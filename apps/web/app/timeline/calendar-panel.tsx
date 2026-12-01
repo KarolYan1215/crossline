@@ -14,6 +14,7 @@ import { intlLocale, weekdayShort } from "../../lib/i18n";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ICON, IconButton } from "../ui/icon-button";
 import { CALENDAR_ANCHOR, CALENDAR_DAY } from "../today/calendar-events";
+import { PHONE_MAX } from "../ui/layout-model";
 
 export type CalendarView = "day" | "week" | "month";
 /** The tab names are keys, translated where shown. */
@@ -43,6 +44,17 @@ export function CalendarPanel({ items, deadlines, today, nowIso, timeZone, label
   const [selected, setSelected] = useState<TimelineItem | undefined>();
   const impact = useImpact();
   const nowMinute = minuteInZone(nowIso, timeZone);
+  // On a phone the week is three days from the anchor: seven columns of a few px each could not show a title (the owner's item 2).
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia(`(max-width: ${PHONE_MAX}px)`);
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const span = narrow ? 3 : 7;
+  const spanDays = narrow ? Array.from({ length: span }, (_, index) => shiftDay(anchor, index)) : weekDays(anchor);
   // Back from a task's page, the calendar opens on the view, day and block it was left on.
   useReturnState("calendar", { view, anchor, picked: selected?.id }, (saved) => {
     if (saved.view) setView(saved.view);
@@ -77,12 +89,12 @@ export function CalendarPanel({ items, deadlines, today, nowIso, timeZone, label
   }, [view, anchor]);
 
   const step = (direction: -1 | 1) => setAnchor((current) =>
-    view === "day" ? shiftDay(current, direction) : view === "week" ? shiftDay(current, direction * 7) : shiftMonth(current, direction));
+    view === "day" ? shiftDay(current, direction) : view === "week" ? shiftDay(current, direction * span) : shiftMonth(current, direction));
   const openDay = (day: string) => { setAnchor(day); setView("day"); setSelected(undefined); };
   // A pick shows in the panel beside the day. Where that panel sits under the timeline (a phone), it is brought into view.
   const pick = (item: TimelineItem) => {
     setSelected(item);
-    if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 820px)").matches)
+    if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 1024px)").matches)
       requestAnimationFrame(() => document.querySelector(".dv-aside")?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
   // The week has no panel of its own: picking a block there opens its day with the block picked.
@@ -96,14 +108,14 @@ export function CalendarPanel({ items, deadlines, today, nowIso, timeZone, label
   };
   const [year, month] = monthOf(anchor).split("-");
   const title = view === "day" ? t("{{day}}（{{weekday}}）", { day: anchor, weekday: weekdayShort(locale, weekdayOf(anchor)) })
-    : view === "week" ? t("{{from}} 至 {{to}}", { from: weekDays(anchor)[0], to: weekDays(anchor)[6] })
+    : view === "week" ? t("{{from}} 至 {{to}}", { from: spanDays[0], to: spanDays[spanDays.length - 1] })
     : t("{{year}} 年 {{month}} 月", { year, month: locale === "en"
       ? new Date(Date.UTC(Number(year), Number(month) - 1, 15)).toLocaleDateString(intlLocale(locale), { month: "long", timeZone: "UTC" }) : month });
 
   return <section className="cal" id="calendar" aria-label={t("日历")}>
     <header className="cal-head">
       <div className="cal-tabs" role="tablist" aria-label={t("日历视图")}>
-        {VIEWS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { setView(id); setSelected(undefined); }}>{t(label)}</button>)}
+        {VIEWS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { setView(id); setSelected(undefined); }}>{id === "week" && narrow ? t("3 日") : t(label)}</button>)}
       </div>
       <div className="cal-nav">
         <IconButton label={t("上一个")} icon={<ChevronLeft {...ICON} />} onClick={() => step(-1)} />
@@ -129,7 +141,8 @@ export function CalendarPanel({ items, deadlines, today, nowIso, timeZone, label
       }} />}
     {impact.pending && <ImpactCard impact={impact.pending.impact} busy={impact.busy} onApply={() => void impact.apply()} onCancel={impact.cancel} />}
     {impact.error && <small role="status">{impact.error}</small>}
-    {view === "week" && <WeekView anchor={anchor} today={today} items={items} deadlines={deadlines} labels={labels} selectedId={selected?.id} onSelect={pickInWeek} onStart={startBlock} onOpenDay={openDay} />}
+    {view === "week" && <WeekView anchor={anchor} today={today} items={items} deadlines={deadlines} labels={labels} selectedId={selected?.id} onSelect={pickInWeek} onStart={startBlock} onOpenDay={openDay}
+      days={narrow ? spanDays : undefined} />}
     {startNote && <small role="status">{startNote}</small>}
     {view === "month" && <MonthView anchor={anchor} today={today} items={items} deadlines={deadlines} labels={labels} onOpenDay={openDay} />}
   </section>;

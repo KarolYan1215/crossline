@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  MINUTES_PER_DAY, dayRange, itemsOn, layoutDay, monthGrid, overlapStates, packColumns, toMinutes, weekDays,
+  MINUTES_PER_DAY, dayRange, itemsOn, layoutDay, monthGrid, overlapStates, packColumns, toMinutes, weekDays, weekdayOf,
   type TimelineDeadline, type TimelineItem
 } from "./model";
 import { OVER_CAPACITY_TAG } from "@crossline/core";
 import { useLocale, useT } from "../locale-context";
 import { weekdayShort } from "../../lib/i18n";
 import "./day-panel.css";
+import { ResizeSeam } from "../ui/layout-sync";
 
 export type LineLabels = Record<string, string>;
 /** Monday first: 0 (Sunday) to 6 for each column. */
@@ -64,7 +65,7 @@ export function DayTimeline({ day, items, deadlines, nowMinute, labels, quiet, s
     if (scrollRef.current) scrollRef.current.scrollTop = Math.max(0, y(first) - DAY_HOUR_PX);
   }, [day]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="dv" data-has-aside={aside ? true : undefined}>
-    {aside && <aside className="dv-aside" aria-label={t("快捷操作")}>{aside}</aside>}
+    {aside && <aside className="dv-aside" aria-label={t("快捷操作")}><ResizeSeam id="dayAside" edge="right" />{aside}</aside>}
     <div className="dv-main" role="group" aria-label={t("{{day}} 的时间轴", { day })}>
       {flags.length > 0 && <div className="dv-flags">{flags.map((flag) => <span key={flag.id} className="dv-flag" data-line={lineOf(flag.identityId)}
         title={flag.detail ? `${flag.title} · ${flag.detail}` : flag.title}>◆ {flag.title}<small>{flag.detail ?? t("截止")}</small></span>)}</div>}
@@ -153,20 +154,23 @@ export function DayTimeline({ day, items, deadlines, nowMinute, labels, quiet, s
 const HOUR_PX = 44;
 
 /** Seven days side by side, each with the same vertical hour axis, so the shape of the week reads at a glance. */
-export function WeekView({ anchor, today, items, deadlines, labels, selectedId, onSelect, onStart, onOpenDay }: {
+export function WeekView({ anchor, today, items, deadlines, labels, selectedId, onSelect, onStart, onOpenDay, days: only }: {
   anchor: string; today: string; items: TimelineItem[]; deadlines: TimelineDeadline[]; labels: LineLabels;
+  /** The days to draw instead of the anchor's week: a phone shows three (calendar-panel.tsx), seven columns do not fit it. */
+  days?: string[] | undefined;
   selectedId?: string | undefined; onSelect?: ((item: TimelineItem) => void) | undefined; onOpenDay?: ((day: string) => void) | undefined;
   onStart?: ((item: TimelineItem) => void) | undefined;
 }) {
   const t = useT();
   const locale = useLocale();
-  const days = weekDays(anchor);
-  return <div className="wk" role="group" aria-label={t("一周")}>
+  const days = only ?? weekDays(anchor);
+  return <div className="wk" role="group" aria-label={only ? t("{{count}} 天", { count: only.length }) : t("一周")}
+    style={{ "--wk-days": days.length } as CSSProperties} data-span={only ? only.length : undefined}>
     <div className="wk-scroll">
       <div className="wk-head">
         <span className="wk-gutter" />
-        {days.map((day, index) => <div key={day} className="wk-day" data-today={day === today || undefined}>
-          <button type="button" onClick={() => onOpenDay?.(day)}>{weekdayShort(locale, WEEKDAY[index]!)} <b>{Number(day.slice(8))}</b></button>
+        {days.map((day) => <div key={day} className="wk-day" data-today={day === today || undefined}>
+          <button type="button" onClick={() => onOpenDay?.(day)}>{weekdayShort(locale, weekdayOf(day))} <b>{Number(day.slice(8))}</b></button>
           {deadlines.filter((deadline) => deadline.day === day).map((deadline) => <span key={deadline.id} className="wk-flag" data-line={lineOf(deadline.identityId)} title={deadline.detail ? `${deadline.title} · ${deadline.detail}` : deadline.title}>◆ {deadline.title}</span>)}
         </div>)}
       </div>

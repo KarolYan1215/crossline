@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BarChart3, Bell, BookOpen, Bot, CalendarDays, ClipboardList, Layers, Mic, Search, Settings2, ShieldCheck, UserRound, Zap, type LucideIcon } from "lucide-react";
 import { useT } from "../locale-context";
+import { ResizeSeam } from "../ui/layout-sync";
 
 export type SettingsSection = { id: string; label: string; alerts?: number; parts?: Array<{ id: string; label: string }> };
 
@@ -179,6 +180,7 @@ export function SettingsBrowser({ title, sub, sections, status, tools, children 
     {status}
     <div className="st-layout">
       <nav className="st-nav" aria-label={t("设置分类")}>
+        <ResizeSeam id="settingsNav" edge="right" />
         {sections.map((section) => {
           const Icon = ICONS[section.id] ?? Settings2;
           const current = !searching && active === section.id;

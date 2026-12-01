@@ -5,31 +5,31 @@
   border:1px solid transparent;border-radius:var(--ds-radius-control);background:none;color:var(--graphite);cursor:pointer}
 .notice-bell-button:hover,.notice-bell-button:focus-visible,.notice-bell-button[aria-expanded="true"]{color:var(--ink);background:var(--chalk)}
 .notice-dot{position:absolute;top:-4px;right:-6px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--ds-alarm-ink);color:var(--ds-bg);
-  font:600 12px/16px Arial,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--ds-bg)}
+  font:600 0.75rem/1rem Arial,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--ds-bg)}
 .notice-panel{--paper:var(--ds-card);--ink:var(--ds-ink);--graphite:var(--ds-muted);--mist:var(--ds-line);--chalk:var(--ds-chalk);
   position:absolute;top:calc(100% + 8px);right:0;z-index:120;width:min(400px,calc(100vw - 32px));max-height:min(72vh,600px);overflow:auto;
   display:grid;gap:4px;padding:14px 16px 12px;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-radius);box-shadow:var(--ds-shadow);
-  color:var(--ds-ink);font-family:Arial,"DengXian","Microsoft YaHei",sans-serif;font-size:14px;white-space:normal}
+  color:var(--ds-ink);font-family:Arial,"DengXian","Microsoft YaHei",sans-serif;font-size:0.875rem;white-space:normal}
 .notice-panel-head{display:grid;gap:2px;margin-bottom:4px}
-.notice-panel-head h2{margin:0;font-size:16px;font-weight:600}
-.notice-panel-head small{font-size:12px;color:var(--ds-muted)}
-.notice-group h3{margin:8px 0 2px;font-size:12px;font-weight:600;color:var(--ds-muted)}
+.notice-panel-head h2{margin:0;font-size:1rem;font-weight:600}
+.notice-panel-head small{font-size:0.75rem;color:var(--ds-muted)}
+.notice-group h3{margin:8px 0 2px;font-size:0.75rem;font-weight:600;color:var(--ds-muted)}
 .notice-panel ol{margin:0;padding:0;list-style:none;display:grid;gap:0}
 .notice-panel li{display:grid;gap:4px;padding:10px 0 10px 12px;border-top:1px solid var(--ds-line);border-left:3px solid transparent}
 .notice-panel li[data-unread]{border-left-color:var(--ds-alarm)}
-.notice-panel time{font-size:12px;color:var(--ds-muted)}
+.notice-panel time{font-size:0.75rem;color:var(--ds-muted)}
 .notice-panel p{margin:0;line-height:1.5}
 .notice-links{display:flex;flex-wrap:wrap;gap:6px}
-.notice-links a,.notice-links button{font:inherit;font-size:13px;padding:3px 10px;border:1px solid var(--ds-line);border-radius:999px;background:var(--ds-bg);
+.notice-links a,.notice-links button{font:inherit;font-size:0.8125rem;padding:3px 10px;border:1px solid var(--ds-line);border-radius:999px;background:var(--ds-bg);
   color:var(--ds-ink);text-decoration:none;cursor:pointer}
 .notice-links a:hover,.notice-links button:hover{border-color:var(--ds-accent);background:var(--ds-accent-soft)}
-.notice-panel-foot{justify-self:end;margin-top:6px;font-size:12px;color:var(--ds-muted);text-decoration:underline}
+.notice-panel-foot{justify-self:end;margin-top:6px;font-size:0.75rem;color:var(--ds-muted);text-decoration:underline}
 .notice-panel-foot:hover{color:var(--ds-ink)}
 .notice-toast{position:fixed;top:56px;right:16px;z-index:130;width:min(360px,calc(100vw - 32px));display:flex;align-items:flex-start;gap:4px;
   background:var(--ds-card);border:1px solid var(--ds-line);border-left:3px solid var(--ds-alarm);border-radius:var(--ds-radius-control);box-shadow:var(--ds-shadow);
   animation:notice-in .18s ease-out}
-.notice-toast-body{flex:1;text-align:left;font:14px/1.5 Arial,"DengXian","Microsoft YaHei",sans-serif;color:var(--ds-ink);background:none;border:0;padding:10px 4px 10px 12px;cursor:pointer;white-space:normal}
-.notice-toast-close{order:2;border:0;background:none;color:var(--ds-muted);font-size:18px;line-height:1;padding:8px 10px;cursor:pointer}
+.notice-toast-body{flex:1;text-align:left;font:0.875rem/1.5 Arial,"DengXian","Microsoft YaHei",sans-serif;color:var(--ds-ink);background:none;border:0;padding:10px 4px 10px 12px;cursor:pointer;white-space:normal}
+.notice-toast-close{order:2;border:0;background:none;color:var(--ds-muted);font-size:1.125rem;line-height:1;padding:8px 10px;cursor:pointer}
 .notice-toast-close:hover,.notice-toast-close:focus-visible{color:var(--ds-ink)}
 @keyframes notice-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.notice-toast{animation:none}}
