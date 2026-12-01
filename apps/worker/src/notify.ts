@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { ATTENTION_SNAPSHOT, isSystemReport, pushPolicyOf, AVAILABILITY_PROPOSED_SETTING, AVAILABILITY_SETTING, BRIEF_TIME_SETTING, QUIET_HOURS_SETTING, inQuiet, inferWorkState, isClock, quietHoursOf, monthDay, resolveAvailability, tFor, type ActivitySegment, type AvailabilityWindow, type Locale } from "@crossline/core";
+import { ATTENTION_SNAPSHOT, MAIL_LOG_SETTING, readMailLog, isSystemReport, pushPolicyOf, AVAILABILITY_PROPOSED_SETTING, AVAILABILITY_SETTING, BRIEF_TIME_SETTING, QUIET_HOURS_SETTING, inQuiet, inferWorkState, isClock, quietHoursOf, monthDay, resolveAvailability, tFor, type ActivitySegment, type AvailabilityWindow, type Locale } from "@crossline/core";
 import { readWatchList, surfacedOpportunities, type CrosslineStore } from "@crossline/db";
 import { opportunityAgentOn } from "./opportunities";
 import { ownerOf } from "./owner";
@@ -49,6 +49,11 @@ export type NotifyInput = {
    */
   reports?: number;
   /**
+   * Mail the triage judged worth knowing and asking nothing (`notice: know`, 2026-12-01) since yesterday's brief: its one home is this
+   * line (never pushed on its own, never on Today). Titles, newest last.
+   */
+  mailToKnow?: string[];
+  /**
    * The web's open asks (`lib/asks.ts`), when its snapshot is fresh. They then replace the three lists above as the
    * source of urgent messages — one definition of "needs you" for the badge, the brief and the desktop — and only an
    * ask that would cost a deadline within two days (`urgency: "now"`) interrupts.
@@ -93,8 +98,11 @@ export function planNotifications(input: NotifyInput): PlannedNotification[] {
     // One count, not titles (§7.3, 2026-11-21): opportunities, news and papers are gathered in the weekly review's 「机会与动态」.
     const offers = found.length ? [t("新机会与动态 {{count}} 条，见周复盘", { count: found.length })] : [];
     const prep = (input.opportunities?.prepToday ?? []).slice(0, 1).map((item) => t("今天该开始准备：{{title}}", { title: item.title }));
+    const known = input.mailToKnow ?? [];
+    const mail = known.length ? [t("值得知道的邮件 {{count}} 封：{{titles}}", { count: known.length,
+      titles: known.slice(-2).join(input.locale === "en" ? "; " : "、") + (known.length > 2 ? "…" : "") })] : [];
     out.push({ key: briefKey, kind: "brief", path: "/", title: t("今天的 Crossline"),
-      body: [...lines, ...offers, ...prep, input.unconfirmedLastNight ? t("昨晚 {{count}} 块待确认", { count: input.unconfirmedLastNight }) : "",
+      body: [...lines, ...offers, ...prep, ...mail, input.unconfirmedLastNight ? t("昨晚 {{count}} 块待确认", { count: input.unconfirmedLastNight }) : "",
         input.unconfirmedWork ? t("昨天有 {{count}} 段没确认的工作时间", { count: input.unconfirmedWork }) : "",
         input.pending ? t("{{count}} 项待决定", { count: input.pending }) : "",
         input.reports ? t("系统做了 {{count}} 件事，在提醒里可看、可撤销", { count: input.reports }) : ""].filter(Boolean).join(sep) || t("今日无到期事项。") });
@@ -221,6 +229,8 @@ export async function notifyPass(store: CrosslineStore, workspaceId: string, now
     unconfirmedWork: unconfirmedWorkYesterday(store, workspaceId, today, zone),
     reports: store.listRecentNudges(workspaceId, new Date(now.getTime() - 24 * 3_600_000).toISOString())
       .filter((message) => isSystemReport((message.payload.nudge as { kind?: string } | undefined)?.kind)).length,
+    mailToKnow: readMailLog(store.getSetting(workspaceId, MAIL_LOG_SETTING)).filter((entry) => entry.notice === "know" && entry.at >= since)
+      .map((entry) => entry.title.slice(0, 40)),
     ...(opportunityAgentOn(store, workspaceId) ? { opportunities: opportunityNotices(store, workspaceId, today, now) } : {})
   });
   const delivered: string[] = [];

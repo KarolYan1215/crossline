@@ -243,7 +243,7 @@ export type SayButton = { label: string; href: string } | { label: string; actio
   /** Closes the mail reply draft named on the card (`card.mailReplyId`) as answered or as needing no answer. */
   | { label: string; close: "replied" | "dismissed" };
 export function sayToPerson(store: CrosslineStore, workspaceId: string, text: string, kind: string, fingerprint: string,
-  links: SayButton[], now = new Date(), extra: { ack?: boolean; card?: Record<string, unknown> } = {}): string {
+  links: SayButton[], now = new Date(), extra: { ack?: boolean; card?: Record<string, unknown>; listOnly?: boolean } = {}): string {
   let zone = process.env.CROSSLINE_TIME_ZONE?.trim() || "America/Chicago";
   try { zone = (JSON.parse(store.getSetting(workspaceId, "schedule.preferences") ?? "null") as { timeZone?: string } | null)?.timeZone || zone; } catch { /* default */ }
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
@@ -257,7 +257,8 @@ export function sayToPerson(store: CrosslineStore, workspaceId: string, text: st
     : { label: link.label, actions: [], kind: "href", href: link.href });
   const id = randomUUID();
   store.appendConversationMessage({ id, workspaceId, conversationId: conversation.id, role: "nudge", text: "", createdAt: now.toISOString(),
-    payload: { nudge: { kind, fingerprint, urgent: false, counted: true, delivery: "pending" },
+    // `listOnly`: an interrupting kind said this time without a push (a mail that asks to act, but not within a day).
+    payload: { nudge: { kind, fingerprint, urgent: false, counted: true, delivery: "pending", ...(extra.listOnly ? { listOnly: true } : {}) },
       card: { actions, items: actions.map(() => ({ state: "pending" })),
         clarify: { question: tidySentenceEnds(text), options: extra.ack === false ? options : [...options, { label: tOfWorkspace(store, workspaceId)("知道了"), actions: [], kind: "ack" }] },
         confidence: "high", nudgeKind: kind, ...extra.card } } });

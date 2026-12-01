@@ -244,3 +244,29 @@ test("a web search watch never opens the hosted search on the thread holding the
   const config = runtime.threadStarts()[0]!.config as Record<string, unknown>;
   expect(config).toMatchObject({ web_search: "disabled" });
 });
+
+test("a search that brings back the pages it did last run opens none again; each reading sets the watch's next check, and an ending is final (2026-12-01)", async () => {
+  store.setSetting(ws, RUNTIME_OWNER_SETTING, "1");
+  let fetched = 0;
+  const http = { isPublicHost: async () => true, fetchImpl: (async () => { fetched += 1;
+    return new Response("<h1>Lab Summer Intern 2027</h1><p>Lab Summer Intern 2027. Applications close on December 1, 2026.</p>", { status: 200, headers: { "content-type": "text/html" } }); }) as unknown as typeof fetch };
+  const item = { pageId: "", url: "https://lab.example.org/intern", title: "Lab Summer Intern 2027", organizer: "Lab", kind: "application",
+    deadlines: [{ day: "2026-12-01", quote: "Applications close on December 1, 2026" }], startsAt: { day: "", quote: "" },
+    cost: { known: false, amount: 0, currency: "", quote: "" }, location: "", eligibility: [], needsAccount: false, materials: [], consents: [], registrationUrl: "" };
+  const reading = (next: Record<string, unknown>) => JSON.stringify({ items: [item], blocked: "", next: { days: 10, reason: "截止前一个月", stage: "", ended: "", conclusion: "", ...next } });
+  const runtime = fakeRuntime([reading({}), reading({ days: 3, reason: "截止在即" }), reading({ ended: "deadline", conclusion: "截止已过，无待办" })], OPPORTUNITY_READER);
+  const searching = watch({ tools: ["web_search"], targets: [{ tool: "web_search", query: "lab summer intern" }] });
+  saveWatchList(store, ws, [searching]);
+  const deps = { client: () => runtime.rpc, cwd: ".", http, now: () => NOW, costSince: () => 0, webBlocker: () => undefined };
+  expect(await runWatch(store, ws, searching, deps)).toMatchObject({ fresh: 1, modelCalls: 1 });
+  expect(fetched).toBe(1);
+  expect(readWatchList(store, ws)[0]).toMatchObject({ everyDays: 10, cadenceReason: "截止前一个月", nextCheckAt: "2026-11-11T12:00:00.000Z" });
+  // The same result set: the page is not opened again, and the next reading is told.
+  expect(await runWatch(store, ws, readWatchList(store, ws)[0]!, deps)).toMatchObject({ fresh: 0, modelCalls: 1 });
+  expect(fetched).toBe(1);
+  expect(readWatchList(store, ws)[0]).toMatchObject({ everyDays: 3, cadenceReason: "截止在即" });
+  await runWatch(store, ws, readWatchList(store, ws)[0]!, deps);
+  expect(JSON.parse(runtime.prompts()[2]!.slice(runtime.prompts()[2]!.indexOf("{"))).watch).toMatchObject({ next: true, lastResultsSame: true });
+  expect(readWatchList(store, ws)[0]).toMatchObject({ state: "concluded", conclusion: { by: "deadline", text: "截止已过，无待办" } });
+  expect(watchesToRun(store, ws, new Date("2027-01-01T00:00:00Z"))).toEqual([]);
+});

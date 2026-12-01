@@ -12,6 +12,7 @@ import { absorbParts, existingTasksFor, foldNewTask } from "./duplicate-guard";
 import { importedDueDate } from "./importer";
 import { analysisMaterialInputs } from "./material-context";
 import { ledgerLookup, ledgerSummary, READ_LEDGER_INSTRUCTIONS, type LedgerEntry } from "./ledger-index";
+import { withSkillBody } from "./skill-body";
 
 export type AnalysisOutcome = { id: string; state: string; attempt: number; audit: StoredCapture["audit"] };
 
@@ -192,6 +193,7 @@ export function createCaptureAnalyzer(store: CrosslineStore, workspaceId: string
       const ledger = analysisLedger(context, store, workspaceId);
       let ledgerMode: "tools" | "fallback" = "fallback";
       const result = await runCodexAnalysis(client, ledger.indexed, { skillName: "crossline:crossline-automation-stripper", cwd, ...(signal ? { signal } : {}),
+        ...withSkillBody("crossline-automation-stripper"), cacheGroup: `analysis:${workspaceId}`,
         optionalTools: { tools: ledger.tools, instructions: LEDGER_INSTRUCTIONS, withoutTools: () => context, onMode: (mode) => { ledgerMode = mode; } },
         onAudit: (audit) => store.updateAnalysisAudit(workspaceId, id, audit) });
       console.info(JSON.stringify({ type: "context.selected", skill: "crossline:crossline-automation-stripper", captureId: id, mode: ledgerMode,

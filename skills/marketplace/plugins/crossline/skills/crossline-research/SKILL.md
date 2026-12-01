@@ -226,7 +226,7 @@ Return raw JSON only: `{watches, blocked}`.
      - `web_search`: a search query, when nothing structured exists.
      - `arxiv`: new papers, `query` in arXiv's `search_query` syntax (`all:"spiking neural network" AND cat:cs.NE`). Only for a line whose milestones are research or a field the person must keep up with, resting on those milestones; a paper reaches the person only when it bears on one of them.
      Every target's tool must be in `tools`. A watch with no target is searched in words, so it needs `web_search` in `tools`.
-   - `everyDays`: how often to look (a job board: 1–3; a yearly programme outside its window: 14–30). `horizonDays`: how far ahead finds matter.
+   - `everyDays` (1–60) and `cadenceReason`: how often this matter needs looking at, and why in one line, from how fast it changes and how near its next date is — a job board in season or a deadline within two weeks: 1–3; a stream that posts weekly: 7; a yearly programme outside its window: 30–60. Each run's reading may change it later. `horizonDays`: how far ahead finds matter.
    - `leadDays`: how many days before a deadline preparation must start (a résumé and two references: 30; a paper: 90).
    - `cycle`: for something that opens about the same months each year, the usual opening and closing month (1–12, 0 when unknown), a one-line `basis` (「往年 8 月开放、10 月底截止」) and the `https` page that says so in `sourceUrl`. Otherwise all four empty (0, 0, "", ""). Past months are never this year's facts; the window is checked again before it opens.
    - `prescreen`: the usual terms on who may take part, in words, only to pre-screen (each opportunity's own terms are read later).

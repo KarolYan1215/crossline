@@ -10,7 +10,7 @@ export type LessView = { id: string; at: string; title: string; reason?: string;
 export type OpportunitySettingsView = { watches: WatchView[]; retired: WatchView[]; weekCost: number; exploreShare: number;
   scout: { runs: number; cost: number; lastRunAt?: string }; less: LessView[]; badTimes: string[]; knownHosts: string[] };
 
-const STATE_LABEL = { proposed: "待定", active: "运行中", paused: "已暂停", retired: "已关闭" } as const;
+const STATE_LABEL = { proposed: "待定", active: "运行中", paused: "已暂停", retired: "已关闭", concluded: "已结束" } as const;
 const ORIGIN_LABEL = { derived: "系统推导", migrated: "系统推导", scout: "侦察提议", person: "本人" } as const;
 /** Weighted tokens as the person reads them. */
 const tokens = (value: number) => value >= 10_000 ? `${Math.round(value / 1000)}k` : String(value);
@@ -73,7 +73,8 @@ export function OpportunityCard({ view }: { view: OpportunitySettingsView }) {
     </div>
     {view.retired.length > 0 && <details><summary>{t("已关闭的 {{n}} 个监视项", { n: view.retired.length })}</summary>
       <ul className="op-retired">{view.retired.map((watch) => <li key={watch.id}>
-        <b>{watch.title}</b> <small className="muted">{watch.retiredBy === "system" ? t("长期没有产出，系统关闭") : t("本人关闭")}</small>
+        <b>{watch.title}</b> <small className="muted">{watch.conclusion ? `${t("已结束")}${watch.conclusion.text ? ` · ${watch.conclusion.text}` : ""}`
+          : watch.retiredBy === "system" ? t("长期没有产出，系统关闭") : t("本人关闭")}</small>
         <button type="button" onClick={() => void act({ action: "state", id: watch.id, state: "active" })}>{t("恢复")}</button>
       </li>)}</ul>
     </details>}

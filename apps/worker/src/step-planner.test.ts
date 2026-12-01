@@ -44,6 +44,14 @@ test("a committed task gets a step plan; warnings are recorded, not refused, and
   expect(plan.version).toBe(2);
   expect(plan.steps.map((s) => s.role)).toEqual(["solve", "check", "submit"]);
   expect(warningsAwaitingReview(store, workspaceId)).toEqual([]);
+  // A redo that still warns is kept without a reviewer run: its review could only dismiss (2026-12-01).
+  store.appendEvent({ ownerId, workspaceId, idempotencyKey: "validation.warned:task_steps:wo:2", type: "validation.changed", entityId: "wo",
+    payload: { subject: "task_steps", version: 2, warnings: [{ code: "STEP_TOTAL_OFF_QUANTITY", message: "m" }], revised: true, change: "warned" } });
+  const calls = runtime.prompts().length;
+  const [again] = warningsAwaitingReview(store, workspaceId);
+  expect(await review(again!)).toMatchObject({ verdict: "dismiss" });
+  expect(runtime.prompts().length).toBe(calls);
+  expect(warningsAwaitingReview(store, workspaceId)).toEqual([]);
   store.close();
 });
 

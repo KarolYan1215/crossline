@@ -26,8 +26,12 @@ import { withSkillBody } from "./skill-body";
 /** `mentioned`: the first part names the Skill (`$crossline:…`); a run given its Skill's text in its instructions does not (2026-11-28). */
 type Captured = { skill: string; developer: string; parts: string[]; mentioned: boolean };
 /** Skills whose text goes in the developer instructions, told apart by that text. */
-const BODIED = ["crossline-onboarding-extract", "crossline-capture-digest"];
-const bodiedSkill = (developer: string) => BODIED.find((name) => { const body = withSkillBody(name).skillBody; return body !== undefined && developer.includes(body); });
+const BODIED = ["crossline-onboarding-extract", "crossline-capture-digest", "crossline-task-planner", "crossline-goal-backplanner", "crossline-inbox-triage",
+  "crossline-automation-stripper"];
+/** A merged Skill sends only its mode's section (2026-12-01): matched by any of its sections as well as by its whole text. */
+const MODES = ["steps", "backplan", "mail"];
+const bodiedSkill = (developer: string) => BODIED.find((name) => [undefined, ...MODES]
+  .some((mode) => { const body = withSkillBody(name, mode).skillBody; return body !== undefined && developer.includes(body); }));
 
 /** Wraps a runtime client to record each thread's developer instructions and its first turn's text parts. */
 function capturing(rpc: JsonLineRpcClient): { client: CodexRpcBoundary; runs: Captured[] } {
@@ -139,8 +143,9 @@ test("the backplanner: the person and the project's work first; the milestone, i
   await backplan("m1");
   await backplan("m2");
   expectShared("crossline:crossline-goal-backplanner:backplan", runs, ["version", "personProfile", "existingTasks", "recentlyDone", "facts", "materials", "milestone", "artifacts"], 6);
-  expect(runs[0]!.developer).not.toContain("First mode");
-  expect(runs[0]!.parts.at(-1)).toContain("First mode");
+  // The run's own note, not the Skill's 「First mode」 section (which the instructions carry since 2026-12-01).
+  expect(runs[0]!.developer).not.toContain("First mode: an input");
+  expect(runs[0]!.parts.at(-1)).toContain("First mode: an input");
 });
 
 test("the tutorial's designer, researcher and writer: the person's and the line's first, the step and the date after", async () => {

@@ -222,15 +222,60 @@ test("connecting sorts at once; mail read while sorting was off is kept and sort
   await vi.waitFor(() => expect(store.getSetting(workspaceId, "mail.unsorted")).toBe("[]"));
 });
 
-test("a company's survey invitation is a promotion, not a todo: the Skill and the runner both say so (W-147)", async () => {
+test("a company's survey invitation is a promotion, not a todo: the Skill says so, and the runner sends its mail section (W-147)", async () => {
   const { readFileSync } = await import("node:fs");
   const path = await import("node:path");
   const skill = readFileSync(path.resolve(import.meta.dirname, "../../../skills/marketplace/plugins/crossline/skills/crossline-inbox-triage/SKILL.md"), "utf8");
   // On the real account 「Help shape the future of Codex」 became the task 「填写 Codex 使用体验问卷」 on 10-28.
-  expect(skill).toMatch(/Help shape the future of <product>.*\| ignore \|/);
-  expect(skill).toMatch(/Course staff.*feedback survey.*\| todo \|/);
+  expect(skill).toMatch(/Help shape the future of <product>.*\| ignore \/ log \|/);
+  expect(skill).toMatch(/Course staff.*feedback survey.*\| todo \/ act \|/);
+  // Since 2026-12-01 the rules live once, in the Skill's mail section, which the runner sends as its developer instructions.
   const source = readFileSync(path.resolve(import.meta.dirname, "mailbox.ts"), "utf8");
-  expect(source).toContain("a company's survey or feedback invitation");
+  expect(source).toContain('withSkillBody("crossline-inbox-triage", "mail")');
+});
+
+test("notice decides what reaches the person (2026-12-01): a sign-in or charge notice is only logged, a useful one waits for the brief, only an ask within a day is pushed", async () => {
+  const { store, workspaceId, secrets, resolve } = setup();
+  const box = mailbox();
+  let now = new Date("2026-10-19T15:40:00Z");
+  const deps = { store, secrets, resolve, factory: box.factory, now: () => now };
+  await addMailAccount(deps, workspaceId, { address: "me@qq.com", password: "app-pass" });
+  await readNewMail(deps, workspaceId);
+  box.messages.push({ uid: 1, subject: "New sign-in on Windows", body: "We noticed a new sign-in." },
+    { uid: 2, subject: "Was this you?", body: "Reply Y or N by tomorrow or your card stays locked." },
+    { uid: 3, subject: "Confirm your new address", body: "Please confirm within two weeks." },
+    { uid: 4, subject: "HW 4 grades are posted", body: "Grades are on Canvas." },
+    { uid: 5, subject: "Club newsletter", body: "Join our reading circle." },
+    { uid: 6, subject: "HW5 due Oct 30", body: "Submit by Oct 30." });
+  now = new Date("2026-10-19T16:00:00Z"); // 11:00 in Chicago: out of the quiet hours
+  const fresh = await readNewMail(deps, workspaceId);
+  const none = { event: "", amount: 0, amountLabel: "", currency: "", merchant: "", category: "", occurredOn: "", refs: [], last4: "", instrument: "" };
+  const item = (uid: number, kind: string, notice: string, title: string, extra: Record<string, unknown> = {}) =>
+    ({ uid, kind, notice, title, waitingId: "", why: "", serves: "", known: "", courseStaff: false, due: "", money: none, ...extra });
+  const answer = JSON.stringify({ items: [
+    item(1, "info", "log", ""),
+    item(2, "reminder", "act", "在银行 App 里确认是否本人交易", { due: "2026-10-20", why: "银行要本人一天内确认" }),
+    item(3, "reminder", "act", "确认新的收件地址", { due: "2026-11-02" }),
+    item(4, "info", "know", "HW4 成绩已公布"),
+    item(5, "todo", "log", "参加读书会", { serves: "line:research" }),
+    // A course's due day is scheduled whatever the notice: the one floor code keeps.
+    item(6, "todo", "log", "10/30 前交 HW5", { serves: "m-ctrl", courseStaff: true, due: "2026-10-30" })] });
+  const runtime = fakeRuntime([answer], MAIL_TRIAGE_SKILL);
+  const done = await triageMail({ ...deps, client: runtime.rpc, cwd: "/repo" }, workspaceId, fresh);
+  expect(done).toMatchObject({ state: "done", captured: 1 });
+  expect(store.listCaptures(workspaceId).map((capture) => capture.title)).toEqual(["10/30 前交 HW5"]);
+  const log = JSON.parse(store.getSetting(workspaceId, MAIL_LOG_SETTING)!) as Array<{ uid: number; notice: string }>;
+  expect(log.map((entry) => [entry.uid, entry.notice])).toEqual([[1, "log"], [2, "act"], [3, "act"], [4, "know"], [5, "log"], [6, "log"]]);
+  // Two messages, no fixed warning; only the one due tomorrow may be pushed, the other is listed in the bell.
+  const said = store.listConversationMessages(workspaceId, store.conversationFor(workspaceId, "2026-10-19").id).filter((m) => m.role === "nudge");
+  expect(said.map((m) => [(m.payload.card as { clarify: { question: string } }).clarify.question, (m.payload.nudge as { listOnly?: boolean }).listOnly ?? false]))
+    .toEqual([[expect.stringContaining("在银行 App 里确认是否本人交易"), false], [expect.stringContaining("确认新的收件地址"), true]]);
+  expect(JSON.stringify(said)).not.toContain("不要点邮件里的链接");
+  expect((said[0]!.payload.card as { mailMute?: { sender: string } }).mailMute?.sender).toBe("lin@uni.edu");
+  // The rules are sent once, as the Skill's mail section, and the runs share a cache group.
+  const start = String(runtime.threadStarts()[0]?.developerInstructions ?? "");
+  expect(start).toContain("`notice` first");
+  expect(start).not.toContain("mode: \"import\"");
 });
 
 test("the reply queue: a refusal is tried once more then dropped, a passing trouble and the day's limit stay queued, keyed per mailbox", () => {

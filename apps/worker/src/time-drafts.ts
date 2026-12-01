@@ -11,6 +11,15 @@ const DAY = 86_400_000;
 const OPEN = new Set(["approved", "preparing", "ready_for_human", "active"]);
 /** At most this many stretches go to the model in one run; the rest wait for the next. */
 const BATCH = 20;
+/**
+ * The model is asked once enough stretches wait or the oldest has waited long enough (2026-12-01, docs/token-economy.md §10): before,
+ * every tick that drafted one more stretch sent a run for it alone, and a failed run was sent again on the next tick. Nobody decides a
+ * draft before the evening, so three hours' wait costs nothing; a failure waits an hour (in memory: telemetry, not the ledger).
+ */
+const ASK_AT_COUNT = 5;
+const ASK_AFTER_MS = 3 * 3_600_000;
+const RETRY_AFTER_MS = 3_600_000;
+const retryAt = new Map<string, number>();
 
 const json = <T>(raw: string | null | undefined, fallback: T): T => { try { return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; } };
 const zoneOf = (store: CrosslineStore, workspaceId: string) =>
@@ -71,7 +80,9 @@ export function createTimeDraftPass(store: CrosslineStore, workspaceId: string, 
 
     let attributed = 0, blocked: string | undefined;
     // Every stretch nothing placed and the model has not seen, a kept one too (drafted while no model was at hand), titles read again.
-    const ask = drafts.filter((draft) => draft.basis === "none" && !draft.asked).slice(0, BATCH);
+    const waiting = drafts.filter((draft) => draft.basis === "none" && !draft.asked);
+    const ripe = waiting.length >= ASK_AT_COUNT || waiting.some((draft) => now.getTime() - Date.parse(draft.createdAt) >= ASK_AFTER_MS);
+    const ask = ripe && now.getTime() >= (retryAt.get(workspaceId) ?? 0) ? waiting.slice(0, BATCH) : [];
     for (const draft of ask) if (!titles.has(draft.id)) {
       const from = Date.parse(draft.start), to = Date.parse(draft.end), byTitle = new Map<string, number>();
       for (const segment of segments) {
@@ -109,7 +120,7 @@ export function createTimeDraftPass(store: CrosslineStore, workspaceId: string, 
           return { ...draft, asked: true, workOrderId: answer.workOrderId, ...(answer.stepId ? { stepId: answer.stepId } : {}), basis: "model" as const,
             ...(answer.why ? { why: answer.why } : {}) };
         });
-      } else blocked = result.blocker.code;
+      } else { blocked = result.blocker.code; retryAt.set(workspaceId, now.getTime() + RETRY_AFTER_MS); }
     }
     if (fresh.length || drafts.length !== readTimeDrafts(store, workspaceId).length || attributed || ask.length)
       store.setSetting(workspaceId, TIME_DRAFTS, JSON.stringify(drafts));

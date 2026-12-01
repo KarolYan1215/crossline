@@ -38,6 +38,8 @@ export async function runCodexAnalysis(client: CodexRpcBoundary, input: unknown,
   skillName: string; cwd: string; onAudit: (audit: AnalysisAudit) => void; signal?: AbortSignal; timeoutMs?: number;
   /** The ledger lookup (`read_ledger`) for an input built as an index; its `withoutTools` is the whole context (token-economy.md §2). */
   optionalTools?: NonNullable<SkillRunOptions<AnalysisProposal>["optionalTools"]>;
+  /** The Skill's body before the input and a cache group per workspace (2026-12-01, docs/token-economy.md §10). */
+  skillBody?: string; cacheGroup?: string;
 }): Promise<AnalysisResult> {
   const result = await runCodexSkill<AnalysisProposal>(client, input, {
     // Ten minutes, the same budget material preparation and the milestone gate already get. Analysis

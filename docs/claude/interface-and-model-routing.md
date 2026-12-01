@@ -147,7 +147,7 @@
 
 - **One policy decides what interrupts.** `packages/core/src/push-policy.ts` `pushPolicyOf(kind)` sorts every message kind:
   - `interrupt`: a block's start, a block's completion check, a latest start, an overrunning timer, and the person's own reminders (errand, departure, reminder-only automation);
-  - `always`: account-security mail `mail_check`;
+  - `always`: none since 2026-12-01 (it held account-security mail `mail_check`, which is now `interrupt` and only for an `act` reminder due within a day; the rest is listed: docs/claude/personal-agent.md 「Mail notice tiers」);
   - `list`: everything else.
 - **Listed messages are not pushed.** The worker's `notifyPass` marks them `delivery: "listed"` and does not push them. They stay in the bell and the 小帮手.
 - **The brief carries one collected line.** It says 「系统做了 N 件事，在提醒里可看、可撤销」 (`isSystemReport`, last 24 h). This is the collected push the owner chose, once a day: Fitz et al. 2019 found hourly batching no better than none.

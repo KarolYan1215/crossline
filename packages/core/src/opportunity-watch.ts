@@ -8,7 +8,8 @@ import type { Opportunity } from "./opportunity";
 
 /** Where a watch came from. `migrated` is an `OpportunityNeed` from before §17; `person` is one the person wrote or edited. */
 export type WatchOrigin = "migrated" | "derived" | "scout" | "person";
-export const WATCH_STATES = ["proposed", "active", "paused", "retired"] as const;
+/** `concluded` (2026-12-01): the matter itself ended (its result came, its deadline passed with nothing open, the person said 不用了); never run again. */
+export const WATCH_STATES = ["proposed", "active", "paused", "retired", "concluded"] as const;
 export type WatchState = (typeof WATCH_STATES)[number];
 
 /**
@@ -36,6 +37,10 @@ export type Watch = {
   judge: string;
   /** Exploration outside the person's attention domain (§17.3); counted against the 20% share. */
   explore: boolean;
+  /**
+   * Days between runs. Since 2026-12-01 the model chooses it per watch (`cadenceReason`, `nextCheckAt` on `StoredWatch`), within
+   * `CADENCE_MIN_DAYS`–`CADENCE_MAX_DAYS`; a watch from before with no reason runs weekly at most often (`cadenceDays`).
+   */
   everyDays: number;
   /** How far ahead finds matter: a cycle that opens in March is watched from the autumn before. */
   horizonDays: number;

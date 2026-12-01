@@ -174,3 +174,50 @@ fork 是否真把命中率提上来，要等额度恢复后在临时实例上实
 - `update_plan`：十次 on 运行一次都没调，只多了输入 token（每个请求约 120–250），尽调还更慢更贵（多出的搜索是模型自己决定的，n=3 分不清是不是放回的 Planning 一节带来的）。不开，表留空。
 - code mode：**两臂都在用 `exec`**。本账号的模型目录（`models_cache.json`）给当前每个模型（gpt-6.x、5.6）都写了 `tool_mode: "code_mode_only"`，运行时以模型目录为准（vendor/codex `core/src/tools/mod.rs` `requested_tool_mode`），`features.code_mode = false` 不起作用：凡是带函数的结构化运行，函数本来就只能通过 `exec` 调（步骤计划每次 1 次，并行两条 `search_material`；尽调 2–4 次）。所以没有「关」的一臂可比，`codeMode` 开关在这些模型上什么也不改，表里不写；只有走其他供应方时才是 `Direct`。
 - 顺带看到：同样因为模型目录（`multi_agent_version: v2`），结构化运行的工具里也有 `spawn_agent`、`send_message`、`wait_agent` 等，`features.multi_agent*` 关不掉。真调了会是 `collabAgentToolCall`，运行器按禁止的工具结束运行；代价是这些说明占输入 token。已改（2026-11-30，本人「精简正确处理」）：每次运行发 `agents.enabled = false`，这是运行时唯一压过模型目录的开关（`multi_agent_version_override`），结构化运行和小帮手都不再看到这些工具；计算节点只放行它为 false。
+
+## 10. 每天的固定开销：只砍浪费（2026-12-01，本人「每日 token 消耗降下来，不伤功能」）
+
+**做法。** 只读代码和本文前几节的测量，不读本人的账本、不连服务器。逐个看后台按节拍跑的模型运行：多久跑一次、输入里有什么、有没有缓存组（`cacheGroup`）、Skill 正文是不是在输入之后注入（`skillBody` 缺省时整份 SKILL.md 排在输入后面，输入一变就整份不进缓存，见 §6）。下表的「每天」是按代码里的触发条件估的量级（一个有电脑记录、有邮箱、两三条线在跑的工作日），不是测量；Skill 字节数是仓库里文件的实数。档位单价沿用 §1：top 50、mid 25、low 2.5 积分 / 百万输入 token。
+
+**每日花费排名（估计，改前）。**
+
+| # | 运行 | 档位 | 触发 | 浪费在哪 |
+|---|---|---|---|---|
+| 1 | J1 完成核对（`gates/completion.ts` → `crossline-evidence-judge:completion`） | mid | 每次 tick 只要有新 commit、发出的邮件或判过的文件就增量跑一次，双判 | 每次重发全部 P1/对外任务和 14 天证据；21 KB 的 Skill 整份在输入后面，没有缓存组 |
+| 2 | 步骤计划（`step-planner.ts` → `crossline-task-planner:steps`） | mid | 每个新任务、每次重排 | 49 KB 的合并 Skill（含 `manual`、`archetype` 两节）整份排在输入后面 |
+| 3 | 交付物核对（`deliverable-check.ts`） | mid | 草稿每存一次（按内容哈希） | 草稿半小时存十次就判十次 |
+| 4 | 捕获分析（`crossline-automation-stripper`） | mid | 每条捕获 | 20 KB Skill 在输入后面 |
+| 5 | 教程调研（`manualbook.ts`、`need-check.ts`） | mid | 新任务 | 无缓存组 |
+| 6 | 倒排（`goal-backplanner.ts` → `crossline-goal-backplanner:backplan`） | top | 每个批准的里程碑、每次重排 | 25 KB 合并 Skill 在输入后面 |
+| 7 | 夜间飞轮（`flywheel.ts`） | top | 每晚，带网页 | 上下文没变也每晚跑 |
+| 8 | 邮件分拣（`crossline-inbox-triage:mail`） | mid | 每批新邮件 | 20 KB 合并 Skill（含 `import` 一节）在输入后面；开发者说明里又重复 4 KB 规则 |
+| 9 | 拟计时归属（`time-drafts.ts` → `crossline-line-filer:time`） | low | 每个 tick 只要多出一段未归属的屏幕时间就跑一次；失败了下个 tick 再跑 | 一段一跑、失败不退避 |
+| 10 | J4 门前、J1a 优先级（`gates/run.ts` `runOnce`） | mid | 每天 / 每周 | 同 #1：Skill 在后、无缓存组 |
+| — | 警告复核（`createWarningReviewer`） | mid | 每个带警告的计划 | 对重排过的计划，答案只能是「保留」（`redo` 会被改成 `dismiss`），模型白跑 |
+| — | 机会监视（`runWatch`） | mid | 每个监视按固定 `everyDays`（迁移来的需求是每天） | 不管事情快慢都按天看；`web_search` 每次都让模型搜，搜回同一批网页也重开重读 |
+
+**改了什么（这一版）。**
+
+| 运行 | 改动 | 估计（改前 → 改后） |
+|---|---|---|
+| J1 完成核对 | 两次全量之间，增量最多一小时一次（`completionDue`）；`runOnce` 带 `withSkillBody`（只发 `completion` 一节 5.6 KB）和 `cacheGroup: gate:<gate>:<workspace>` | 忙的下午每 tick 一次（一小时最多 4 次 × 双判）→ 一小时最多 1 次；每次不进缓存的 Skill 字节 21 KB → 0（5.6 KB 进缓存）。约省 70% |
+| J4、J1a、J2、J3、J6 等同一 `runOnce` 的门 | 同上：只发本模式一节、按门分缓存组 | 每次不进缓存的 Skill 7–12 KB → 0；第二次（顺序对调的）判定走同一缓存前缀 |
+| 步骤计划 | `withSkillBody("crossline-task-planner", "steps")`（34 KB，不再带另两节 15 KB）+ `cacheGroup: task-planner:<workspace>` | 每次在输入之后的 49 KB → 0；本账号 11-30 测得同类运行 70k 输入里 39k 已缓存，这一改把余下约 10k token 的 Skill 也移进缓存前缀 |
+| 倒排 | `withSkillBody(…, "backplan")`（21 KB）+ `cacheGroup: backplan:<workspace>` | 每次在输入之后的 25 KB → 0（top 档，单价最高） |
+| 捕获分析 | `withSkillBody("crossline-automation-stripper")` + `cacheGroup: analysis:<workspace>` | 每条捕获在输入之后的 20 KB → 0 |
+| 邮件分拣 | 开发者说明从 4 KB 规则缩成五句原则；只发 `mail` 一节（15 KB → 10 KB，`import` 一节不再发）；`cacheGroup: mail-triage:<workspace>` | 每批：约 24 KB 不进缓存 → 10 KB 进缓存；输出也少（多数邮件 `notice: log`，`why` 一短句） |
+| 拟计时归属 | 等到 5 段未归属或最早一段已等 3 小时才问一次；失败后一小时内不再问（内存里，不进账本） | 有电脑记录的一天约 20–30 次 → 3–5 次，约省 80%；晚上看拟计时的人看到的归属不变 |
+| 警告复核 | 重排过的计划不再调模型，直接记「保留当前版本」 | 每个重排后仍有警告的计划省一次 mid 运行 |
+| 机会监视 | 节拍由模型按事定（`everyDays` 1–60 + `cadenceReason`，每次读完由 `next` 改），没有理由的旧监视至少一周一次；`web_search` 搜回的网址集合和上次一样时不再打开网页、不再重读，并告诉下次阅读（`lastResultsSame`）以便拉长节拍；事情结束（`concluded`）就永不再跑 | 迁移来的「每天」监视 → 至多每周，或模型给的间隔；一年一度、窗口没开的事 30–60 天一次 |
+
+**没做的，和原因。**
+- 交付物核对（#3）、夜间飞轮（#7）、教程调研（#5）：要改「什么时候算稳定」「什么时候算没变」的判断，影响本人看到核对和飞轮的时间，留给本人决定（下面的建议）。
+- `web_search` 在调模型之前就判断「没变」需要一个代码层的搜索；仓库里有博查 / Tavily 的替身（`connectors/src/web-search.ts`），但把监视的查询直接发给它就绕过了 `webQueryProblem` 对查询的私密检查（docs/plans/harness-1125.md §10），是新的外发路径，这次不开。现在能省的是模型之后的那部分（重开网页、重读），和下次的节拍。
+- 小帮手（`concierge.ts`）属于另一组改动，这里只记建议。
+
+**建议（未实施）。**
+1. 交付物核对：草稿 mtime 稳定 ≥2 小时再判，按 `folderId:相对路径` 记判过的版本，加 `cacheGroup`。
+2. 夜间飞轮：上下文哈希没变且上次运行不到 7 天就跳过。
+3. 教程调研、需求核对：加 `cacheGroup`；需求核对可以试 low 档（先用 `scripts/pass-k.ts` 量）。
+4. 小帮手：复核（`concierge.ts` review / corrected）现在和主回复同档（`ONE_TIER_BELOW` 在 `model-policy.ts` 里落成同一个 mid），要么复核用 top、要么去掉复核这一轮；两条都比现在的「同档再跑一遍」省或更有用。
+5. 监视的搜索：如果本人同意让监视查询经同一私密检查后发给博查 / Tavily，可以在调模型之前比网址集合，没变就整次不跑模型。

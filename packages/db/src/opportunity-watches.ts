@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   IGNORED_AFTER_DAYS, LESS_LOG_SETTING, OUTCOME_WEIGHT, SCOUT_NEED_PREFIX, SCOUT_STATS_SETTING, SCOUT_URGENT_DAYS, SCOUT_NEEDS_SETTING,
   WATCHES_SETTING, WATCH_TUNING_SETTING, READING_SHOWN_DAYS, isReading, addDays, offerOrder, offerPushable, applyLess, emptyStats, exploreAccount, holdBack, mergeWatches, nextDeadline, prepStartFor, readLessLog,
-  readNeeds, readScoutStats, readTuning, readWatches, retireCandidates, taskTitleOf, tFor, undoLess, watchFromNeed, weightedTokens, withOutcome,
-  type LessEntry, type LessFeedback, type OpportunityOutcome, type StoredFormRun, type StoredWatch, type WatchTarget, type WatchTuning
+  readNeeds, readScoutStats, readTuning, readWatches, retireCandidates, taskTitleOf, tFor, undoLess, watchFromNeed, weightedTokens, withOutcome, afterRun,
+  type WatchNext, type LessEntry, type LessFeedback, type OpportunityOutcome, type StoredFormRun, type StoredWatch, type WatchTarget, type WatchTuning
 } from "@crossline/core";
 import type { CrosslineStore, StoredOpportunity } from "./index";
 import { readFormRuns } from "./form-runs";
@@ -117,9 +117,14 @@ export function decideWatch(store: CrosslineStore, workspaceId: string, ownerId:
 }
 
 /** Pause, switch off or bring back a watch (the line card and the settings table). A watch the person switched off stays theirs to restore. */
-export function setWatchState(store: CrosslineStore, workspaceId: string, ownerId: string, id: string, state: "active" | "paused" | "retired", now = new Date()): StoredWatch | undefined {
+/** `concluded` is the person's 「不用了」 (2026-12-01): the matter is over for them, never run again, listed as ended; restoring makes it active. */
+export function setWatchState(store: CrosslineStore, workspaceId: string, ownerId: string, id: string, state: "active" | "paused" | "retired" | "concluded", now = new Date(),
+  note = ""): StoredWatch | undefined {
   const next = updateWatch(store, workspaceId, id, (watch) => ({ ...watch, state, updatedAt: now.toISOString(),
-    ...(state === "retired" ? { retiredBy: "person" as const } : { retiredBy: undefined }) }));
+    ...(state === "retired" ? { retiredBy: "person" as const } : { retiredBy: undefined }),
+    ...(state === "concluded" ? { conclusion: { by: "person" as const, text: note.trim().slice(0, 200), at: now.toISOString() } } : { conclusion: undefined }),
+    // Brought back: due now, from the cadence it had.
+    ...(state === "active" ? { nextCheckAt: undefined } : {}) }));
   if (next) store.appendEvent({ ownerId, workspaceId, idempotencyKey: `opportunity.watch.state:${id}:${now.toISOString()}`, type: "opportunity.changed",
     entityId: id, payload: { watchId: id, lineId: next.lineId, state, change: "watch_state" } });
   return next;
@@ -163,10 +168,18 @@ export function addPersonWatch(store: CrosslineStore, workspaceId: string, owner
   return watch;
 }
 
-/** A run's bookkeeping, kept by code (§17.2): runs, found, surfaced, cost in weighted tokens, when. */
-export function noteWatchRun(store: CrosslineStore, workspaceId: string, id: string, run: { found: number; surfaced: number; cost: number; at: string }): StoredWatch | undefined {
-  return updateWatch(store, workspaceId, id, (watch) => ({ ...watch, stats: { ...watch.stats, runs: watch.stats.runs + 1, found: watch.stats.found + run.found,
-    surfaced: watch.stats.surfaced + run.surfaced, cost: watch.stats.cost + run.cost, lastRunAt: run.at } }));
+/**
+ * A run's bookkeeping, kept by code (§17.2): runs, found, surfaced, cost in weighted tokens, when; then the reading's call on the watch
+ * (`afterRun`: its next check, a stage, an ending). An ending is told in the bell list like anything the system did, restorable from settings.
+ */
+export function noteWatchRun(store: CrosslineStore, workspaceId: string, id: string,
+  run: { found: number; surfaced: number; cost: number; at: string; next?: WatchNext | undefined }): StoredWatch | undefined {
+  const next = updateWatch(store, workspaceId, id, (watch) => afterRun({ ...watch, stats: { ...watch.stats, runs: watch.stats.runs + 1, found: watch.stats.found + run.found,
+    surfaced: watch.stats.surfaced + run.surfaced, cost: watch.stats.cost + run.cost, lastRunAt: run.at } }, run.next, run.at));
+  if (next?.state === "concluded") store.appendEvent({ ownerId: ownerOf(store, workspaceId), workspaceId, idempotencyKey: `opportunity.watch.state:${id}:${run.at}`,
+    type: "opportunity.changed", entityId: id, payload: { watchId: id, lineId: next.lineId, state: "concluded", change: "watch_state", by: next.conclusion?.by ?? "result",
+      conclusion: next.conclusion?.text ?? "" } });
+  return next;
 }
 
 /** The yield rule (§17.4): watches retired now, by the system; listed in the settings table, restorable. */

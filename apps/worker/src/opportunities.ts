@@ -4,7 +4,7 @@ import {
   aiDeadlines, aiDeadlinesUrl, boardUrl, carriesPersonData, ccfddlDeadlines, checkReadItem, dayInZone, derivePurpose, devpostHackathons, fitOf, holdBack,
   keepWatchProposals, offerPushable, opportunityFromListed, opportunityFromRead, parsePostings, phishingSigns, readItemUnusable, readerPerson, scoutDirections,
   stageConflict, tFor, validateOpportunityReading, verdictFromFit,
-  validateWatchProposals, watchDue, watchFromProposal, watchPurpose, watchYield, CLASSIFICATION_INSTRUCTIONS, classifyFind, opportunityTypeOf, primaryLineOf,
+  validateWatchProposals, watchDue, watchFromProposal, watchPurpose, watchYield, mergeWatchNext, WATCH_NEXT_SCHEMA, type WatchNext, CLASSIFICATION_INSTRUCTIONS, classifyFind, opportunityTypeOf, primaryLineOf,
   parseTopicPlan, type Classified, type LineBrief, type RawClassification,
   type Feasibility, type NeedSource, type Opportunity, type OpportunityFit, type ReadItem, type ReadingAnswer, type StoredWatch, type WatchTarget, type WatchesAnswer,
   type WatchesContext,
@@ -39,6 +39,14 @@ export const MAIL_CANDIDATES_SETTING = "opportunity.mailCandidates";
 export type MailCandidate = { key: string; lineId: string; subject: string; from: string; text: string; url: string; at: string };
 
 const READ_AGAIN_DAYS = 30;
+/**
+ * The reader's schema for a watch's run: the opportunity reading plus `next`, the model's call on the watch itself — when to look again,
+ * a stage result, or that the matter ended (2026-12-01, `afterRun`).
+ */
+const WATCH_READING_SCHEMA = { ...OPPORTUNITY_READING_SCHEMA, required: [...OPPORTUNITY_READING_SCHEMA.required, "next"],
+  properties: { ...OPPORTUNITY_READING_SCHEMA.properties, next: WATCH_NEXT_SCHEMA } } as const;
+type WatchReading = ReadingAnswer & { next?: WatchNext | undefined };
+const nextOf = (answer: WatchReading): WatchNext[] => answer.next && typeof answer.next.days === "number" ? [answer.next] : [];
 const PAGE_CHARS = 12_000;
 /** A deadline list's entry matched the watch's own query by code: the watch's line at this confidence (§18), no model asked. */
 const LISTED_CONFIDENCE = 0.8;
@@ -356,6 +364,11 @@ export async function runWatch(store: CrosslineStore, workspaceId: string, watch
     }
   };
   const meta = { lineId: watch.lineId, needId: watch.id, foundAt: now.toISOString(), idOf };
+  const nexts: WatchNext[] = [];
+  // Whether every search of the last run came back with the pages it had the run before: context for the reader's cadence.
+  const sameKey = `${watch.id}|search-same`;
+  const lastResultsSame = seen[sameKey] === "1";
+  let searchesSame: boolean | undefined;
   const pages: Page[] = [];
   const hashes = new Map<string, string>();
   const searches: Array<{ query: string; via: NeedSource["kind"] }> = [];
@@ -430,9 +443,10 @@ export async function runWatch(store: CrosslineStore, workspaceId: string, watch
   await withUsagePurpose(watchPurpose(watch), async () => {
     if (pages.length) {
       modelCalls += Math.ceil(pages.length / PAGES_PER_CALL);
-      const read = await readPages(store, workspaceId, watch, pages, deps, now);
+      const read = await readPages(store, workspaceId, watch, pages, deps, now, lastResultsSame);
       if ("blocked" in read) blocked = read.blocked;
       else {
+        nexts.push(...read.next);
         for (const { item, via, text, viaLine } of read.items) {
           await keep(opportunityFromRead(item, { ...meta, foundVia: via }), item.eligibility, rawOf(item), text, via === "mail" ? viaLine ?? null : watch.lineId, fitOf(item.fit));
         }
@@ -443,8 +457,12 @@ export async function runWatch(store: CrosslineStore, workspaceId: string, watch
     for (const search of searches.slice(0, SEARCHES_PER_RUN)) {
       if (blocked) break;
       modelCalls += 1;
-      const result = await searchWeb(store, workspaceId, watch, search.query, deps, now, http);
+      const searchKey = `${watch.id}|search:${search.query}`;
+      const result = await searchWeb(store, workspaceId, watch, search.query, deps, now, http, seen[searchKey], lastResultsSame);
       if ("blocked" in result) { blocked = result.blocked; break; }
+      nexts.push(...result.next);
+      seen[searchKey] = result.digest;
+      searchesSame = (searchesSame ?? true) && result.same;
       for (const { item } of result.items) {
         if (!unseen(item.url)) continue;
         seen[seenKey(item.url)] = now.toISOString();
@@ -452,14 +470,19 @@ export async function runWatch(store: CrosslineStore, workspaceId: string, watch
       }
     }
   });
+  if (searchesSame !== undefined) seen[sameKey] = searchesSame ? "1" : "";
   store.setSetting(workspaceId, WATCH_SEEN_SETTING, JSON.stringify(Object.fromEntries(Object.entries(seen).slice(-3000))));
   const cost = (deps.costSince ?? ledgerCost)(store, workspaceId, watchPurpose(watch), startedAt);
   // A run the runtime stopped is not counted as one: the next tick tries again, and nothing was learned about the watch.
-  if (!blocked) noteWatchRun(store, workspaceId, watch.id, { found, surfaced, cost, at: now.toISOString() });
+  // The reading's call on the watch (cadence, a stage, an ending) goes with the run's bookkeeping; a run with no model call keeps its cadence.
+  if (!blocked) noteWatchRun(store, workspaceId, watch.id, { found, surfaced, cost, at: now.toISOString(), next: mergeWatchNext(nexts) });
   return { found, fresh, surfaced, modelCalls, ...(blocked ? { blocked } : {}) };
 }
 
-const watchBrief = (watch: StoredWatch) => ({ title: watch.title, line: watch.lineId, why: watch.why, judge: watch.judge, query: watch.query });
+/** The watch as the reader sees it; `next: true` asks it to judge the watch itself too (cadence, stage, ending; 2026-12-01). */
+const watchBrief = (watch: StoredWatch, lastResultsSame = false) => ({ title: watch.title, line: watch.lineId, why: watch.why, judge: watch.judge, query: watch.query,
+  next: true, cadence: { everyDays: watch.everyDays, reason: watch.cadenceReason ?? "" }, notes: watch.notes ?? [], lastResultsSame,
+  ...(watch.cycle ? { cycle: { opens: watch.cycle.opens ?? "", closes: watch.cycle.closes ?? "" } } : {}), ...(watch.prepStartsOn ? { prepStartsOn: watch.prepStartsOn } : {}) });
 /** The person as the reader judges fit against: confirmed profile facts (no identifiers) and what every active watch is looking for. */
 const personFor = (store: CrosslineStore, workspaceId: string) => readerPerson(store.listProfileFacts(workspaceId), readWatchList(store, workspaceId));
 /** The classifier's part of a read item (§18). */
@@ -472,23 +495,25 @@ const rawOf = (item: ReadItem): Partial<RawClassification> => ({ type: item.type
 export const PAGES_PER_CALL = 1;
 
 /** Found pages read by the reader, one call per `PAGES_PER_CALL` pages; every item checked against its own page's text by code. */
-async function readPages(store: CrosslineStore, workspaceId: string, watch: StoredWatch, pages: Page[], deps: Clients, now: Date)
-  : Promise<{ items: Array<{ item: ReadItem; via: NeedSource["kind"]; text: string; viaLine?: string | undefined }> } | { blocked: string }> {
+async function readPages(store: CrosslineStore, workspaceId: string, watch: StoredWatch, pages: Page[], deps: Clients, now: Date, lastResultsSame = false)
+  : Promise<{ items: Array<{ item: ReadItem; via: NeedSource["kind"]; text: string; viaLine?: string | undefined }>; next: WatchNext[] } | { blocked: string }> {
   const client = deps.client();
   if (!client) return { blocked: "CODEX_SUPERVISOR_UNAVAILABLE" };
   const out: Array<{ item: ReadItem; via: NeedSource["kind"]; text: string; viaLine?: string | undefined }> = [];
+  const next: WatchNext[] = [];
   const lines = briefForModel(lineBriefs(store, workspaceId));
   for (let start = 0; start < pages.length; start += PAGES_PER_CALL) {
     const batch = pages.slice(start, start + PAGES_PER_CALL);
     const texts = new Map(batch.map((page) => [page.pageId, page.text]));
     const input = { version: "crossline.opportunity-reading.v4", today: todayFor(store, workspaceId, now), timeZone: zoneOf(store, workspaceId),
-      watch: watchBrief(watch), person: personFor(store, workspaceId), lines, pages: batch.map(({ pageId, url, text }) => ({ pageId, url, text })) };
-    const result = await runCodexSkill<ReadingAnswer>(client, input, {
-      skillName: OPPORTUNITY_READER, cwd: deps.cwd, developerInstructions: READER_INSTRUCTIONS, outputSchema: OPPORTUNITY_READING_SCHEMA, prepareInput: () => input,
-      validateOutput: (output) => validateOpportunityReading(output, texts), softAccept: (_rejection, output) => output as ReadingAnswer,
+      watch: watchBrief(watch, lastResultsSame), person: personFor(store, workspaceId), lines, pages: batch.map(({ pageId, url, text }) => ({ pageId, url, text })) };
+    const result = await runCodexSkill<WatchReading>(client, input, {
+      skillName: OPPORTUNITY_READER, cwd: deps.cwd, developerInstructions: READER_INSTRUCTIONS, outputSchema: WATCH_READING_SCHEMA, prepareInput: () => input,
+      validateOutput: (output) => ({ ...validateOpportunityReading(output, texts), next: (output as WatchReading).next }), softAccept: (_rejection, output) => output as WatchReading,
       onAudit: () => {}, timeoutMs: 60 * 60_000
     });
     if (!result.ok) return { blocked: result.blocker.code };
+    next.push(...nextOf(result.output));
     for (const raw of result.output.items) {
       const page = batch.find((item) => item.pageId === raw.pageId);
       if (!page) continue;
@@ -500,7 +525,7 @@ async function readPages(store: CrosslineStore, workspaceId: string, watch: Stor
       out.push({ item: checked.item, via: page.via, text: page.text, ...(page.viaLine ? { viaLine: page.viaLine } : {}) });
     }
   }
-  return { items: out };
+  return { items: out, next };
 }
 
 /** The person's name and email as recorded (confirmed only): what no model-named address may carry. */
@@ -520,21 +545,26 @@ function pageTitle(claimed: string, html: string, text: string): string {
 }
 
 /** A search: the reader searches the open web; each page it names is opened here and its quotes checked against what it says. */
-async function searchWeb(store: CrosslineStore, workspaceId: string, watch: StoredWatch, query: string, deps: Clients, now: Date, http: SafeGetDeps)
-  : Promise<{ items: Array<{ item: ReadItem }> } | { blocked: string }> {
+async function searchWeb(store: CrosslineStore, workspaceId: string, watch: StoredWatch, query: string, deps: Clients, now: Date, http: SafeGetDeps,
+  lastDigest?: string, lastResultsSame = false)
+  : Promise<{ items: Array<{ item: ReadItem }>; next: WatchNext[]; digest: string; same: boolean } | { blocked: string }> {
   const client = deps.client();
   if (!client) return { blocked: "CODEX_SUPERVISOR_UNAVAILABLE" };
   const web = (deps.webBlocker ?? webResearchBlocker)();
   if (web) return { blocked: web.code };
   const input = { version: "crossline.opportunity-reading.v4", today: todayFor(store, workspaceId, now), timeZone: zoneOf(store, workspaceId),
-    watch: watchBrief(watch), person: personFor(store, workspaceId), lines: briefForModel(lineBriefs(store, workspaceId)), search: { query }, pages: [] as Page[] };
-  const result = await runCodexSkill<ReadingAnswer>(client, input, {
-    skillName: OPPORTUNITY_READER, cwd: deps.cwd, developerInstructions: SEARCH_INSTRUCTIONS, outputSchema: OPPORTUNITY_READING_SCHEMA, prepareInput: () => input,
+    watch: watchBrief(watch, lastResultsSame), person: personFor(store, workspaceId), lines: briefForModel(lineBriefs(store, workspaceId)), search: { query }, pages: [] as Page[] };
+  const result = await runCodexSkill<WatchReading>(client, input, {
+    skillName: OPPORTUNITY_READER, cwd: deps.cwd, developerInstructions: SEARCH_INSTRUCTIONS, outputSchema: WATCH_READING_SCHEMA, prepareInput: () => input,
     // The input carries the person's confirmed facts (`person`, for the fit), so the search is `web_research`'s separate scout run, never the
     // hosted search on this thread (review of 2026-11-25; docs/plans/harness-1125.md §12).
-    webResearch: true, validateOutput: (output) => output as ReadingAnswer, onAudit: () => {}, timeoutMs: 60 * 60_000
+    webResearch: true, validateOutput: (output) => output as WatchReading, onAudit: () => {}, timeoutMs: 60 * 60_000
   });
   if (!result.ok) return { blocked: result.blocker.code };
+  const next = nextOf(result.output);
+  // The same pages as the last run's search (2026-12-01): nothing new to open or read again; the reader is told, for its cadence.
+  const digest = hash([...new Set(result.output.items.map((item) => item.url))].sort().join("\n"));
+  if (lastDigest === digest) return { items: [], next, digest, same: true };
   const items: Array<{ item: ReadItem }> = [];
   const identifiers = personIdentifiers(store, workspaceId);
   const reread: Page[] = [];
@@ -560,8 +590,9 @@ async function searchWeb(store: CrosslineStore, workspaceId: string, watch: Stor
     const again = await readPages(store, workspaceId, watch, reread, deps, now);
     if ("blocked" in again) return again;
     items.push(...again.items.map(({ item }) => ({ item })));
+    next.push(...again.next);
   }
-  return { items };
+  return { items, next, digest, same: false };
 }
 
 /** A mail the triage marked as an opportunity, kept for the next run of an active watch of its line (the line the triage gave). */

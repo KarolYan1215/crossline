@@ -565,14 +565,18 @@ export function loadOpportunityWeek(ctx: AccessContext, now = new Date()): Oppor
 
 export type WatchRow = { id: string; lineId: string; title: string; why: string; query: string; judge: string; where: string; origin: StoredWatch["origin"];
   explore: boolean; state: StoredWatch["state"]; everyDays: number; runs: number; surfaced: number; yield: number; cost: number;
-  lastRunAt?: string; lastYieldAt?: string; retiredBy?: "person" | "system" };
+  lastRunAt?: string; lastYieldAt?: string; retiredBy?: "person" | "system";
+  /** A concluded watch (2026-12-01): who ended it and why; `nextCheckAt` and `cadenceReason` the model's schedule for an active one. */
+  conclusion?: { by: "result" | "deadline" | "person"; text: string }; nextCheckAt?: string; cadenceReason?: string };
 
 function watchRow(watch: StoredWatch, t: ReturnType<typeof tFor>): WatchRow {
   return { id: watch.id, lineId: watch.lineId, title: watch.title, why: watch.why, query: watch.query, judge: watch.judge, where: whereOf(watch, t), origin: watch.origin,
     explore: watch.explore, state: watch.state, everyDays: watch.everyDays, runs: watch.stats.runs, surfaced: watch.stats.surfaced,
     yield: Math.round(watchYield(watch.stats) * 100) / 100, cost: Math.round(watch.stats.cost),
     ...(watch.stats.lastRunAt ? { lastRunAt: watch.stats.lastRunAt } : {}), ...(watch.stats.lastYieldAt ? { lastYieldAt: watch.stats.lastYieldAt } : {}),
-    ...(watch.retiredBy ? { retiredBy: watch.retiredBy } : {}) };
+    ...(watch.retiredBy ? { retiredBy: watch.retiredBy } : {}),
+    ...(watch.state === "concluded" && watch.conclusion ? { conclusion: { by: watch.conclusion.by, text: watch.conclusion.text } } : {}),
+    ...(watch.nextCheckAt ? { nextCheckAt: watch.nextCheckAt } : {}), ...(watch.cadenceReason && watch.cadenceReason !== "-" ? { cadenceReason: watch.cadenceReason } : {}) };
 }
 
 /** Each line's watches for its card (active, paused, proposed; retired ones are in settings). Empty outside the owner's workspace. */
@@ -581,7 +585,7 @@ export function loadLineWatches(ctx: AccessContext): Record<string, WatchRow[]> 
   const t = tFor(localeFor(ctx));
   const out: Record<string, WatchRow[]> = {};
   for (const watch of readWatchList(getStore(), ctx.workspaceId)) {
-    if (watch.state === "retired" || (watch.state === "proposed" && (watch.explore || watch.origin === "scout"))) continue;
+    if (watch.state === "retired" || watch.state === "concluded" || (watch.state === "proposed" && (watch.explore || watch.origin === "scout"))) continue;
     (out[watch.lineId] ??= []).push(watchRow(watch, t));
   }
   return out;
@@ -605,8 +609,9 @@ export function loadOpportunitySettings(ctx: AccessContext, now = new Date()): O
   const scout = readScoutStats(store.getSetting(ctx.workspaceId, SCOUT_STATS_SETTING));
   const tuning = readWatchTuning(store, ctx.workspaceId);
   return {
-    watches: list.filter((watch) => watch.state !== "retired").map((watch) => watchRow(watch, t)),
-    retired: list.filter((watch) => watch.state === "retired").map((watch) => watchRow(watch, t)),
+    watches: list.filter((watch) => watch.state !== "retired" && watch.state !== "concluded").map((watch) => watchRow(watch, t)),
+    // Ended ones with the switched-off ones: both restorable, a concluded one shows why it ended.
+    retired: list.filter((watch) => watch.state === "retired" || watch.state === "concluded").map((watch) => watchRow(watch, t)),
     weekCost: Math.round(week.total), exploreShare: Math.round(week.share * 100) / 100,
     scout: { runs: scout.runs, cost: Math.round(scout.cost), ...(scout.lastRunAt ? { lastRunAt: scout.lastRunAt } : {}) },
     less: lessLog(store, ctx.workspaceId).slice(-30).reverse().map((entry) => lessRow(entry, t)),
@@ -659,9 +664,10 @@ export function changeWatch(ctx: AccessContext, id: string, body: Record<string,
     return decideWatch(store, ctx.workspaceId, ctx.principalId, id, decision, now, text(body.note, 200) ?? "") ? { ok: true } : NOT_FOUND;
   }
   if (action === "state") {
-    const state = body.state === "active" || body.state === "paused" || body.state === "retired" ? body.state : undefined;
+    // `concluded`: the person's 「不用了」 (2026-12-01), the matter is over for them.
+    const state = body.state === "active" || body.state === "paused" || body.state === "retired" || body.state === "concluded" ? body.state : undefined;
     if (!state) return { ok: false, code: "OPPORTUNITY_WATCH_ACTION_UNKNOWN" };
-    return setWatchState(store, ctx.workspaceId, ctx.principalId, id, state, now) ? { ok: true } : NOT_FOUND;
+    return setWatchState(store, ctx.workspaceId, ctx.principalId, id, state, now, text(body.note, 200) ?? "") ? { ok: true } : NOT_FOUND;
   }
   if (action === "edit") {
     const edit: WatchEdit = {};

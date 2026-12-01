@@ -311,12 +311,13 @@ export function scriptedRuntime(skillNames: string[], respond: (prompt: string, 
       queueMicrotask(() => rpc.receiveLine(JSON.stringify({ id: request.id, error: { code: -32000, message: "runtime is shutting down" } })));
       return;
     }
-    if (request.method === "thread/start") latestThread = `thread-${(threads += 1)}`;
+    // A fork (a run of a `cacheGroup` after its first) is a fresh thread here, as a start is.
+    if (request.method === "thread/start" || request.method === "thread/fork") latestThread = `thread-${(threads += 1)}`;
     const result = request.method === "skills/list"
       ? { data: [{ cwd: "C:\repo", errors: [], skills: [...new Set(skillNames.map(skillBase))].map((name) => ({ name, path: `C:\skill\${name}\SKILL.md`, enabled: true })) }] }
       : request.method === "account/read" ? { account: { type: "chatgpt" } }
       : request.method === "config/read" ? { config: {} }
-      : request.method === "thread/start"
+      : request.method === "thread/start" || request.method === "thread/fork"
         ? { thread: { id: latestThread }, approvalPolicy: "untrusted", sandbox: { type: "readOnly" }, instructionSources: [] }
         : { turn: { id: `turn-${turns + 1}`, status: "inProgress" } };
     queueMicrotask(() => rpc.receiveLine(JSON.stringify({ id: request.id, result })));

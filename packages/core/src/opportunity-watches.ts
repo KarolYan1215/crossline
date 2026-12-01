@@ -44,6 +44,14 @@ export type StoredWatch = Watch & {
   radiusMinutes?: number | undefined;
   /** For a cycle: the day preparation has to start, said in the morning brief that day. */
   prepStartsOn?: string | undefined;
+  /** Why the model chose `everyDays` (2026-12-01); absent on a watch from before, which then runs weekly at most often. */
+  cadenceReason?: string | undefined;
+  /** When the next run is due, set after each run (`afterRun`); absent: `lastRunAt` plus `cadenceDays`. */
+  nextCheckAt?: string | undefined;
+  /** What earlier runs learned that does not end the matter (a stage result: shortlisted, round one done), newest last; the reader sees it. */
+  notes?: string[] | undefined;
+  /** Why a `concluded` watch ended and who ended it. */
+  conclusion?: { by: "result" | "deadline" | "person"; text: string; at: string } | undefined;
 };
 
 export type WatchTuning = {
@@ -185,7 +193,7 @@ const TARGET_VARIANTS = [
 export const OPPORTUNITY_WATCHES_SCHEMA = {
   type: "object", additionalProperties: false, required: ["watches", "blocked"], properties: {
     watches: { type: "array", maxItems: 10, items: { type: "object", additionalProperties: false,
-      required: ["key", "title", "why", "factIds", "milestoneIds", "query", "judge", "tools", "targets", "everyDays", "horizonDays", "leadDays", "cycle", "prescreen"],
+      required: ["key", "title", "why", "factIds", "milestoneIds", "query", "judge", "tools", "targets", "everyDays", "cadenceReason", "horizonDays", "leadDays", "cycle", "prescreen"],
       properties: {
         key: { type: "string", minLength: 2, maxLength: 60 },
         title: { type: "string", minLength: 2, maxLength: 80 },
@@ -196,7 +204,8 @@ export const OPPORTUNITY_WATCHES_SCHEMA = {
         judge: { type: "string", minLength: 4, maxLength: 1600 },
         tools: { type: "array", minItems: 1, maxItems: WATCH_TOOLS.length, items: { type: "string", enum: [...WATCH_TOOLS] } },
         targets: { type: "array", maxItems: 12, items: { anyOf: TARGET_VARIANTS } },
-        everyDays: { type: "integer", minimum: 1, maximum: 90 },
+        everyDays: { type: "integer", minimum: 1, maximum: 60 },
+        cadenceReason: { type: "string", maxLength: 300 },
         horizonDays: { type: "integer", minimum: 7, maximum: 540 },
         leadDays: { type: "integer", minimum: 0, maximum: 365 },
         cycle: { type: "object", additionalProperties: false, required: ["opensMonth", "closesMonth", "basis", "sourceUrl"], properties: {
@@ -207,7 +216,7 @@ export const OPPORTUNITY_WATCHES_SCHEMA = {
 
 export type ProposedWatch = {
   key: string; title: string; why: string; factIds: string[]; milestoneIds: string[]; query: string; judge: string; tools: WatchTool[];
-  targets: Array<Exclude<WatchTarget, { tool: "site_read" }>>; everyDays: number; horizonDays: number; leadDays: number;
+  targets: Array<Exclude<WatchTarget, { tool: "site_read" }>>; everyDays: number; cadenceReason?: string | undefined; horizonDays: number; leadDays: number;
   cycle: { opensMonth: number; closesMonth: number; basis: string; sourceUrl: string }; prescreen: string[];
 };
 export type WatchesAnswer = { watches: ProposedWatch[]; blocked: string };
@@ -269,7 +278,8 @@ export function watchFromProposal(lineId: string, proposal: ProposedWatch, today
   const id = origin === "scout" ? `explore:${lineId}:${proposal.key.toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 60)}` : derivedWatchId(lineId, proposal.key);
   return {
     id, lineId, title: proposal.title, why: proposal.why, origin, basis: { factIds: proposal.factIds, milestoneIds: proposal.milestoneIds, opportunityIds: [] },
-    query: proposal.query, tools: proposal.tools, targets: proposal.targets, judge: proposal.judge, explore, everyDays: proposal.everyDays,
+    query: proposal.query, tools: proposal.tools, targets: proposal.targets, judge: proposal.judge, explore,
+    everyDays: Math.min(CADENCE_MAX_DAYS, Math.max(CADENCE_MIN_DAYS, Math.round(proposal.everyDays))), cadenceReason: proposal.cadenceReason?.trim() || "-",
     horizonDays: proposal.horizonDays,
     ...(isCycle && need.window ? { cycle: { opens: need.window.opens, closes: need.window.closes, sourceUrl: need.window.sourceUrl ?? "", confirmedAt: now } } : {}),
     state: "proposed", stats: emptyStats(), createdAt: now, updatedAt: now, leadDays: proposal.leadDays, prescreen: proposal.prescreen, weight: 1, strictness: 0,
@@ -301,17 +311,18 @@ export function mergeWatches(kept: StoredWatch[], lineId: string, fresh: StoredW
   const freshById = new Map(fresh.map((watch) => [watch.id, watch]));
   const out = line.flatMap((watch): StoredWatch[] => {
     const next = freshById.get(watch.id);
-    if (watch.origin === "person" || watch.origin === "scout" || watch.state === "retired") return [watch];
+    if (watch.origin === "person" || watch.origin === "scout" || watch.state === "retired" || watch.state === "concluded") return [watch];
     if (watch.state === "active" || watch.state === "paused") {
       return [next ? { ...next, origin: watch.origin === "migrated" ? "migrated" : next.origin, state: watch.state, stats: watch.stats, createdAt: watch.createdAt,
         weight: watch.weight, strictness: watch.strictness, ...(watch.radiusMinutes ? { radiusMinutes: watch.radiusMinutes } : {}),
-        everyDays: Math.max(next.everyDays, watch.everyDays), prescreen: [...new Set([...next.prescreen, ...watch.prescreen])],
-        ...(watch.decidedAt ? { decidedAt: watch.decidedAt } : {}) } : watch];
+        // The new reading's cadence, except that 「少来」 (strictness) set a floor; the next check follows from the last run and it.
+        everyDays: watch.strictness > 0 ? Math.max(next.everyDays, watch.everyDays) : next.everyDays, prescreen: [...new Set([...next.prescreen, ...watch.prescreen])],
+        ...(watch.notes ? { notes: watch.notes } : {}), ...(watch.decidedAt ? { decidedAt: watch.decidedAt } : {}) } : watch];
     }
     return next ? [next] : [];
   });
   const known = new Set(out.map((watch) => watch.id));
-  const retiredTitles = [...line.filter((watch) => watch.state === "retired").map((watch) => watch.title), ...done];
+  const retiredTitles = [...line.filter((watch) => watch.state === "retired" || watch.state === "concluded").map((watch) => watch.title), ...done];
   const added = fresh.filter((watch) => !known.has(watch.id)
     && !retiredTitles.some((title) => titleSimilarity(title, watch.title) >= DUPLICATE_SIMILARITY)
     && !out.some((other) => titleSimilarity(other.title, watch.title) >= DUPLICATE_SIMILARITY));
@@ -320,9 +331,49 @@ export function mergeWatches(kept: StoredWatch[], lineId: string, fresh: StoredW
 
 // ── Running ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Active and its period passed since the last run (or never run). */
+export const CADENCE_MIN_DAYS = 1;
+export const CADENCE_MAX_DAYS = 60;
+/** A watch from before 2026-12-01 (no `cadenceReason`) runs weekly at most often until a run's reading sets its cadence; migrated needs said daily. */
+export const LEGACY_CADENCE_DAYS = 7;
+export const cadenceDays = (watch: Pick<StoredWatch, "everyDays" | "cadenceReason">) =>
+  watch.cadenceReason ? watch.everyDays : Math.max(watch.everyDays, LEGACY_CADENCE_DAYS);
+
+/** Active and its next check reached (or never run). */
 export const watchDue = (watch: StoredWatch, now: Date) => watch.state === "active"
-  && (!watch.stats.lastRunAt || now.getTime() - Date.parse(watch.stats.lastRunAt) >= watch.everyDays * DAY - 3_600_000);
+  && (watch.nextCheckAt ? now.getTime() >= Date.parse(watch.nextCheckAt) - 3_600_000
+    : !watch.stats.lastRunAt || now.getTime() - Date.parse(watch.stats.lastRunAt) >= cadenceDays(watch) * DAY - 3_600_000);
+
+/** What a run's reading says about the watch itself (`WATCH_NEXT_SCHEMA`): when to look again and why, a stage result, or that it ended. */
+export type WatchNext = { days: number; reason: string; stage: string; ended: "" | "result" | "deadline"; conclusion: string };
+export const WATCH_NEXT_SCHEMA = { type: "object", additionalProperties: false, required: ["days", "reason", "stage", "ended", "conclusion"], properties: {
+  days: { type: "integer", minimum: CADENCE_MIN_DAYS, maximum: CADENCE_MAX_DAYS }, reason: { type: "string", maxLength: 300 },
+  stage: { type: "string", maxLength: 400 }, ended: { type: "string", enum: ["", "result", "deadline"] }, conclusion: { type: "string", maxLength: 400 } } } as const;
+/** Several readings of one run as one: the soonest check, every stage, the first ending. */
+export function mergeWatchNext(list: WatchNext[]): WatchNext | undefined {
+  if (!list.length) return undefined;
+  const soonest = list.reduce((best, next) => next.days < best.days ? next : best);
+  const ended = list.find((next) => next.ended);
+  return { days: soonest.days, reason: soonest.reason, stage: list.map((next) => next.stage.trim()).filter(Boolean).join("; "),
+    ended: ended?.ended ?? "", conclusion: ended?.conclusion ?? "" };
+}
+
+/**
+ * The watch after a run (2026-12-01): its cadence from the reading when there was one (else unchanged), bounded to `CADENCE_MIN_DAYS`–
+ * `CADENCE_MAX_DAYS` and never under a 「少来」 floor, the next check no later than a known date of its own (a cycle opening or closing,
+ * the day preparation starts) so it tightens near a deadline; a stage result appended to its notes; an ending makes it `concluded`.
+ */
+export function afterRun(watch: StoredWatch, next: WatchNext | undefined, at: string): StoredWatch {
+  const floor = watch.strictness > 0 ? watch.everyDays : CADENCE_MIN_DAYS;
+  const chosen = next ? Math.min(Math.max(CADENCE_MAX_DAYS, floor), Math.max(floor, Math.round(next.days))) : cadenceDays(watch);
+  const now = Date.parse(at);
+  const known = [watch.prepStartsOn, watch.cycle?.opens && `${watch.cycle.opens}-01`, watch.cycle?.closes && `${watch.cycle.closes}-01`]
+    .filter((day): day is string => Boolean(day)).map((day) => Date.parse(`${day.slice(0, 10)}T00:00:00Z`)).filter((time) => time > now + DAY);
+  const due = Math.min(now + chosen * DAY, ...known);
+  const notes = next?.stage.trim() ? [...(watch.notes ?? []), `${at.slice(0, 10)} ${next.stage.trim()}`].slice(-5) : watch.notes;
+  const base: StoredWatch = { ...watch, everyDays: chosen, ...(next ? { cadenceReason: next.reason.trim() || watch.cadenceReason || "-" } : {}),
+    nextCheckAt: new Date(due).toISOString(), ...(notes ? { notes } : {}) };
+  return next?.ended ? { ...base, state: "concluded", conclusion: { by: next.ended, text: next.conclusion.trim(), at }, updatedAt: at } : base;
+}
 
 /** What a watch's runs are attributed to in the usage ledger (`withUsagePurpose`), so its cost is counted in weighted tokens. */
 export const watchPurpose = (watch: Pick<StoredWatch, "id" | "explore">) => `opportunity:${watch.explore ? "explore" : "watch"}:${watch.id}`;
@@ -595,7 +646,7 @@ export function readScoutFile(value: unknown, lineIds: string[]): ScoutFile {
       judge: prose(value.judge) || prose(value.why), tools: tools.length ? tools : ["web_search"],
       targets: (Array.isArray(value.targets) ? value.targets : []).filter((target): target is ProposedWatch["targets"][number] =>
         Boolean(target) && typeof target === "object" && (WATCH_TOOLS as readonly string[]).includes((target as { tool?: string }).tool ?? "") && (target as { tool?: string }).tool !== "site_read"),
-      everyDays: int(value.everyDays, 1, 90, 7), horizonDays: int(value.horizonDays, 7, 540, 120), leadDays: int(value.leadDays, 0, 365, 14),
+      everyDays: int(value.everyDays, 1, 60, 7), cadenceReason: prose(value.cadenceReason) || "-", horizonDays: int(value.horizonDays, 7, 540, 120), leadDays: int(value.leadDays, 0, 365, 14),
       cycle: { opensMonth: int(cycle.opensMonth, 0, 12, 0), closesMonth: int(cycle.closesMonth, 0, 12, 0), basis: prose(cycle.basis), sourceUrl: str(cycle.sourceUrl) },
       prescreen: (Array.isArray(value.prescreen) ? value.prescreen : []).map(prose).filter(Boolean).slice(0, 8) }];
   });

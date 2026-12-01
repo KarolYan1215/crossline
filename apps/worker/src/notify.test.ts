@@ -298,3 +298,18 @@ test("new opportunities ride in the brief; one closing today is never pushed (20
   expect(planned.filter((item) => item.kind === "urgent")).toEqual([]);
   expect(planNotifications({ ...base, dueSoon: [], opportunities, clock: "10:30", quiet: { from: "10:00", to: "11:00" }, sent: new Set(["brief:2026-10-08"]) })).toEqual([]);
 });
+
+test("mail worth knowing is one line of the brief, never a message of its own (2026-12-01)", async () => {
+  expect(planNotifications({ ...base, mailToKnow: ["HW4 成绩已公布", "组会改到周四", "讲座换教室"] })[0]!.body).toContain("值得知道的邮件 3 封：组会改到周四、讲座换教室…");
+  expect(planNotifications(base)[0]!.body).not.toContain("值得知道的邮件");
+  const store = new CrosslineStore(":memory:");
+  store.setSetting("w", "mail.log", JSON.stringify([
+    { uid: 1, accountId: "a", kind: "info", notice: "know", title: "HW4 成绩已公布", why: "", at: "2026-10-08T02:00:00.000Z" },
+    { uid: 2, accountId: "a", kind: "info", notice: "log", title: "新的登录", why: "", at: "2026-10-08T02:00:00.000Z" },
+    { uid: 3, accountId: "a", kind: "info", notice: "know", title: "上周的成绩", why: "", at: "2026-10-01T02:00:00.000Z" }]));
+  const shown: string[] = [];
+  await notifyPass(store, "w", new Date("2026-10-08T14:05:00.000Z"), async (_title, body) => { shown.push(body); return true; });
+  expect(shown[0]).toContain("值得知道的邮件 1 封：HW4 成绩已公布");
+  expect(shown.join("\n")).not.toContain("新的登录");
+  store.close();
+});
