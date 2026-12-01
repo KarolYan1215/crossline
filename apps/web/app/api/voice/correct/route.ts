@@ -3,7 +3,7 @@ import { isCrossSiteWrite } from "../../../../lib/same-origin";
 import { serviceProxy } from "../../../../lib/service-proxy";
 import { voicePreferences } from "../../../../lib/voice";
 
-/** The correction of dictated text (Skill `crossline-dictation-corrector`); turned off in Settings → 通用, the text comes back as heard. */
+/** The correction of dictated text (Skill `crossline-dictation-corrector`); turned off in Settings → 账户与设备, the text comes back as heard. */
 export async function POST(request: Request) {
   if (isCrossSiteWrite(request)) return Response.json({ ok: false, code: "REQUEST_FORBIDDEN" }, { status: 403 });
   const access = await resolveAccessContext(request);

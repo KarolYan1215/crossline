@@ -50,6 +50,11 @@ export const RULE_SPEC = {
     what: "stageConflict: a full-time job while every watch of the line looks for internships, which the reader did not call wrong_stage.",
     readers: "Nobody acts on it: the reader's stageFit stands; the line is for the consistency review.",
     retire: "30 days of rule-fired lines show the reader's call agrees with what the person kept or dismissed; then delete stageConflict and INTERN." },
+  // ── form-fill.ts (2026-12-01: two names on the 代填隐私卡) ──
+  "form.name-language": { file: `${CORE}/form-fill.ts`, kind: "semantic", mode: "enforce",
+    what: "fieldSlot: a field label asking for the name in Chinese (中文姓名/Chinese name) or in English (英文名/拼音名/English name) maps to name_zh / name_en.",
+    readers: "The form engine's fill of a name field; judgeAction lets any name slot fill a name field.",
+    retire: "crossline-form-filler proposes name_zh / name_en itself on every such field (its slot is what judgeAction checks), so the label table is no longer consulted for names." },
   // ── completion.ts ────────────────────────────────────────────────────────────────────────────────────────────────────
   "completion.legacy-title": { file: `${CORE}/completion.ts`, kind: "semantic", mode: "fallback",
     what: "completionRule's title words (考试/提交/探索/撰写…) for a task with no `payload.completion` from the model.",

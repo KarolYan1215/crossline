@@ -61,6 +61,7 @@ Crossline 照此做了取舍：
   - 本人在设置里打开「录音在服务器转写」之前，上传一律拒绝。
   - 单个文件不超过 300 MB，每天合计不超过 3 GB。
   - 文件边收边写盘，不在内存里攒着，存进数据目录的 `recordings/inbox/<workspace>/`。
+  - **网页上传**（2026-12-01）：录音卡里的「从这台设备上传录音」一次可选多段，逐段发到同一个地址，用登录会话代替令牌（请求里带了 `Authorization` 就只看令牌）。同意、大小上限、去重、收件箱都一样。iPhone 上先在语音备忘录里「共享 → 存储到文件」，再从网页选。一步一步的教程见 [recordings-iphone.md](recordings-iphone.md)。
 - **容器**：`crossline-transcriber`，由 `deploy/server/run.sh` 在 app.env 里 `CROSSLINE_SERVER_TRANSCRIBE=1`、主机内存 3.2 GB 以上时启动。
   - 资源：1 个 CPU，内存上限 650 MB，**没有网络**；只挂载数据卷和只读的模型目录。
   - 模型：第一次部署时从 Hugging Face 下载，可用 `CROSSLINE_HF_BASE` 换成镜像。两个文件按写死的 sha256 校验，不符就删除，容器也不启动。

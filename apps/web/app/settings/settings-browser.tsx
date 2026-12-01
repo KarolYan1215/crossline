@@ -1,15 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BarChart3, Bell, BookOpen, Bot, CalendarDays, ClipboardList, Layers, Mic, Search, Settings2, ShieldCheck, UserRound, Zap, type LucideIcon } from "lucide-react";
+import { Bell, CalendarDays, ClipboardList, Search, Settings2, SlidersHorizontal, UserRound, type LucideIcon } from "lucide-react";
 import { useT } from "../locale-context";
 import { ResizeSeam } from "../ui/layout-sync";
 
 export type SettingsSection = { id: string; label: string; alerts?: number; parts?: Array<{ id: string; label: string }> };
 
-/** Each module's icon, by its id. */
-const ICONS: Record<string, LucideIcon> = { general: Settings2, calendar: CalendarDays, notify: Bell, automation: Bot, background: Layers,
-  personal: UserRound, apply: ClipboardList, skills: BookOpen, privacy: ShieldCheck, energy: Zap, recordings: Mic, usage: BarChart3 };
+/** Each group's icon, by its id (five groups since 2026-12-01). */
+const ICONS: Record<string, LucideIcon> = { account: UserRound, connect: CalendarDays, remind: Bell, apply: ClipboardList, advanced: SlidersHorizontal };
 const ICON = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 /** The event that opens a module or lands on a card from elsewhere on the page (`openSetting`). */
@@ -22,12 +21,22 @@ export function openSetting(id: string) {
 
 /** What a search reads in each card: its names and the lines that say what each setting does, not every word inside it. */
 const SEARCHED = "h2,h3,h4,header,summary,legend,label,.st-row-label,.st-search-text";
-/** The cards a search shows or hides: every card of a module, the module's own loose rows when it has no card grid. */
+/**
+ * The cards a search shows or hides: every card of a module, the module's own loose rows when it has no card grid, and the same inside
+ * each of its parts (`.st-group`, a <details> under 高级), whose own title is not a card.
+ */
 const unitsOf = (section: Element): HTMLElement[] => {
-  const grids = [...section.querySelectorAll<HTMLElement>(":scope > .st-modules, :scope > .st-section-cards, :scope > div > .st-modules")];
-  const loose = [...section.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child.tagName !== "H2"
-    && !grids.includes(child) && !grids.some((grid) => child.contains(grid)));
-  return [...grids.flatMap((grid) => [...grid.children].filter((child): child is HTMLElement => child instanceof HTMLElement)), ...loose];
+  const groups = [...section.querySelectorAll<HTMLElement>(":scope > .st-group")];
+  const grids = [...section.querySelectorAll<HTMLElement>(":scope > .st-modules, :scope > .st-section-cards, :scope > div:not(.st-group) > .st-modules")];
+  const loose = [...section.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child.tagName !== "H2" && child.tagName !== "SUMMARY"
+    && !child.classList.contains("st-group") && !child.classList.contains("st-group-title") && !grids.includes(child) && !grids.some((grid) => child.contains(grid)));
+  return [...groups.flatMap(unitsOf), ...grids.flatMap((grid) => [...grid.children].filter((child): child is HTMLElement => child instanceof HTMLElement)), ...loose];
+};
+/** A part's title, searched with each of its cards. */
+const groupTitle = (unit: Element) => (unit.closest(".st-group")?.querySelector(":scope > .st-group-title, :scope > summary")?.textContent ?? "").toLowerCase();
+/** Opens every folded part holding `element`, so a card landed on or found is not inside a closed <details>. */
+const unfold = (element: Element | null | undefined) => {
+  for (let folded = element?.closest("details"); folded; folded = folded.parentElement?.closest("details")) folded.open = true;
 };
 /**
  * The module last opened in this tab. A link to `/settings#skills` from the settings page itself is a same-page move the router answers
@@ -85,6 +94,7 @@ export function SettingsBrowser({ title, sub, sections, status, tools, children 
     // After the module is shown: a hidden element has no position to scroll to.
     window.setTimeout(() => {
       const target = id === module ? body.current : document.getElementById(id);
+      if (target !== body.current) unfold(target);
       target?.scrollIntoView({ block: "start" });
       // The card landed on is lit for a moment (2026-11-06): among several cards the person sees which one the link meant.
       const card = id === module ? undefined : target?.matches(".st-card") ? target : target?.querySelector<HTMLElement>(".st-card") ?? target?.closest<HTMLElement>(".st-card");
@@ -144,19 +154,26 @@ export function SettingsBrowser({ title, sub, sections, status, tools, children 
     const counts: Record<string, number> = {};
     for (const section of root.querySelectorAll<HTMLElement>(":scope > .st-section")) {
       const units = unitsOf(section);
+      const groups = [...section.querySelectorAll<HTMLElement>(".st-group")];
       if (!words.length) {
         section.hidden = section.id !== active;
         for (const unit of units) unit.hidden = false;
+        for (const part of groups) part.hidden = false;
         continue;
       }
       const heading = (section.querySelector(":scope > h2")?.textContent ?? "").toLowerCase();
       const whole = words.every((word) => heading.includes(word));
       let shown = 0;
       for (const unit of units) {
-        const text = `${heading} ${searchedText(unit)}`;
+        const text = `${heading} ${groupTitle(unit)} ${searchedText(unit)}`;
         const hit = whole || words.every((word) => text.includes(word));
         unit.hidden = !hit;
         if (hit) shown += 1;
+      }
+      // A part with no card found is hidden, title and all; one with a card found is unfolded.
+      for (const part of groups) {
+        part.hidden = unitsOf(part).every((unit) => unit.hidden);
+        if (!part.hidden && part instanceof HTMLDetailsElement) part.open = true;
       }
       section.hidden = shown === 0;
       counts[section.id] = shown;

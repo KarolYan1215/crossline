@@ -5,6 +5,7 @@ import path from "node:path";
 import { RECORDING_FILE, RECORDING_INBOX_SEGMENTS, audioKind, RECORDING_SERVER_CONSENT,
   RECORDING_UPLOAD_DAILY_LIMIT, RECORDING_UPLOAD_LIMIT } from "@crossline/core";
 import { readLocale } from "@crossline/db";
+import { resolveAccessContext } from "../../../../lib/access-guard";
 import { tFor } from "../../../../lib/i18n";
 import { isCrossSiteWrite } from "../../../../lib/same-origin";
 import { workspaceForDeviceToken } from "../../../../lib/energy";
@@ -21,12 +22,22 @@ const EXTENSION: Record<string, string> = { "audio/mp4": "m4a", "audio/x-m4a": "
  * 300 MB and a workspace's uploads at most 3 GB a day. A health or capture token cannot upload. The same audio uploaded again — already
  * transcribed, found silent, or still waiting — is recognised by its sha256 as it arrives, not kept, not counted against the day, and
  * answered `{ok: true, duplicate: true}`.
+ *
+ * The settings page's own upload box (2026-12-01, docs/recordings-iphone.md) sends the same body with the signed-in session instead of
+ * a token: same consent, same limits, same inbox. A request that carries an `Authorization` header is judged by its token alone.
  */
 export async function POST(request: Request) {
   if (isCrossSiteWrite(request)) return Response.json({ ok: false, code: "REQUEST_FORBIDDEN" }, { status: 403 });
-  const token = /^Bearer\s+([A-Za-z0-9_-]{20,100})$/.exec(request.headers.get("authorization") ?? "")?.[1];
-  const workspaceId = token ? workspaceForDeviceToken(token, "recording") : undefined;
-  if (!workspaceId) return Response.json({ ok: false, code: "RECORDING_TOKEN_INVALID" }, { status: 401 });
+  let workspaceId: string | undefined;
+  if (request.headers.has("authorization")) {
+    const token = /^Bearer\s+([A-Za-z0-9_-]{20,100})$/.exec(request.headers.get("authorization") ?? "")?.[1];
+    workspaceId = token ? workspaceForDeviceToken(token, "recording") : undefined;
+    if (!workspaceId) return Response.json({ ok: false, code: "RECORDING_TOKEN_INVALID" }, { status: 401 });
+  } else {
+    const access = await resolveAccessContext(request);
+    if ("response" in access) return access.response;
+    workspaceId = access.ctx.workspaceId;
+  }
   const store = getStore();
   // A shortcut has no page: its answers are in the account's language.
   const t = tFor(readLocale(store, workspaceId));

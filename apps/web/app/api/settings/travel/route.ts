@@ -4,7 +4,7 @@ import { isCrossSiteWrite } from "../../../../lib/same-origin";
 import { setTravel } from "../../../../lib/travel";
 import { planInputsChanged } from "../../../../lib/plan-inputs";
 
-/** Home and work address, the default travel time and whether a map may estimate it (Settings → 时间与提醒 「出行」). */
+/** Home and work address, the default travel time and whether a map may estimate it (Settings → 提醒与隐私 「出行」). */
 export async function POST(request: Request) {
   if (isCrossSiteWrite(request)) return NextResponse.json({ ok: false, code: "REQUEST_FORBIDDEN" }, { status: 403 });
   const access = await resolveAccessContext(request);

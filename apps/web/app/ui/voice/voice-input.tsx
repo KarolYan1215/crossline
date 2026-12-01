@@ -27,7 +27,7 @@ type Status = { preferences: VoicePreferences; server: VoiceServerState; mode: "
 let statusLoad: Promise<Status | undefined> | undefined;
 const loadStatus = () => (statusLoad ??= fetch("/api/voice", { cache: "no-store" })
   .then((response) => response.ok ? response.json() as Promise<Status> : undefined).catch(() => undefined));
-/** Called by Settings → 通用 「语音输入」 after a save, so every microphone on the page reads the new settings. */
+/** Called by Settings → 账户与设备 「语音输入」 after a save, so every microphone on the page reads the new settings. */
 export function refreshVoiceStatus(): void {
   statusLoad = undefined;
   window.dispatchEvent(new Event("crossline:voice-changed"));
@@ -398,7 +398,7 @@ export function VoiceButton({ target, kind, label, page, className = "" }: {
   const onPointerUp = () => { if (recording && pressAt.current && Date.now() - pressAt.current > 400) finish(); pressAt.current = 0; };
   const onClick = (event: React.MouseEvent) => { if (event.detail !== 0) return; if (recording) finish(); else start(); };
 
-  const correctNote = status.preferences.correct ? t("转出的文字会按主线、项目和任务的名称纠正错字（使用模型额度），可在设置 → 通用里关闭。") : "";
+  const correctNote = status.preferences.correct ? t("转出的文字会按主线、项目和任务的名称纠正错字（使用模型额度），可在设置 → 账户与设备里关闭。") : "";
   const panel = phase === "idle" ? null : <div className="voice-panel" role={phase === "error" ? "alert" : "status"} aria-live="polite" data-phase={phase}>
     {phase === "notice" && <>
       <p>{engine === "browser" ? t("语音由浏览器自带的识别服务转成文字：Chrome 交给 Google，Edge 交给 Microsoft，Safari 交给 Apple。Crossline 不保存录音。")

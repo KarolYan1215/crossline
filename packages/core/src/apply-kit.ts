@@ -1,7 +1,10 @@
 /**
  * The 申请资料包 (owner's decision 2026-11-10, docs/opportunity-agent.md §18.3): what the form filler may reuse across sign-ups beside the
- * profile's fields — short answers the person wrote or approved (「一句话介绍自己」, 「为什么参加」) and documents on this computer (résumé,
- * transcript, portfolio). Editable, versioned: every change raises `version` and leaves one line in `history`, and a run records which
+ * profile's fields — short answers the person wrote or approved (「一句话介绍自己」, 「为什么参加」) and documents (transcript, portfolio,
+ * letters). Since 2026-12-01 a document is an uploaded file, kept as a source document and named by its id (`documentId`), so it is the
+ * same on the hosted site and on a linked computer; the résumé is the profile's `resume` slot (a document id), not a kit document.
+ * Documents written before carry a `path` on the computer they were typed on and no `documentId`: listed for removal, never used.
+ * Editable, versioned: every change raises `version` and leaves one line in `history`, and a run records which
  * version it took its drafts from. A short answer reaches a form only as an approved draft (`judgeAction` already allows a long answer
  * from approved drafts only), so a run that uses one never submits by itself (`autoSubmitProblems`: 「有文书字段」) — the gates stay as
  * they are. Pure; the ledger side is in packages/db/src/form-runs.ts.
@@ -16,7 +19,7 @@ export type KitDocumentKind = (typeof KIT_DOCUMENT_KINDS)[number];
 export const KIT_DOCUMENT_LABEL: Record<KitDocumentKind, string> = { resume: "简历", transcript: "成绩单", portfolio: "作品集", letter: "推荐信", other: "其他文件" };
 
 export type KitAnswer = { id: string; prompt: string; text: string; updatedAt: string };
-export type KitDocument = { id: string; kind: KitDocumentKind; label: string; path: string; updatedAt: string };
+export type KitDocument = { id: string; kind: KitDocumentKind; label: string; documentId?: string; path?: string; updatedAt: string };
 export type ApplyKit = { version: number; answers: KitAnswer[]; documents: KitDocument[]; history: Array<{ version: number; at: string; change: string }> };
 
 export const KIT_ANSWERS_MAX = 12;
@@ -36,7 +39,7 @@ export function readApplyKit(raw: string | null | undefined): ApplyKit {
 export type KitEdit =
   | { op: "answer"; id?: string | undefined; prompt: string; text: string }
   | { op: "remove_answer"; id: string }
-  | { op: "document"; id?: string | undefined; kind: KitDocumentKind; label: string; path: string }
+  | { op: "document"; id?: string | undefined; kind: KitDocumentKind; label: string; documentId: string }
   | { op: "remove_document"; id: string };
 
 /**
@@ -65,13 +68,13 @@ export function editKit(kit: ApplyKit, edit: KitEdit, input: { at: string; newId
       return existing ? bump({ answers: kit.answers.filter((item) => item.id !== edit.id), documents: kit.documents }, existing.prompt) : same;
     }
     case "document": {
-      const label = edit.label.trim().slice(0, 120), file = edit.path.trim().slice(0, 500);
+      const label = edit.label.trim().slice(0, 120), file = edit.documentId.trim().slice(0, 80);
       if (!label || !file || !(KIT_DOCUMENT_KINDS as readonly string[]).includes(edit.kind)) return same;
       const existing = edit.id ? kit.documents.find((item) => item.id === edit.id) : undefined;
-      if (existing && existing.label === label && existing.path === file && existing.kind === edit.kind) return same;
+      if (existing && existing.label === label && existing.documentId === file && existing.kind === edit.kind) return same;
       if (!existing && kit.documents.length >= KIT_DOCUMENTS_MAX) return same;
       const id = existing?.id ?? input.newId();
-      const document: KitDocument = { id, kind: edit.kind, label, path: file, updatedAt: input.at };
+      const document: KitDocument = { id, kind: edit.kind, label, documentId: file, updatedAt: input.at };
       return bump({ answers: kit.answers, documents: existing ? kit.documents.map((item) => item.id === id ? document : item) : [...kit.documents, document] }, label, id);
     }
     case "remove_document": {
@@ -139,8 +142,10 @@ export function previewFields(opportunity: Pick<Opportunity, "materials" | "cons
   for (const material of opportunity.materials) {
     const doc = MATERIAL_DOC.find(([pattern]) => pattern.test(material))?.[1];
     if (doc) {
-      const found = kit.documents.find((item) => item.kind === doc);
-      rows.push({ key: `doc:${material}`, label: material, source: "kit_document", why: "materials", state: found ? "ready" : "missing", ...(found ? { value: found.label } : {}) });
+      // The résumé is the profile's `resume` slot; any other document an uploaded kit file (a typed path from before counts for nothing).
+      const resume = doc === "resume" ? bySlot.get("resume") : undefined;
+      const found = resume?.present ? { label: "" } : kit.documents.find((item) => item.kind === doc && item.documentId);
+      rows.push({ key: `doc:${material}`, label: material, source: "kit_document", why: "materials", state: found ? "ready" : "missing", ...(found?.label ? { value: found.label } : {}) });
       continue;
     }
     const slot = MATERIAL_SLOT.find(([pattern]) => pattern.test(material))?.[1];

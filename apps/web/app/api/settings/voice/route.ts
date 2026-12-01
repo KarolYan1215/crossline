@@ -5,7 +5,7 @@ import { saveVoicePreferences } from "../../../../lib/voice";
 
 const LANGUAGES: readonly string[] = ["auto", "zh", "en", "yue"];
 
-/** Settings → 通用 「语音输入」: whether the microphone is shown, the language it listens for, and whether the text is corrected. */
+/** Settings → 账户与设备 「语音输入」: whether the microphone is shown, the language it listens for, and whether the text is corrected. */
 export async function POST(request: Request) {
   if (isCrossSiteWrite(request)) return Response.json({ ok: false, code: "REQUEST_FORBIDDEN" }, { status: 403 });
   const access = await resolveAccessContext(request);

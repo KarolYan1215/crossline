@@ -135,7 +135,7 @@ export async function decideFromLink(token: string, decision: "approve" | "rejec
   const t = tFor(readLocale(getStore(), result.invite.workspaceId));
   const text = [t("你申请的 Crossline 开发者模型额度已通过。"), "", t("邀请码：{{code}}", { code: result.code }), "",
     t("打开 {{url}} （还没有账号就先用这个邮箱注册），在「输入邀请码」里填入，就可以用开发者提供的模型做访谈和日常使用（每月有用量上限）。", { url: `${baseUrl()}/connect` }),
-    t("也可以在 设置 → 日历与连接 → 模型连接 下方填入。"),
+    t("也可以在 设置 → 高级 → 模型连接 下方填入。"),
     t("邀请码只能给一个账号使用。")].join("\n");
   try {
     await appMailSender()!({ to: result.invite.email, subject: t("Crossline 模型额度邀请码"), text });

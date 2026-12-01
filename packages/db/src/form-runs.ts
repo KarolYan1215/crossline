@@ -74,15 +74,32 @@ export const applicationProfile = (store: CrosslineStore, workspaceId: string): 
   assembleProfile(store.listProfileFacts(workspaceId, { identityId: "person" }).concat(store.listProfileFacts(workspaceId).filter((fact) => fact.identityId !== "person")),
     readSensitiveRecord(store, workspaceId));
 
+/**
+ * A name saved before the two names existed (`apply.full_name`, owner's decision of 2026-12-01) becomes the name in its own script, unless
+ * the person already saved that one, and is removed: done the first time either name is saved or removed, so a removed name never
+ * comes back from the old fact.
+ */
+function settleLegacyName(store: CrosslineStore, workspaceId: string): void {
+  const facts = store.listProfileFacts(workspaceId, { identityId: "person" });
+  const legacy = facts.find((fact) => fact.projectId === "" && fact.slot === applySlotFact("full_name"));
+  if (!legacy) return;
+  const slot = applySlotFact(/\p{Script=Han}/u.test(legacy.value) ? "name_zh" : "name_en");
+  if (!facts.some((fact) => fact.projectId === "" && fact.slot === slot)) store.upsertProfileFact({ ...legacy, slot, updatedAt: new Date().toISOString() });
+  store.deleteProfileFact(workspaceId, "person", "", applySlotFact("full_name"));
+}
+const NAMES: ReadonlySet<ApplicationSlot> = new Set(["name_zh", "name_en"]);
+
 /** A non-sensitive slot confirmed by the person: a confirmed `apply.<slot>` fact on the person line, reused by every later form. */
 export function saveProfileFact(store: CrosslineStore, workspaceId: string, slot: ApplicationSlot, value: string, sourceRef: string): void {
   if (isSensitiveSlot(slot)) throw new Error("PROFILE_SLOT_SENSITIVE");
+  if (NAMES.has(slot)) settleLegacyName(store, workspaceId);
   store.upsertProfileFact({ workspaceId, identityId: "person", projectId: "", slot: applySlotFact(slot), value: value.trim().slice(0, 500), status: "confirmed",
     sourceRef, sourceQuote: "", updatedAt: new Date().toISOString() });
   store.appendEvent({ ownerId: ownerOf(store, workspaceId), workspaceId, type: "person.decided", entityId: slot,
     idempotencyKey: `apply.profile:${slot}:${Date.now()}:${randomUUID().slice(0, 8)}`, payload: { slot, sensitive: false, sourceRef, subject: "apply.profile", decision: "saved" } });
 }
 export function removeProfileFact(store: CrosslineStore, workspaceId: string, slot: ApplicationSlot): boolean {
+  if (NAMES.has(slot)) settleLegacyName(store, workspaceId);
   const removed = store.deleteProfileFact(workspaceId, "person", "", applySlotFact(slot));
   if (removed) store.appendEvent({ ownerId: ownerOf(store, workspaceId), workspaceId, type: "person.decided", entityId: slot,
     idempotencyKey: `apply.profile:${slot}:${Date.now()}:${randomUUID().slice(0, 8)}`, payload: { slot, sensitive: false, subject: "apply.profile", decision: "removed" } });

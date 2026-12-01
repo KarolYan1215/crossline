@@ -63,7 +63,7 @@ function WorkflowCard({ ctx, taskId, workflow }: { ctx: AccessContext; taskId: s
     {(read.summary || workflow.purpose) && <p className="gen">{read.summary || workflow.purpose}</p>}
     {read.steps.length > 0 && <ol className="ar-flow" aria-label={t("工作流步骤")}>{read.steps.map((step, index) =>
       <li key={index} data-by={step.by}><span className="gen">{step.title}</span><small>{t(step.by === "person" ? "本人" : "助手")}</small></li>)}</ol>}
-    <small>{t("保留与启用在 设置 → 自动化与助手 → Skill 库。")}</small>
+    <small>{t("保留与启用在 自动化 → Skill 库。")}</small>
   </div>;
 }
 

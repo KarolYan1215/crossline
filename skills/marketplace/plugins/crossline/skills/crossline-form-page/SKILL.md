@@ -37,6 +37,7 @@ Return raw JSON only: `{pageKind, actions, note}`.
 - Leave optional questions empty when the profile has no answer. Never invent a fact about the person, never type an email address, phone number or link as `text`.
 - Do not tick boxes for newsletters, marketing, partners' offers, or showing the person on a public guest list. Do not press follow, share, invite or like.
 - A first name / last name pair both take `{slot: "full_name"}`; Crossline splits it.
+- A name field takes `{slot: "full_name"}`; Crossline fills it with the Chinese or the English name by the field's language. Use `name_zh` or `name_en` only for a field that asks for the name in that language (「中文姓名」, 「English name / 拼音」).
 - If a required field needs something the profile lacks (`present: false`), still propose it with that slot: Crossline will stop and ask the person.
 - When the page is a login, a check, a payment or closed, return that `pageKind` with no actions.
 - When the only thing left is the button that sends the registration, propose `submit` (Crossline decides whether to press it or to leave it to the person).

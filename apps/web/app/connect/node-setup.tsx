@@ -6,7 +6,7 @@ import { Stepper } from "../ui/stepper";
 
 /**
  * The person's own computer as a node, on the hosted site (2026-11-05, docs/hosted-hardening.md §3): one of the ways to connect on the
- * first page after signing up, the pairing code included — before, the node was found only in 设置 → 通用, which a new person never
+ * first page after signing up, the pairing code included — before, the node was found only in 设置 → 账户与设备, which a new person never
  * reached. Since 2026-11-06 the person's ChatGPT can also be signed in on the server, so this is a choice, not the only way. The steps are
  * numbered with the download as a button; the page moves on by itself once the node is online, which it is only once ChatGPT is signed in on it.
  */

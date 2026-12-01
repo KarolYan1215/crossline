@@ -9,7 +9,7 @@ import type { Locale } from "../../lib/i18n";
 const OPTIONS = [{ value: "zh", label: "中文" }, { value: "en", label: "English" }] as const; // i18n-ignore
 
 /**
- * 界面语言 in Settings → 通用 (docs/i18n.md): the same choice as the 「中 / EN」 switch in the page head. It saves on click like every
+ * 界面语言 in Settings → 账户与设备 (docs/i18n.md): the same choice as the 「中 / EN」 switch in the page head. It saves on click like every
  * other choice here and goes back if the save fails; once saved the whole page reloads, so every part comes back in the new language.
  */
 export function LanguageCard() {

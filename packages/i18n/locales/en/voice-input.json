@@ -24,7 +24,7 @@
   "模型没能开始下载，稍后再试。": "The model download did not start; try again later.",
   "语音识别模型已就绪，再点一下麦克风开始。": "The speech model is ready; tap the microphone again to start.",
   "模型下载没有完成，请再试一次。": "The model download did not finish; please try again.",
-  "转出的文字会按主线、项目和任务的名称纠正错字（使用模型额度），可在设置 → 通用里关闭。": "The text is checked for misheard words against your lines, projects and tasks (uses model quota); this can be turned off in Settings → General.",
+  "转出的文字会按主线、项目和任务的名称纠正错字（使用模型额度），可在设置 → 账户与设备里关闭。": "The text is checked for misheard words against your lines, projects and tasks (uses model quota); this can be turned off in Settings → Account and devices.",
   "语音由浏览器自带的识别服务转成文字：Chrome 交给 Google，Edge 交给 Microsoft，Safari 交给 Apple。Crossline 不保存录音。": "The browser's own recognition service turns speech into text: Chrome sends it to Google, Edge to Microsoft, Safari to Apple. Crossline keeps no recording.",
   "录音在这台电脑上转成文字，不离开本机，转完立即删除。": "The recording is turned into text on this computer, never leaves it, and is deleted as soon as it is transcribed.",
   "录音发到 Crossline 的服务器转成文字，转完立即删除，不保存。": "The recording is sent to Crossline's server to be turned into text and deleted as soon as it is transcribed; it is not kept.",

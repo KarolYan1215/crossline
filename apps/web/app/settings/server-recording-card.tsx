@@ -8,6 +8,10 @@ import { recordingUploadGuide } from "../../lib/setup-guides";
 import { useLocale, useT } from "../locale-context";
 import { useUploadCheck } from "../upload-limits";
 import { intlLocale, type Locale, type Translate } from "../../lib/i18n";
+import { RECORDING_UPLOAD_LIMIT } from "@crossline/core";
+
+/** The step-by-step iPhone tutorial (docs/recordings-iphone.md); the repository is public, so the page links to it there. */
+const IPHONE_TUTORIAL = "https://github.com/KarolYan1215/crossline/blob/main/docs/recordings-iphone.md";
 
 const later = (minutes: number, t: Translate) => minutes < 60 ? t("约 {{minutes}} 分钟后", { minutes })
   : minutes % 60 ? t("约 {{hours}} 小时 {{minutes}} 分钟后", { hours: Math.floor(minutes / 60), minutes: minutes % 60 }) : t("约 {{hours}} 小时后", { hours: Math.floor(minutes / 60) });
@@ -93,10 +97,46 @@ export function ServerRecordingCard({ server, done }: { server: NonNullable<Reco
         <li><span>{t("请求头 Authorization")}</span><small className="mono">Bearer {token}</small></li>
       </ul>}
       <SetupGuide guide={recordingUploadGuide(endpoint)} {...(token ? { open: true } : {})} />
+      <p className="st-note"><a href={IPHONE_TUTORIAL} target="_blank" rel="noreferrer">{t("iPhone 一步一步的教程")}</a></p>
+      <RecordingUpload />
     </>}
     {on && <VoiceprintSection initial={server.voiceprint} />}
     <p className="st-note">{t("录到别人说话前，需让对方知情，并遵守当地关于录音的法律。")}</p>
   </section>;
+}
+
+/**
+ * 从这台设备上传录音 (2026-12-01): one or more recordings picked on this page — on an iPhone, from 「文件」 after 语音备忘录 →
+ * 共享 → 存储到「文件」 — each sent on its own to the same upload path as the shortcut, signed in by the session instead of a token.
+ * Same consent, same 300 MB per file and 3 GB a day; the same recording sent twice is transcribed once.
+ */
+function RecordingUpload() {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [lines, setLines] = useState<string[]>([]);
+  const upload = async (files: File[]) => {
+    if (!files.length) return;
+    setBusy(true);
+    const done: string[] = [];
+    for (const [index, file] of files.entries()) {
+      setLines([...done, t("正在上传 {{index}}/{{count}}：{{name}}", { index: index + 1, count: files.length, name: file.name })]);
+      if (file.size > RECORDING_UPLOAD_LIMIT) { done.push(t("{{name}}：超过 300 MB，没有上传", { name: file.name })); continue; }
+      const response = await fetch(`/api/recordings/upload?name=${encodeURIComponent(file.name)}`, { method: "POST",
+        headers: { "content-type": file.type || "application/octet-stream" }, body: file }).catch(() => undefined);
+      const body = await response?.json().catch(() => null) as { duplicate?: boolean; message?: string; code?: string } | null;
+      done.push(!response?.ok ? t("{{name}}：没有上传（{{why}}）", { name: file.name, why: body?.message ?? body?.code ?? t("网络中断") })
+        : body?.duplicate ? t("{{name}}：已经收到过，不会再转一次", { name: file.name }) : t("{{name}}：已收到，等夜间转写", { name: file.name }));
+    }
+    setLines(done);
+    setBusy(false);
+  };
+  return <div className="st-row st-row-wrap"><span className="st-row-label">{t("从这台设备上传录音")}
+    <small>{t("可一次选多段；iPhone 上先在语音备忘录里「共享 → 存储到文件」，再从这里选")}</small>
+    {lines.length > 0 && <ul className="st-list" aria-live="polite">{lines.map((line, index) => <li key={index}><small>{line}</small></li>)}</ul>}</span>
+    <label className="secondary-button">{busy ? t("正在上传…") : t("选择录音")}
+      <input type="file" multiple hidden disabled={busy} accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.opus,.webm,.flac"
+        onChange={(event) => { const picked = [...(event.target.files ?? [])]; event.target.value = ""; void upload(picked); }} /></label>
+  </div>;
 }
 
 const VOICEPRINT_STATE: Record<VoiceprintState["state"], string> = {

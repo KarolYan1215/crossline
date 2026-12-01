@@ -180,7 +180,7 @@
 | 本人的模型运行 | 节点 | 托管站把本人的运行派到本机 Codex（本机在线且有空位时优先）；本机 Codex 的登录在 `/device` 页面（ChatGPT 或 API key）。 |
 | 浏览器读取（收藏等） | 节点 | `createNodeBrowsers`，本机可见的 Chrome/Edge，节点自己的配置目录。 |
 | shell 助手、剪辑 | 节点 | 节点的 shell 开关（`nodeShell`）开着时。 |
-| 填表 | 节点 | 填表引擎在节点上，敏感资料只在本机的 `NodeVault`（`node-vault`）。本机页面上的「网站登录」「敏感资料」路由（`apply-logins`、`apply-profile`）答 `DEVICE_MODE`：网站登录仍只在完整模式的机主电脑上（安全边界不放宽），敏感资料照旧在托管站页面上设，由托管站交给本机的 `NodeVault`。 |
+| 填表 | 节点 | 填表引擎在节点上，敏感资料只在本机的 `NodeVault`（`node-vault`）。本机页面上的「网站登录」路由（`apply-logins`）答 `DEVICE_MODE`：网站登录仍只在完整模式的机主电脑上（安全边界不放宽）。「代填隐私卡」（`apply-profile`、`apply-kit`，2026-12-01）从本机页面转发到托管站：普通项和文件是托管账本的，经镜像回到本机；敏感项由托管站的 worker 交给本机的 `NodeVault`，和在托管站页面上设一样。 |
 | 手机远程控制 | 节点 | `/v1/device/remote` 现在交给设备服务（此前落到 `DEVICE_MODE`，`/device` 页面的远程控制设置打不开）。 |
 | 本机登录（`/login`） | 本机 Codex | 设备服务答安装版登录页用的几个操作（`apps/worker/src/device/codex-account.ts`，2026-11-29）：`GET /v1/codex/account`、`POST /v1/codex/login`（只 ChatGPT）、`POST /v1/codex/login/cancel`，以及只给登录前引导（空 workspace）的 `POST /v1/codex/logout`，答法与完整 supervisor 相同。每次用一个短命的本机 Codex 运行时（`withControl`），账号读数缓存 30 秒；一次 ChatGPT 登录的运行时留到浏览器完成、取消或 15 分钟，完成时读到的账号也更新 `/device` 页面显示的节点账号。此前这些落到 `DEVICE_MODE`，本机登录页一直停在「正在启动 Codex · N 秒」。 |
 | 额度 | 托管站 | 设置页和访谈的额度读托管站（`/api/runtime/quota`、`/api/onboarding/quota` 转发）：花额度的是托管 worker。此前设置页显示「模型未连接」。 |

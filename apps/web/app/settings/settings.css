@@ -429,3 +429,9 @@ html:has(.settings-page){background:var(--ds-bg)}
 .st-instructions-versions li { display: grid; gap: 4px; border-top: 1px solid var(--ds-line); padding-top: 8px; }
 .st-instructions-versions li .ui-button { justify-self: start; }
 .st-instructions-text { white-space: pre-wrap; color: var(--graphite); max-height: 120px; overflow: auto; }
+/* The five groups' parts (2026-12-01): an old module's cards under a small title; under 高级 each part is a <details>, folded. */
+.st-group{display:grid;gap:12px;min-width:0}
+.st-group+.st-group{margin-top:12px}
+.st-group-title{margin:4px 0 0;font-size:1.05rem}
+details.st-group>summary{cursor:pointer;padding:6px 0}
+details.st-group>summary .st-group-title{display:inline;margin:0}

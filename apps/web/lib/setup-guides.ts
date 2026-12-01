@@ -89,7 +89,7 @@ export const MAIL_GUIDE: SetupGuideSpec = {
       "之后组织邮箱收到的新邮件会进那个邮箱，Crossline 每 15 分钟读一次并分拣。转发由本人在 Outlook 里开启和关闭。"],
     links: [{ label: "组织账号转发设置", url: "https://outlook.office.com/mail/options/mail/forwarding" },
       { label: "个人账号转发设置", url: "https://outlook.live.com/mail/0/options/mail/forwarding" }],
-    note: "学校或公司可能禁止自动转发到外部地址：Outlook 不让保存，或转发的邮件一直没有到，就是组织策略挡住了，需要向 IT 部门申请。组织日历不受影响，可在「日历与连接」里用设备码或订阅链接接入。" }
+    note: "学校或公司可能禁止自动转发到外部地址：Outlook 不让保存，或转发的邮件一直没有到，就是组织策略挡住了，需要向 IT 部门申请。组织日历不受影响，可在「连接」里用设备码或订阅链接接入。" }
   ],
   problems: [
     { symptom: "提示密码不对、认证失败", fix: "多半填的是登录密码，或授权码没复制全。重新生成应用专用密码或授权码，完整粘贴后再接入。" },
@@ -201,7 +201,7 @@ export function recordsGuide(at: PhoneBase): SetupGuideSpec {
   const request: GuideFact[] = [{ label: "URL", value: `${at.base}/api/records` }, { label: "方法", value: "POST" }, { label: "头部", value: "Authorization = Bearer 记账令牌" }];
   return {
     title: "接入教程：手机自动记账",
-    intro: "有财富主线时，付款提醒和到账通知自动成为收支记录。最稳的来源是银行与商家的提醒邮件（在「日历与连接」接入邮箱）；手机是补充。记账令牌只能写收支记录。",
+    intro: "有财富主线时，付款提醒和到账通知自动成为收支记录。最稳的来源是银行与商家的提醒邮件（在「连接」接入邮箱）；手机是补充。记账令牌只能写收支记录。",
     providers: [
       { id: "wallet", label: "iPhone 钱包", steps: [
         "在本卡点「生成记账令牌」，复制令牌。",
@@ -235,7 +235,8 @@ export function recordingUploadGuide(endpoint: string): SetupGuideSpec {
       "加「获取 URL 内容」：网址填下方地址，并在末尾接上编码后的名称；方法 POST；请求头 Authorization = Bearer 上传令牌；请求体选「文件」，文件选「快捷指令输入」。",
       "加「显示通知」，内容选「URL 的内容」。",
       "用 iPhone 自带的「语音备忘录」录音（锁屏后继续录）；录完点开这条录音 →「…」→「共享」→「上传到 Crossline」。分享菜单里找不到时，把 App 那一排滑到最右「更多」把它加进来。",
-      "通知里出现 \"ok\":true 且 size 是几十万以上的数字，就是收到了真实的录音。"],
+      "通知里出现 \"ok\":true 且 size 是几十万以上的数字，就是收到了真实的录音。",
+      "转写在本人时区夜间 1–6 点进行；第二天在本卡「最近转写的录音」和「材料」里看到文字和摘要。连着电脑的本地版经账本镜像收到同样的文字。"],
     facts: [{ label: "网址", value: endpoint }, { label: "方法", value: "POST" }, { label: "请求头", value: "Authorization = Bearer 上传令牌" }],
     note: "不用另装 App。同一个录音传两次只转一次。「查找录音」动作只交出录音标题，拿不到音频，所以每条录音要分享一次。单个录音不超过 300 MB，每天合计不超过 3 GB。" }],
     problems: [
@@ -257,14 +258,14 @@ export const LOCAL_RECORDING_GUIDE: SetupGuideSpec = {
       "在 Just Press Record 的设置里打开 iCloud 同步；iPhone「设置」→ 本人姓名 → iCloud → iCloud 云盘里也打开它。",
       "电脑从 Microsoft Store 安装 Apple 的「iCloud」，用同一个 Apple 账户登录，勾选「iCloud 云盘」。",
       "在文件资源管理器打开 iCloudDrive，找到 Just Press Record 的文件夹，右键 →「始终保留在此设备上」。",
-      "在「日历与连接」→「授权文件夹」授权这个文件夹（只授权它，不要授权整个 iCloudDrive），再回本卡打开「转写」，按提示下载语音识别模型。"],
+      "在「连接」→「授权文件夹」授权这个文件夹（只授权它，不要授权整个 iCloudDrive），再回本卡打开「转写」，按提示下载语音识别模型。"],
     links: [{ label: "iCloud for Windows", url: "https://apps.microsoft.com/detail/9PKTQ5699M62" }],
     note: "每段录音不要超过 3 小时，超过的不转写。试录后最多约 17 分钟出现「转写.txt」。" },
     { id: "android", label: "Android · Syncthing", steps: [
       "选一个能在后台长时间录音、能自动分段的录音 App，格式选 m4a/aac 或 opus、单声道、32–64 kbps，并在系统设置里关掉它的电池优化。",
       "安装 Syncthing-Fork（F-Droid 或其 GitHub 发布页），同样关掉电池优化；电脑安装 Windows 版 Syncthing，两边互相添加设备。",
       "在手机上共享录音 App 的保存目录，类型选「仅发送」；电脑上接受时选一个专门的文件夹，类型选「仅接收」。",
-      "在「日历与连接」→「授权文件夹」授权电脑上的这个文件夹，再回本卡打开「转写」。"],
+      "在「连接」→「授权文件夹」授权电脑上的这个文件夹，再回本卡打开「转写」。"],
     links: [{ label: "Syncthing 下载", url: "https://syncthing.net/downloads/" }] }
   ],
   problems: [
@@ -281,16 +282,16 @@ export function phonePushGuide(privateNetwork: boolean): SetupGuideSpec {
       { id: "iphone", label: "iPhone / iPad", steps: [
         privateNetwork ? "用 Safari 打开上面 https 开头的地址（手机需连着同一私有网络 Tailscale）并登录。" : "用 Safari 打开上面的地址并登录。",
         "点底部「分享」→「添加到主屏幕」。",
-        "从主屏幕上的 Crossline 图标打开，进入「设置」→「通用」→「手机访问」。",
+        "从主屏幕上的 Crossline 图标打开，进入「设置」→「账户与设备」→「手机访问」。",
         "点「在这台设备上开启推送」，在弹窗里允许通知。",
         "点「发一条测试推送」，几秒内应收到。"], note: "需要 iOS 16.4 或更高版本；在 Safari 标签页里打开时没有推送，必须从主屏幕图标打开。" },
       { id: "android", label: "Android", steps: [
         privateNetwork ? "用 Chrome 打开上面 https 开头的地址（手机需连着同一私有网络 Tailscale）并登录。" : "用 Chrome 打开上面的地址并登录。",
         "（可选）点菜单「添加到主屏幕」或「安装应用」。",
-        "进入「设置」→「通用」→「手机访问」，点「在这台设备上开启推送」，允许通知。",
+        "进入「设置」→「账户与设备」→「手机访问」，点「在这台设备上开启推送」，允许通知。",
         "点「发一条测试推送」。"] },
       { id: "desktop", label: "电脑", steps: [
-        "在 Chrome、Edge 或 Safari 打开 Crossline 并登录，进入「设置」→「通用」→「手机访问」。",
+        "在 Chrome、Edge 或 Safari 打开 Crossline 并登录，进入「设置」→「账户与设备」→「手机访问」。",
         "点「在这台设备上开启推送」，允许通知。",
         "点「发一条测试推送」。Windows 上若没弹出，到「设置」→「系统」→「通知」里打开浏览器的通知。"] }
     ],
@@ -377,8 +378,8 @@ export const DEVICE_LINK_GUIDE: SetupGuideSpec = {
   intro: "连接后，电脑上的 Crossline 只读本机的屏幕活动、作息、键鼠节律、授权文件夹和录音，结果立即发到网页版；计划、任务、访谈和所有模型工作只在网页版进行，额度不再花两遍。",
   providers: [
     { id: "windows", label: "Windows 上的 Crossline", steps: [
-      "在网页版打开 设置 → 通用 →「这台电脑」，点「生成设备令牌」。令牌只显示一次，复制下来。",
-      "在那台电脑上的 Crossline 里打开 设置 → 通用 →「这台电脑」，点「连接网页版」。",
+      "在网页版打开 设置 → 账户与设备 →「这台电脑」，点「生成设备令牌」。令牌只显示一次，复制下来。",
+      "在那台电脑上的 Crossline 里打开 设置 → 账户与设备 →「这台电脑」，点「连接网页版」。",
       "「网页版地址」填网页版的地址，「设备令牌」粘贴刚才复制的令牌，点「连接」。电脑先用令牌问一次网页版，通过才保存。",
       "几秒后后台服务以设备模式重启，设备页显示待发送和上次送达的时间；电脑上的页面从此显示网页版同一本账，改动直接写到网页版。",
       "在设备页确认屏幕活动、作息、键鼠节律、录音转写和文件夹的开关；它们留在电脑上，连接不会改。",

@@ -394,7 +394,7 @@ export function typicalMidSleep(age: number): number {
 export const phaseShiftFromAge = (age: number): number => round2(typicalMidSleep(age) - POPULATION_MID_SLEEP);
 
 /**
- * The birth date the person chose to give (Settings → 时间与提醒, optional, never asked again), `YYYY-MM-DD`: a plain setting, kept apart
+ * The birth date the person chose to give (Settings → 提醒与隐私, optional, never asked again), `YYYY-MM-DD`: a plain setting, kept apart
  * from the registration forms' secret items. The day rather than only the year since 2026-11-11 (the owner's request, so the birthday can
  * be marked later); the energy prior still reads only the age from it.
  */

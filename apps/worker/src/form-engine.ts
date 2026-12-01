@@ -1,5 +1,5 @@
 import {
-  APPLICATION_SLOTS, autoSubmitProblems, buttonAmong, confirmationOf, findTarget, injectionSigns, isField, isSensitiveSlot, judgeAction, looksLikeSubmit, maskedValue, namePart,
+  APPLICATION_SLOTS, autoSubmitProblems, buttonAmong, confirmationOf, findTarget, injectionSigns, isField, isSensitiveSlot, judgeAction, looksLikeSubmit, maskedValue, nameForField, namePart,
   pageErrors, pageStop, pageText, parseAriaSnapshot, redactLogin, redactSensitive, SECOND_FACTOR, sourceOf, splitName, valueMatches,
   type ApplicationSlot, type LoginSecret, type FormChecklistItem, type FormAction, type FormCheckAnswer, type FormCheckContext, type FormFillAnswer, type FormFillContext,
   type FormPageRecord, type FormStop, type JudgeContext, type PageSignals, type SnapshotNode, type StoredFormRun
@@ -180,9 +180,11 @@ export async function fillForm(start: StoredFormRun, deps: EngineDeps, options: 
     return { node, ...(value !== undefined ? { value } : {}), ...(node.checked !== undefined ? { checked: node.checked } : {}), ...(node.selected ? { selected: node.selected } : {}) };
   };
   const slotValue = async (slot: ApplicationSlot, label: string) => {
-    const value = await deps.values.get(slot);
+    // A 「姓名 / Name」 field takes the name in the form's language (2026-12-01).
+    const value = slot === "full_name" ? nameForField(label, { zh: await deps.values.get("name_zh"), en: await deps.values.get("name_en"), legacy: await deps.values.get("full_name") })
+      : await deps.values.get(slot);
     if (value === undefined) return undefined;
-    const part = slot === "full_name" ? namePart(label) : undefined;
+    const part = slot === "full_name" || slot === "name_zh" || slot === "name_en" ? namePart(label) : undefined;
     return part ? splitName(value, part) : value;
   };
 

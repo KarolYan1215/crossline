@@ -5,7 +5,7 @@ import type { PermissionCandidate } from "../../lib/permission-mode";
 import { useT } from "../locale-context";
 
 /**
- * Proposals the default-approval mode (switched on in 设置 → 自动化与助手) will approve once this panel has been in view for five
+ * Proposals the default-approval mode (switched on in 自动化) will approve once this panel has been in view for five
  * minutes in total without a rejection.
  */
 export function PermissionModePanel({ initialCandidates }: { initialCandidates: PermissionCandidate[] }) {

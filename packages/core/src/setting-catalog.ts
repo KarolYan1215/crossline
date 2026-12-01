@@ -28,9 +28,12 @@ export type SettingValueSpec =
   | { type: "clock" }
   /** Two clock times `HH:MM-HH:MM` (may run past midnight; equal ends turn it off). */
   | { type: "hours" };
-/** Settings page anchors (`/settings#…`) a card or a link points at. */
-export const SETTINGS_SECTIONS = { general: "通用", phone: "手机访问与推送", device: "这台电脑", calendar: "日历与连接", mail: "邮箱", model: "模型连接",
-  notify: "时间与提醒", travel: "出行", automation: "自动化与助手", automations: "自动化", background: "后台任务", personal: "个性化", skills: "Skill 库",
+/**
+ * Settings page anchors (`/settings#…`) a card or a link points at. The ids are stable; since the page became five groups (2026-12-01)
+ * each old module id is a part inside its group, and its label names where the person finds it now.
+ */
+export const SETTINGS_SECTIONS = { general: "账户与设备", phone: "手机访问与推送", device: "这台电脑", calendar: "连接 · 日历", mail: "邮箱", model: "模型连接",
+  notify: "提醒与隐私", travel: "出行", automation: "自动化", automations: "自动化", background: "后台任务", personal: "个性化", skills: "Skill 库",
   privacy: "隐私与屏幕活动", energy: "精力与手机健康", recordings: "录音转写", usage: "用量与体检" } as const;
 export type SettingsSection = keyof typeof SETTINGS_SECTIONS;
 export const SETTINGS_SECTION_IDS = Object.keys(SETTINGS_SECTIONS) as SettingsSection[];

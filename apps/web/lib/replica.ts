@@ -31,7 +31,9 @@ export const REPLICA_LOCAL_ROUTES = [
   "settings/local-activity", "settings/sleep-tracking", "settings/agent-history", "settings/energy-signals", "settings/autostart",
   "settings/device-location", "settings/recordings", "settings/telemetry",
   "sources/folders", "sources/git-repos", // folder authorizations, exclusions, 「仅本地」, PDK terms
-  "apply-logins", "apply-profile", // website logins and sensitive profile items live in this computer's secret store
+  // Website logins live in this computer's secret store. The 代填隐私卡's items are forwarded (2026-12-01): plain ones are the site's
+  // facts, mirrored back; a sensitive one reaches this computer's NodeVault from the site's worker, the one path that holds it.
+  "apply-logins",
   "remote-browser", "computer", "forms/browser-use", // this computer's own browser and screen
   "mcp", "health/token", // making tokens is the signed-in browser's alone
   "restore", "diagnostic-snapshot", "telemetry"

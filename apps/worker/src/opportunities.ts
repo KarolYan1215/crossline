@@ -505,7 +505,7 @@ async function readPages(store: CrosslineStore, workspaceId: string, watch: Stor
 
 /** The person's name and email as recorded (confirmed only): what no model-named address may carry. */
 function personIdentifiers(store: CrosslineStore, workspaceId: string): string[] {
-  const slots = new Set(["apply.full_name", "apply.preferred_name", "apply.email", "full_name", "name", "email"]);
+  const slots = new Set(["apply.name_zh", "apply.name_en", "apply.full_name", "apply.preferred_name", "apply.email", "full_name", "name", "email"]);
   return store.listProfileFacts(workspaceId).filter((fact) => fact.status === "confirmed" && slots.has(fact.slot) && !fact.value.startsWith("假设")) // i18n-ignore
     .map((fact) => fact.value);
 }
