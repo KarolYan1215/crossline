@@ -48,7 +48,10 @@ export function DayTimeline({ day, items, deadlines, nowMinute, labels, quiet, s
   const [openRun, setOpenRun] = useState<string | null>(null);
   const gridRef = useRef<{ top: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const rows = itemsOn(items, day);
+  // What screen activity recorded is a quiet trace at the lane's right edge, outside the layout (2026-11-30, the owner): as blocks, a
+  // morning of short records became stacks of grey bars and 「+N 项」 runs, and it stretched the drawn hours back to 05:00.
+  const rows = itemsOn(items, day).filter((item) => item.kind !== "activity");
+  const actual = itemsOn(items, day).filter((item) => item.kind === "activity");
   const overlapState = overlapStates(rows);
   const flags = deadlines.filter((deadline) => deadline.day === day);
   const range = dayRange(rows);
@@ -73,6 +76,12 @@ export function DayTimeline({ day, items, deadlines, nowMinute, labels, quiet, s
           })}
           {hours.map((hour) => <i key={hour} className="dv-hour" style={{ top: y(hour * 60) }} aria-hidden="true"><span>{String(hour % 24).padStart(2, "0")}:00</span></i>)}
           <div className="dv-lane">
+            {actual.map((item) => {
+              const top = Math.max(0, y(toMinutes(item.start))), bottom = Math.min(height, y(Math.max(toMinutes(item.end), toMinutes(item.start) + 1)));
+              const title = `${t("实际记录")} · ${item.title} ${timeText(item)}`;
+              return bottom > top ? <button type="button" key={item.id} className="dv-actual" data-kind="activity" title={title} aria-label={title}
+                aria-pressed={selectedId === item.id} onClick={() => onSelect?.(item)} style={{ top, height: bottom - top }} /> : null;
+            })}
             {layoutDay(rows.map((item) => resizing?.id === item.id ? { ...item, end: resizing.end } : item), range.from, DAY_HOUR_PX).map((piece) => {
               const slot = { left: `${(piece.column / piece.columns) * 100}%`, width: `calc(${100 / piece.columns}% - 4px)` };
               if (piece.kind === "more") {

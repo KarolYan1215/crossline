@@ -71,7 +71,6 @@
   .side-nav a.active svg{color:var(--ds-accent-ink)}
   .side-nav .pending-badge{margin-left:auto;background:var(--ds-alarm-ink);color:var(--ds-bg)}
   .side-nav-foot{margin-top:auto;display:grid;gap:2px;padding-top:14px;border-top:1px solid var(--ds-line)}
-  .side-nav-foot .locale-switch{justify-content:flex-start;padding-left:38px}
 
   /* Beside the bar: every page's content and the top-right cluster. */
   body:has(.side-nav) main{margin-left:var(--ds-side-w);margin-right:0;width:auto;max-width:none;padding-inline:28px}
@@ -92,7 +91,6 @@
   .side-nav-heading{display:none}
   .side-nav a,.side-nav-foot>button{position:relative;justify-content:center;padding:7px 0;font-size:0;gap:0}
   .side-nav .pending-badge{position:absolute;top:2px;right:2px;margin:0;min-width:16px;padding:0 4px;font-size:11px;line-height:16px}
-  .side-nav-foot .locale-switch{justify-content:center;padding-left:0;font-size:13px}
 }
 /* The account menu is the wide screen's way to settings and signing out; under 1025px the header carries them as words. */
 .account-menu{display:none}
