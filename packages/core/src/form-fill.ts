@@ -140,6 +140,9 @@ const FIELD_SLOTS: Array<[RegExp, ApplicationSlot]> = [
   [/github/i, "github"],
   [/website|homepage|portfolio|personal (site|url)|个人网站|主页/i, "website"],
   [/linkedin/i, "website"],
+  // rule: form.name-language
+  [/chinese name|name in chinese|中文(姓)?名/i, "name_zh"],
+  [/english name|name in english|英文(姓)?名|拼音(姓)?名/i, "name_en"], // rule: form.name-language
   [/full name|^name$|^your name$|姓名|^名字$|legal name/i, "full_name"],
   [/first name|given name|last name|family name|surname|^名$|^姓$/i, "full_name"],
   [/preferred name|nickname|昵称|称呼/i, "preferred_name"],
@@ -155,6 +158,17 @@ const FIELD_SLOTS: Array<[RegExp, ApplicationSlot]> = [
 export function fieldSlot(label: string): ApplicationSlot | undefined {
   const text = labelCore(label);
   return FIELD_SLOTS.find(([pattern]) => pattern.test(text))?.[1];
+}
+/** The name slots: a 「姓名」 field may take any of them (the engine picks the language, `nameForField`). */
+const NAME_SLOTS: ReadonlySet<ApplicationSlot> = new Set(["full_name", "name_zh", "name_en"]);
+const HAN = /\p{Script=Han}/u;
+/**
+ * The name a 「姓名 / Name」 field gets (owner, 2026-12-01): a field labelled in Chinese takes the Chinese name, any other the English one;
+ * either falls back to the other, then to a `full_name` fact from before the two existed.
+ */
+export function nameForField(label: string, names: { zh?: string | undefined; en?: string | undefined; legacy?: string | undefined }): string | undefined {
+  const order = HAN.test(label) ? [names.zh, names.en] : [names.en, names.zh];
+  return order.find((name) => name?.trim()) ?? names.legacy;
 }
 /** Which part of the full name a split name field wants. */
 export function namePart(label: string): "given" | "family" | undefined {
@@ -300,7 +314,7 @@ export function judgeAction(action: FormAction, context: JudgeContext): Verdict 
       const expected = fieldSlot(label);
       if ("slot" in value) {
         if (!context.present.has(value.slot)) return { verdict: "stop", stop: "missing_slot", reason: `资料卡缺「${value.slot}」`, slot: value.slot };
-        if (expected && expected !== value.slot && !(value.slot === "preferred_name" && expected === "full_name"))
+        if (expected && expected !== value.slot && !(value.slot === "preferred_name" && expected === "full_name") && !(NAME_SLOTS.has(value.slot) && NAME_SLOTS.has(expected)))
           return { verdict: "refuse", reason: `「${label}」要的是 ${expected}，不是 ${value.slot}` };
         if (value.slot === "resume") return { verdict: "refuse", reason: "简历只能上传，不能填进文本框" };
         return { verdict: "allow", node };
@@ -458,7 +472,7 @@ export function computerAskDue(run: Pick<StoredFormRun, "state" | "computerAsked
 }
 /** Each profile item's name as the person reads it (translated where shown). */
 export const SLOT_LABEL: Record<ApplicationSlot, string> = {
-  full_name: "姓名", preferred_name: "常用名", email: "邮箱", school: "学校", major: "专业", degree_stage: "在读阶段", graduation_year: "毕业年份",
+  name_zh: "中文姓名", name_en: "英文姓名", full_name: "姓名", preferred_name: "常用名", email: "邮箱", school: "学校", major: "专业", degree_stage: "在读阶段", graduation_year: "毕业年份",
   city: "城市", country: "国家或地区", website: "个人网站", github: "GitHub", resume: "简历", phone: "手机号", birth_date: "出生日期",
   student_id: "学号", address: "通讯地址", id_number: "身份证号", passport_number: "护照号"
 };
@@ -470,6 +484,26 @@ export const STOP_LABEL: Record<FormStop, string> = {
   login: "需要登录", captcha: "需要人工验证", payment: "需要付款", missing_slot: "缺少资料", essay: "需要长回答", verify_failed: "填写后核对不一致",
   layout_changed: "页面看不懂", site_hold: "网站暂停访问", not_allowed: "规则不允许", engine_failed: "填写中断"
 };
+// ———————————————————————————————————————— a profile value
+
+const PROFILE_PHONE = /^[+()\d\s.-]{6,30}$/;
+const PROFILE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Why a value cannot be kept for a slot, or undefined when it can (the worker's and, for an account it does not fill forms for, the web's). */
+export function slotValueProblem(slot: ApplicationSlot, value: string): string | undefined {
+  const text = value.trim();
+  /* i18n-ignore-start: codes, translated where shown */
+  if (!text) return "PROFILE_VALUE_EMPTY";
+  if (text.length > 500) return "PROFILE_VALUE_TOO_LONG";
+  if (slot === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return "PROFILE_EMAIL_INVALID";
+  if (slot === "phone" && !PROFILE_PHONE.test(text)) return "PROFILE_PHONE_INVALID";
+  if (slot === "birth_date" && !PROFILE_DATE.test(text)) return "PROFILE_DATE_INVALID";
+  if ((slot === "website" || slot === "github") && !/^https:\/\/\S+$/.test(text)) return "PROFILE_URL_INVALID";
+  /* i18n-ignore-end */
+  return undefined;
+}
+
+
 export const SENSITIVE_PROFILE_SETTING = "apply.sensitive";
 export const applySlotFact = (slot: ApplicationSlot) => `apply.${slot}`;
 export const secretNameOf = (slot: ApplicationSlot) => `apply-${slot}`;
@@ -517,6 +551,8 @@ export type ApplyFactLike = { identityId: string; projectId: string; slot: strin
 /** Slots the interview may already have written under another name. Sensitive slots are never read from facts. */
 // i18n-ignore-start: fact slot names, never shown
 const ALIASES: Partial<Record<ApplicationSlot, { person: string[]; anyLine?: string[] }>> = {
+  name_zh: { person: ["chinese_name"] },
+  name_en: { person: ["pinyin_name", "english_legal_name"] },
   full_name: { person: ["full_name", "name", "legal_name", "姓名"] },
   preferred_name: { person: ["preferred_name", "nickname", "english_name"] },
   email: { person: ["email", "contact_email"] },
@@ -539,7 +575,7 @@ const usable = (fact: ApplyFactLike) => fact.status === "confirmed" && Boolean(f
  * assumptions (「假设：」) never count. Sensitive slots come only from the secret store's record (`sensitive`), which holds no value.
  */
 export function assembleProfile(facts: readonly ApplyFactLike[], sensitive: Readonly<Partial<Record<ApplicationSlot, { confirmedAt: string }>>>): ProfileItem[] {
-  return (Object.keys(APPLICATION_SLOTS) as ApplicationSlot[]).map((slot) => {
+  const items = (Object.keys(APPLICATION_SLOTS) as ApplicationSlot[]).map((slot): ProfileItem => {
     if (isSensitiveSlot(slot)) {
       const held = sensitive[slot];
       return { slot, sensitive: true, present: Boolean(held), ...(held ? { source: { kind: "secret" as const, confirmedAt: held.confirmedAt } } : {}) };
@@ -551,6 +587,18 @@ export function assembleProfile(facts: readonly ApplyFactLike[], sensitive: Read
     return found ? { slot, sensitive: false, present: true, value: found.value.trim(), source: { kind: "fact" as const, identityId: found.identityId, slot: found.slot } }
       : { slot, sensitive: false, present: false };
   });
+  // The two names (2026-12-01): a name recorded before them (`apply.full_name`, the interview's `name`) is the name in its own script
+  // until the person saves that one; `full_name` is present when either is, its value the English name first.
+  const at = (slot: ApplicationSlot) => items.find((item) => item.slot === slot)!;
+  const legacy = at("full_name");
+  if (legacy.present && legacy.value) {
+    const own = at(HAN.test(legacy.value) ? "name_zh" : "name_en");
+    if (!own.present) Object.assign(own, { present: true, value: legacy.value, ...(legacy.source ? { source: legacy.source } : {}) });
+  } else {
+    const name = at("name_en").value ?? at("name_zh").value;
+    if (name) Object.assign(legacy, { present: true, value: name });
+  }
+  return items;
 }
 
 // ———————————————————————————————————————— the Skills' contracts

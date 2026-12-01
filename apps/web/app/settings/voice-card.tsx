@@ -9,7 +9,7 @@ import { refreshVoiceStatus } from "../ui/voice/voice-input";
 const LANGUAGES = ["auto", "zh", "en", "yue"] as const;
 
 /**
- * 语音输入 in Settings → 通用 (docs/voice-input.md): whether every free-text box shows its microphone, the language it listens for, and
+ * 语音输入 in Settings → 账户与设备 (docs/voice-input.md): whether every free-text box shows its microphone, the language it listens for, and
  * whether a model corrects what was heard against the person's names. Each choice saves on click and goes back if the save fails.
  */
 export function VoiceCard({ initial }: { initial: VoicePreferences }) {

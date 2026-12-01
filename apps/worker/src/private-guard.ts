@@ -13,9 +13,9 @@ import { profileValues } from "./form-profile";
  *   the same kinds of confirmed facts the interview kept (`name`, `email`, …); a Chinese name also as its pinyin (`nameRomanizations`).
  * - `passages`: what the portrait, the profile model and the confirmed facts say, refused when a query copies a long run of one.
  */
-const IDENTIFYING_SLOTS = new Set(["full_name", "preferred_name", "email", "website", "github"]);
-const IDENTIFYING_FACTS = /^(apply\.)?(full_name|preferred_name|name|english_name|email|phone|student_id|address|website|github|wechat|qq)$/;
-const NAME_SLOTS = /^(apply\.)?(full_name|preferred_name|name)$/;
+const IDENTIFYING_SLOTS = new Set(["name_zh", "name_en", "full_name", "preferred_name", "email", "website", "github"]);
+const IDENTIFYING_FACTS = /^(apply\.)?(name_zh|name_en|full_name|preferred_name|name|english_name|email|phone|student_id|address|website|github|wechat|qq)$/;
+const NAME_SLOTS = /^(apply\.)?(name_zh|name_en|full_name|preferred_name|name)$/;
 const HAN_NAME = /^[\p{Script=Han}]{2,4}$/u;
 
 /**

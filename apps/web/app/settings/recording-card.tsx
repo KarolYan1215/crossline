@@ -70,7 +70,7 @@ export function RecordingCard({ overview }: { overview: RecordingOverview }) {
       <button type="button" onClick={() => void download()}>{t("同意并下载")}</button></div>}
     {on && model?.state === "downloading" && <p className="st-note">{t("正在下载语音识别模型：{{pct}}%，完成后自动开始转写。", { pct: Math.round(model.progress * 100) })}</p>}
     {on && model?.state === "unavailable" && <p className="st-fail">{t("暂时不能转写：{{message}}", { message: model.message })}</p>}
-    {on && overview.folders === 0 && <p className="st-note">{t("还没有授权文件夹：先在「日历与连接」里授权手机录音同步到的那个文件夹。")}</p>}
+    {on && overview.folders === 0 && <p className="st-note">{t("还没有授权文件夹：先在「连接」里授权手机录音同步到的那个文件夹。")}</p>}
     {(on || overview.done > 0) && <p className="st-note">{t("已转写 {{done}} 个，无人声 {{silent}} 个，排队 {{queued}} 个。", { done: overview.done, silent: overview.silent, queued: overview.queued })}{" "}{t("同时转几个（按电脑核数和内存）；白天本人在用电脑时放慢，夜间与离开时全速。转完的录音会整理成摘要：闲聊和视频声不保留，本人答应做的事记为收集，需本人确认后才排进日程。")}</p>}
     {overview.cost && <p className="st-note">{t("最近 {{count}} 个录音（共 {{hours}} 小时）：每小时录音约用 {{minutes}} 分钟转写。", { count: overview.cost.recordings, hours: overview.cost.audioHours, minutes: overview.cost.minutesPerHour })}</p>}
     {overview.failed.length > 0 && <ul className="st-list" aria-label={t("没有转写成的录音")}>{overview.failed.map((item) =>

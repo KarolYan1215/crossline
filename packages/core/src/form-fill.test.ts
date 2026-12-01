@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  assembleProfile, autoSubmitProblems, confirmationOf, eventSlotOf, fieldSlot, labelCore, looksLikeNext, namePart, requiredMark, injectionSigns, judgeAction, pageErrors, pageStop, parseAriaSnapshot, receiptMatches,
+  assembleProfile, autoSubmitProblems, nameForField, confirmationOf, eventSlotOf, fieldSlot, labelCore, looksLikeNext, namePart, requiredMark, injectionSigns, judgeAction, pageErrors, pageStop, parseAriaSnapshot, receiptMatches,
   redactSensitive, registrableDomain, splitName, startTimeOf, validateFormFill, valueMatches,
   type JudgeContext, type StoredFormRun
 } from "./form-fill";
@@ -113,6 +113,27 @@ describe("sensitive values", () => {
     expect(by.email!.present).toBe(false);
     expect(by.full_name!.present).toBe(false);
     expect(by.school).toMatchObject({ present: true, value: "UW–Madison" });
+  });
+  it("two names (2026-12-01): a name from before goes to its own script, the field's language picks which one is typed", () => {
+    const old = assembleProfile([{ identityId: "person", projectId: "", slot: "apply.full_name", value: "颜凯", status: "confirmed" }], {});
+    const by = Object.fromEntries(old.map((item) => [item.slot, item]));
+    expect(by.name_zh).toMatchObject({ present: true, value: "颜凯" });
+    expect(by.name_en!.present).toBe(false);
+    expect(by.full_name).toMatchObject({ present: true, value: "颜凯" });
+    const both = Object.fromEntries(assembleProfile([
+      { identityId: "person", projectId: "", slot: "apply.name_zh", value: "颜凯", status: "confirmed" },
+      { identityId: "person", projectId: "", slot: "apply.name_en", value: "Kai Yan", status: "confirmed" }], {}).map((item) => [item.slot, item]));
+    expect(both.full_name).toMatchObject({ present: true, value: "Kai Yan" });
+    expect(nameForField("姓名", { zh: "颜凯", en: "Kai Yan" })).toBe("颜凯");
+    expect(nameForField("Full name", { zh: "颜凯", en: "Kai Yan" })).toBe("Kai Yan");
+    expect(nameForField("Full name", { zh: "颜凯" })).toBe("颜凯");
+    expect(nameForField("Name", { legacy: "K. Yan" })).toBe("K. Yan");
+    expect(fieldSlot("中文姓名")).toBe("name_zh");
+    expect(fieldSlot("English name (pinyin)")).toBe("name_en");
+    // Either name may go in a 「姓名」 field; neither in another field.
+    const names = new Set<ApplicationSlot>(["full_name", "name_zh", "name_en", "email"]);
+    expect(judgeAction(act("fill", "textbox", "Full name", { slot: "name_en" }), ctx({ present: names })).verdict).toBe("allow");
+    expect(judgeAction(act("fill", "textbox", "Email", { slot: "name_en" }), ctx({ present: names })).verdict).toBe("refuse");
   });
   it("splits names", () => {
     expect(splitName("Kai Yan", "given")).toBe("Kai");

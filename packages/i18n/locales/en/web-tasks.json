@@ -333,7 +333,7 @@
   "可复用工作流": "Reusable workflow",
   "工作流步骤": "Workflow steps",
   "本人": "You",
-  "保留与启用在 设置 → 自动化与助手 → Skill 库。": "To keep and enable it, go to Settings → Automation and assistant → Skill library.",
+  "保留与启用在 自动化 → Skill 库。": "To keep and enable it, go to Automation → Skill library.",
   "未完成：{{reason}}": "Not finished: {{reason}}",
   "运行中断": "the run was interrupted",
   "未找到本次记录。": "No record of this run was found.",

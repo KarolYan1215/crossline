@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { CHANGE_FEED_SKIPPED_TABLES } from "./schema";
-import { applyMirrorChanges, CrosslineStore, lastTravellingSeq, mirrorChanges, type MirrorChanges } from "./index";
+import { applicationProfile, applyMirrorChanges, CrosslineStore, editApplyKit, lastTravellingSeq, mirrorChanges, readKit, recordSensitiveSlot, removeProfileFact, saveProfileFact, type MirrorChanges } from "./index";
 
 /** A hosted ledger with the feed on (the constructor installs it only under CROSSLINE_PUBLIC_BETA=1). */
 const hosted = () => {
@@ -132,4 +132,42 @@ test("read-your-writes waits for the last change a device receives, never for th
   store.setSetting(ws, "device.token.sha256", "x".repeat(64));
   expect(lastTravellingSeq(store, ws)).toBe(written);
   store.close();
+});
+
+test("the 代填隐私卡 kept on the site reads the same on the linked computer, and a later change arrives in the next batch (2026-12-01)", () => {
+  const server = hosted();
+  const sw = server.createPrincipalWithWorkspace("hosted", "个人").workspace.id;
+  const local = new CrosslineStore(":memory:");
+  const lw = local.createPrincipalWithWorkspace("local", "个人").workspace.id;
+  const keep = () => false;
+  const since = server.changeSeq();
+  // A name from before the two names, then the card as it is edited today (on either page: the computer's writes are forwarded here).
+  saveProfileFact(server, sw, "full_name", "林乔", "settings");
+  saveProfileFact(server, sw, "name_en", "Qiao Lin", "settings");
+  server.saveSourceDocument({ id: "cv", ownerId: server.getWorkspaceOwnerId(sw)!, workspaceId: sw, kind: "text", fileName: "cv.pdf", mediaType: "application/pdf",
+    sha256: "c".repeat(64), uri: "file:///x/cv.pdf", extractedText: "cv", extractionStatus: "done", createdAt: "2026-12-01T00:00:00.000Z" });
+  saveProfileFact(server, sw, "resume", "cv", "settings");
+  editApplyKit(server, sw, { op: "document", kind: "transcript", label: "成绩单.pdf", documentId: "cv" });
+  // A sensitive item: only that it is held travels, never a value (there is none in the ledger to travel).
+  recordSensitiveSlot(server, sw, "phone", true);
+  const first = applyMirrorChanges(local, mirrorChanges(server, sw, since), { workspaceId: lw, keep });
+  const card = (store: CrosslineStore, ws: string) => ({ profile: applicationProfile(store, ws), kit: readKit(store, ws), files: store.listSourceDocuments(ws).map((doc) => doc.id) });
+  expect(card(local, lw)).toEqual(card(server, sw));
+  const by = Object.fromEntries(applicationProfile(local, lw).map((item) => [item.slot, item]));
+  expect(by.name_zh).toMatchObject({ present: true, value: "林乔" });
+  expect(by.name_en).toMatchObject({ present: true, value: "Qiao Lin" });
+  expect(by.resume).toMatchObject({ present: true, value: "cv" });
+  expect(by.phone).toMatchObject({ present: true, sensitive: true });
+  expect(by.phone?.value).toBeUndefined();
+  expect(readKit(local, lw).documents).toEqual([expect.objectContaining({ kind: "transcript", documentId: "cv" })]);
+
+  // A change made after the first batch reaches the computer in the next one.
+  const next = server.changeSeq();
+  removeProfileFact(server, sw, "name_en");
+  saveProfileFact(server, sw, "school", "UW–Madison", "settings");
+  applyMirrorChanges(local, mirrorChanges(server, sw, next), { workspaceId: lw, keep, twins: first.twins });
+  expect(card(local, lw)).toEqual(card(server, sw));
+  expect(applicationProfile(local, lw).find((item) => item.slot === "name_en")?.present).toBe(false);
+  server.close();
+  local.close();
 });

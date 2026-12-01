@@ -87,13 +87,14 @@ describe("settings in English", () => {
     globalThis.crosslineStore = new CrosslineStore(":memory:");
     const { default: SettingsPage } = await import("./page");
     const html = english(await SettingsPage({}));
-    for (const section of ["General", "Time and reminders", "Automation and assistant", "Calendar and connections", "Privacy and screen activity", "Usage and health check"]) {
+    for (const section of ["Account and devices", "Connections", "Reminders and privacy", "Advanced", "Privacy and screen activity", "Usage and health check"]) {
       expect(html).toContain(section);
     }
     expect(html).toContain("Language");
     expect(html).toContain("No model calls in the last 7 days.");
     expect(html).toContain("No timed task finished yet");
-    expect(html).toContain("Open Automation");
+    // The 自动化与助手 stub (「打开自动化」) was removed with the five groups (2026-12-01); old links go on to /automation in the page.
+    expect(html).not.toContain("Open Automation");
     globalThis.crosslineStore.close();
     globalThis.crosslineStore = undefined;
   }, 20000);

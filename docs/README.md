@@ -36,6 +36,7 @@
 | [profile-and-agent-kit.md](profile-and-agent-kit.md) | 用户画像模块与 agent 工具包（设计，2026-10-31，待审）：调研后的采用与不采用、对话卡片与文字折算、报告结构与结论条目、隐私三级、下载包、远程 MCP 与外部 agent 写入的三档门槛、公开仓库与分期 |
 | [voice-input.md](voice-input.md) | 所有文字框的语音输入：浏览器识别优先、SenseVoice 兜底（托管走转写容器，本机按需下载）、先原文后纠错、个人用词、设置与隐私边界，调研与本人的决定（2026-11-02） |
 | [phone-recording.md](phone-recording.md) | 手机全天录音自动进 Crossline：iPhone（Just Press Record → iCloud Drive）与安卓（录音 App → Syncthing-Fork）的一次性设置、本机转写与语音活动检测、去重与降速、电量与隐私提醒 |
+| [recordings-iphone.md](recordings-iphone.md) | iPhone 录音转写一步一步教程：生成上传令牌、建「传到 Crossline」快捷指令、语音备忘录分享上传、网页多段上传、转写稿在哪里看、怎样到本地版 |
 | [calendar-write-setup.md](calendar-write-setup.md) | Crossline 日历的写入授权（只写名为 Crossline 的日历），以及分享到 Google 日历 |
 | [setup-google-oauth.md](setup-google-oauth.md) | 开启「用 Google 账号登录」的一次性配置 |
 | [setup-siwc.md](setup-siwc.md) | Sign in with ChatGPT：能做什么、怎样打开、订阅额度共享还差什么 |

@@ -6,7 +6,7 @@ import { oauthConfig, resourceChallenge } from "../../../lib/mcp/oauth";
 
 /**
  * Crossline's MCP endpoint (docs/mcp-server.md): Streamable HTTP, stateless, for the protocol revision 2026-07-28 and, through the SDK's
- * stateless fallback, for 2025-era clients. A bearer token is the only way in: one made in Settings → 日历与连接 → 在其他 AI 里用 Crossline,
+ * stateless fallback, for 2025-era clients. A bearer token is the only way in: one made in Settings → 连接 → 在其他 AI 里用 Crossline,
  * or one an OAuth sign-in issued (§4.3; the 401 says where that starts). A browser session is not (another site's page must never be able
  * to drive this with the person's cookie), and a request from another site's page is refused before the token is read, as the spec
  * requires of `Origin`.

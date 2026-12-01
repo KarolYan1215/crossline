@@ -118,7 +118,9 @@ export type OpportunityDecision = "register" | "apply" | "plan" | "decline" | "l
  * the ledger, an export, a backup or the ledger sync; a model only ever writes `{{profile.<slot>}}` and the engine fills it in.
  */
 export const APPLICATION_SLOTS = {
-  full_name: false, preferred_name: false, email: false, school: false, major: false, degree_stage: false, graduation_year: false,
+  // The name in each language (owner, 2026-12-01). `full_name` is what a form's 「姓名 / Name」 field asks for: the engine fills it with the
+  // name in the form's language (`nameForField`), and a `full_name` fact from before is read as the name in its own script.
+  name_zh: false, name_en: false, full_name: false, preferred_name: false, email: false, school: false, major: false, degree_stage: false, graduation_year: false,
   city: false, country: false, website: false, github: false, resume: false,
   phone: true, birth_date: true, student_id: true, address: true, id_number: true, passport_number: true,
 } as const satisfies Record<string, boolean>;

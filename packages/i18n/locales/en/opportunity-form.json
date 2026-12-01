@@ -7,8 +7,6 @@
   "已停止": "Stopped",
   "格式不对，没有保存": "The format is wrong; not saved",
   "没有完成，请重试": "Not done; please try again",
-  "报名资料卡": "Registration profile",
-  "代填报名表时只用这里的内容；敏感项只存在本机密钥库，不进账本、导出和备份": "Forms are filled only from what is here; sensitive items stay in this computer's secret store, never in the ledger, exports or backups",
   "敏感": "Sensitive",
   "未填": "Not filled in",
   "已保存在本机": "Saved on this computer",

@@ -8,7 +8,7 @@
  * character diff both the "N corrections" count and the learned wording come from.
  */
 
-/** Settings → 通用 「语音输入」. */
+/** Settings → 账户与设备 「语音输入」. */
 export const VOICE_SETTING = "voice.preferences";
 /** `auto` follows the interface language (中文 → 普通话 with English mixed in, English → English). */
 export type VoiceLanguage = "auto" | "zh" | "en" | "yue";

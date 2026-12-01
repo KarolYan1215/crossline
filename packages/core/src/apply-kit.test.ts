@@ -11,7 +11,7 @@ test("every edit is a new version with a history line; an edit that changes noth
   expect(first).toMatchObject({ changed: true, kit: { version: 1, history: [{ version: 1, change: "answer:为什么想参加" }] } });
   kit = first.kit;
   expect(editKit(kit, { op: "answer", id: first.id, prompt: "为什么想参加", text: "想把类脑硬件做成产品原型。" }, opts).changed).toBe(false);
-  kit = editKit(kit, { op: "document", kind: "resume", label: "2026 秋简历", path: "C:\\docs\\cv.pdf" }, opts).kit;
+  kit = editKit(kit, { op: "document", kind: "resume", label: "2026 秋简历", documentId: "doc-cv" }, opts).kit;
   kit = editKit(kit, { op: "answer", id: first.id, prompt: "为什么想参加", text: "改过的回答" }, opts).kit;
   expect(kit.version).toBe(3);
   expect(kit.answers).toEqual([expect.objectContaining({ id: first.id, text: "改过的回答" })]);
@@ -34,7 +34,7 @@ test("preview: name and email always, items the materials and terms name, docume
     { slot: "full_name", sensitive: false, present: true, value: "Qiao Lin" }, { slot: "email", sensitive: false, present: true, value: "qiao@example.edu" },
     { slot: "school", sensitive: false, present: false }, { slot: "phone", sensitive: true, present: true }, { slot: "student_id", sensitive: true, present: false }];
   let kit = editKit(emptyKit(), { op: "answer", prompt: "Why do you want to attend?", text: "To meet neuromorphic hardware people." }, opts).kit;
-  kit = editKit(kit, { op: "document", kind: "resume", label: "CV", path: "C:\\cv.pdf" }, opts).kit;
+  kit = editKit(kit, { op: "document", kind: "resume", label: "CV", documentId: "doc-cv" }, opts).kit;
   const rows = previewFields({ materials: ["Resume (PDF)", "Phone number", "Student ID", "Short answer: why do you want to attend", "Transcript"],
     consents: ["I agree to the code of conduct"], eligibility: [{ dim: "school", rule: "UW students", quote: "Open to UW students" }] }, profile, kit);
   const by = Object.fromEntries(rows.map((row) => [row.key, row]));
@@ -45,6 +45,11 @@ test("preview: name and email always, items the materials and terms name, docume
   expect(by["slot:student_id"]).toMatchObject({ state: "missing" });
   expect(by["doc:Resume (PDF)"]).toMatchObject({ state: "ready", value: "CV" });
   expect(by["doc:Transcript"]).toMatchObject({ state: "missing" });
+  // A document typed as a path before 2026-12-01 counts for nothing; the profile's uploaded résumé counts without a kit document.
+  const legacy: ApplyKit = { ...emptyKit(), documents: [{ id: "old", kind: "transcript", label: "旧成绩单", path: "C:\\t.pdf", updatedAt: "2026-11-10T00:00:00.000Z" }] };
+  const withResume = previewFields({ materials: ["Resume", "Transcript"], consents: [], eligibility: [] },
+    [...profile, { slot: "resume", sensitive: false, present: true, value: "doc-cv" }], legacy);
+  expect(Object.fromEntries(withResume.map((row) => [row.key, row.state]))).toMatchObject({ "doc:Resume": "ready", "doc:Transcript": "missing" });
   expect(by["answer:Short answer: why do you want to attend"]).toMatchObject({ state: "ready", value: "To meet neuromorphic hardware people." });
   expect(rows.at(-1)).toMatchObject({ source: "consent", label: "I agree to the code of conduct" });
 });

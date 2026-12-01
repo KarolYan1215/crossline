@@ -7,7 +7,7 @@ import { feedToken, resetFeedToken, setWritePaths, writePathStatuses } from "../
 import { publishWorkspace } from "../../../../lib/auto-publish";
 
 /**
- * Settings → 日历与连接 → 写入日历: which of the four paths are on, where the invitations go, and a new feed link. Turning the invitations
+ * Settings → 连接 → 写入日历: which of the four paths are on, where the invitations go, and a new feed link. Turning the invitations
  * on without an address takes the signed-in account's email (the owner's default, 2026-11-10); the person can change it here.
  */
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;

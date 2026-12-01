@@ -275,7 +275,7 @@ const $=(id)=>document.getElementById(id);
 const words={ready:"已接入：网页版把本账号的模型工作交给这台电脑",connecting:"正在连接网页版",waiting:"连接断开，稍后自动重连",refused:"网页版没有接受",off:"未运行"};
 async function load(){const v=await fetch("/status",{cache:"no-store"}).then(r=>r.json()).catch(()=>null);if(!v)return;
 $("pair").innerHTML=v.paired?'<p class="ok">已配对</p><p class="muted">在网页版「这台电脑」可以解除。</p><button id="unpair">在这台电脑上解除配对</button>'
-:v.code?'<p>在网页版 设置 → 通用 →「这台电脑」的「独立节点」填入：</p><div class="code">'+esc(v.code)+'</div><p class="muted">十分钟内有效，过期自动换新。</p>'
+:v.code?'<p>在网页版 设置 → 账户与设备 →「这台电脑」的「独立节点」填入：</p><div class="code">'+esc(v.code)+'</div><p class="muted">十分钟内有效，过期自动换新。</p>'
 :'<p class="muted">'+esc(v.pairingError||"正在向网页版要配对码……")+'</p>';
 $("keyform").style.display=v.account||!v.accountKnown||(v.login&&v.login.state==="pending")?"none":"block";
 $("login").innerHTML=v.account?'<p class="ok">已登录'+(v.account.type==="apiKey"?"（API key）":" "+esc(v.account.email))+'</p><button id="signout">退出登录 / 换账号</button>':!v.accountKnown?'<p class="muted">正在读取……</p>'

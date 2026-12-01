@@ -22,7 +22,5 @@
   "全部主线": "All tracks",
   "这个筛选下没有产出。": "Nothing under this filter.",
   "工作流的报告、交给 Agent 的任务结果和它们交出的文件；等待确认的结果仍在「待确认」处理。": "Workflow reports, the results of tasks handed to the agent and the files they handed over; results still waiting are decided on To confirm.",
-  "还没有产出。工作流整理好报告、交给 Agent 的任务做完后，结果和文件会出现在这里。": "Nothing yet. Once a workflow has written a report or a task handed to the agent is done, its results and files appear here.",
-  "助手交出的文件、工作流报告和任务结果都在「Agent 产出」，可按来源和主线筛选。": "The assistant's files, workflow reports and task results are in Agent output, filterable by source and track.",
-  "打开 Agent 产出": "Open Agent output"
+  "还没有产出。工作流整理好报告、交给 Agent 的任务做完后，结果和文件会出现在这里。": "Nothing yet. Once a workflow has written a report or a task handed to the agent is done, its results and files appear here."
 }

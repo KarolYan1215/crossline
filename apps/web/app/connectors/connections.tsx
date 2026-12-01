@@ -22,7 +22,7 @@ import { devicePrimaryUrl } from "../../lib/device-mode";
 
 /**
  * The calendar as one module (it was two cards that did not mention each other): which calendars are read, the last sync, and
- * whether the Crossline calendar has an account to write to. Settings → 日历与连接.
+ * whether the Crossline calendar has an account to write to. Settings → 连接.
  */
 export function CalendarModule({ ctx }: { ctx: AccessContext }) {
   const t = tOf(ctx);
@@ -82,12 +82,18 @@ export function CalendarModule({ ctx }: { ctx: AccessContext }) {
 /** Translated where the panel shows it (`InvitePanel` runs `t` on its lead). */
 const INVITE_LEAD = "申请内测：用开发者提供的模型（邮件审批），或填入收到的邀请码。";
 
-/** Accounts and devices: the model service, the private network identity, devices allowed to queue offline. */
-export function ConnectionsSection() {
+/** The model service and provider (settings → 高级, 2026-12-01). */
+export function ModelConnections() {
   return <div className="st-modules">
     <div id="model"><CodexAccountControl /></div>
-    <InvitePanel lead={INVITE_LEAD} />
     <ModelProviderCard local={!isHostedBeta()} />
+  </div>;
+}
+
+/** Access and devices (settings → 账户与设备, 2026-12-01): the invite, the private network identity, devices allowed to queue offline. */
+export function DeviceConnections() {
+  return <div className="st-modules">
+    <InvitePanel lead={INVITE_LEAD} />
     {!isHostedBeta() && <TailscaleTrust />}
     <DeviceLeases />
   </div>;

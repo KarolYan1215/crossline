@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { APPLICATION_SLOTS, LOGIN_VAULT_SETTING, isSensitiveSlot, loginFor, loginHostOf, loginProblem, loginSecretName, normalForCompare, profilePlaceholder, readLoginVault, secretNameOf,
+import { APPLICATION_SLOTS, LOGIN_VAULT_SETTING, isSensitiveSlot, slotValueProblem, loginFor, loginHostOf, loginProblem, loginSecretName, normalForCompare, profilePlaceholder, readLoginVault, secretNameOf,
   type ApplicationSlot, type LoginSecret, type LoginVaultEntry } from "@crossline/core";
 import type { SecretStore } from "@crossline/connectors";
 import { applicationProfile, recordSensitiveSlot, saveProfileFact, removeProfileFact, type CrosslineStore } from "@crossline/db";
@@ -15,22 +15,7 @@ import type { NodeBrowserLink } from "./node/hub";
  * Nothing here logs a value; the engine gets them through `ProfileValues` and keeps them in memory for one run.
  */
 export const hashForm = (value: string) => createHash("sha256").update(normalForCompare(value)).digest("hex");
-const PHONE = /^[+()\d\s.-]{6,30}$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** Why a value cannot be kept for a slot, or undefined when it can. */
-export function slotValueProblem(slot: ApplicationSlot, value: string): string | undefined {
-  const text = value.trim();
-  /* i18n-ignore-start: codes, translated where shown */
-  if (!text) return "PROFILE_VALUE_EMPTY";
-  if (text.length > 500) return "PROFILE_VALUE_TOO_LONG";
-  if (slot === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return "PROFILE_EMAIL_INVALID";
-  if (slot === "phone" && !PHONE.test(text)) return "PROFILE_PHONE_INVALID";
-  if (slot === "birth_date" && !DATE.test(text)) return "PROFILE_DATE_INVALID";
-  if ((slot === "website" || slot === "github") && !/^https:\/\/\S+$/.test(text)) return "PROFILE_URL_INVALID";
-  /* i18n-ignore-end */
-  return undefined;
-}
+export { slotValueProblem };
 
 /** The person confirmed a value (in settings, or answering a stopped run): sensitive to the secret store, the rest as a confirmed fact. */
 export async function saveSlot(store: CrosslineStore, secrets: SecretStore, workspaceId: string, slot: ApplicationSlot, value: string, sourceRef: string): Promise<{ ok: true } | { ok: false; code: string }> {

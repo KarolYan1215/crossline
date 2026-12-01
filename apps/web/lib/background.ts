@@ -70,7 +70,7 @@ export function quotaFallbackOf(store: CrosslineStore, workspaceId: string, now 
     ...(mark.until ? { resetsAt: mark.until } : {}) } };
 }
 
-/** Pauses or resumes one kind; the assistant's pause is its own setting, shared with 设置 → 自动化与助手. */
+/** Pauses or resumes one kind; the assistant's pause is its own setting, shared with 自动化. */
 export function setBackgroundPaused(ctx: AccessContext, kind: BackgroundKind, paused: boolean): { ok: true } | { ok: false; code: string } {
   if (!BACKGROUND_KINDS.some((entry) => entry.kind === kind)) return { ok: false, code: "BACKGROUND_KIND_UNKNOWN" };
   const store = getStore();

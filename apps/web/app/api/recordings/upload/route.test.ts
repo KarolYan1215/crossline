@@ -5,6 +5,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CrosslineStore } from "@crossline/db";
 import { RECORDING_SERVER_CONSENT } from "@crossline/core";
 vi.mock("server-only", () => ({}));
+// The page's own upload box signs in with the session; here a request with `x-test-session` is the signed-in person.
+const session = vi.hoisted(() => ({ workspaceId: "" }));
+vi.mock("../../../../lib/access-guard", () => ({
+  resolveAccessContext: async (request: Request) => request.headers.get("x-test-session") === "1" && session.workspaceId
+    ? { ctx: { principalId: "p", workspaceId: session.workspaceId } } : { response: Response.json({ ok: false, code: "AUTH_REQUIRED" }, { status: 401 }) }
+}));
 import { issueDeviceToken } from "../../../../lib/energy";
 import { setServerRecordingConsent } from "../../../../lib/recordings";
 import { TEST_CTX } from "../../../../lib/test-support";
@@ -18,6 +24,7 @@ beforeEach(() => {
   vi.stubEnv("CROSSLINE_DATA_DIR", data);
   store = globalThis.crosslineStore = new CrosslineStore(":memory:");
   workspaceId = store.createPrincipalWithWorkspace("phone-owner", "个人").workspace.id;
+  session.workspaceId = workspaceId;
 });
 afterEach(() => { store.close(); globalThis.crosslineStore = undefined; vi.unstubAllEnvs(); rmSync(data, { recursive: true, force: true }); });
 
@@ -85,4 +92,18 @@ test("the same audio uploaded again is recognised on arrival: not kept while one
   store.appendEvent({ ownerId: TEST_CTX.principalId, workspaceId, idempotencyKey: `recording.transcribed:${sha}`, type: "recording.changed", entityId: sha, payload: { change: "transcribed" } });
   expect(await (await send(recording, audio, "新录音 3")).json()).toMatchObject({ ok: true, duplicate: true });
   expect(existsSync(inbox()) ? readdirSync(inbox()).filter((name) => !name.endsWith(".json")) : []).toHaveLength(0);
+});
+
+test("the page's upload box uses the session instead of a token, under the same consent; a bad token is not rescued by a session (2026-12-01)", async () => {
+  const upload = (headers: Record<string, string>, name = "新录音 4.m4a") => POST(new Request(`http://127.0.0.1:3210/api/recordings/upload?name=${encodeURIComponent(name)}`,
+    { method: "POST", headers: { "content-type": "audio/mp4", ...headers }, body: "page audio" }));
+  expect((await upload({})).status).toBe(401);
+  expect((await upload({ "x-test-session": "1" })).status).toBe(403);
+  store.setSetting(workspaceId, RECORDING_SERVER_CONSENT, "granted");
+  expect((await upload({ "x-test-session": "1" })).status).toBe(200);
+  expect((await upload({ "x-test-session": "1", authorization: "Bearer not-a-real-token-at-all-xx" })).status).toBe(401);
+  const sides = readdirSync(inbox()).filter((name) => name.endsWith(".json")).map((name) => (JSON.parse(readFileSync(path.join(inbox(), name), "utf8")) as { name: string }).name);
+  expect(sides).toEqual(["新录音 4.m4a"]);
+  // The same file again from the page is recognised, as from the phone.
+  expect(await (await upload({ "x-test-session": "1" })).json()).toMatchObject({ ok: true, duplicate: true });
 });

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { BROWSER_USE_DOWNLOAD_MB, BROWSER_USE_VERSION, FORM_STATE_LABEL, SLOT_LABEL, STOP_LABEL, type ApplicationSlot, type FormRunState, type FormStop } from "@crossline/core";
 import { useT } from "../locale-context";
-import { ApplyKitSection } from "./apply-kit-card";
+import { ApplyKitSection, type CardFile } from "./apply-kit-card";
 import type { ApplyKit, LoginVaultEntry } from "@crossline/core";
 
 export type ApplyItem = { slot: ApplicationSlot; sensitive: boolean; present: boolean; value?: string; usedBy: Array<{ title: string; at: string }> };
@@ -14,11 +14,13 @@ export type ApplyRun = {
 };
 
 /**
- * 报名资料卡 (docs/opportunity-agent.md §12–§13): each item the form filler may use, where it came from, which registrations used it,
- * edited and deleted here; a sensitive item is shown only as held, never its value. Below it, every registration being filled or filled,
- * with why it stopped, what is about to be submitted and the screenshots.
+ * 代填隐私卡 (renamed from 报名资料卡 on 2026-12-01; docs/opportunity-agent.md §12–§13): each item the form filler may use, the name in
+ * Chinese and in English, which registrations used it, edited and deleted here; a sensitive item is shown only as held, never its value,
+ * and lives only on the person's computer. Then the files and short answers, and every registration being filled or filled, with why it
+ * stopped, what is about to be submitted and the screenshots. The same card shows on the hosted site and on the linked computer's page.
  */
-export function ApplyCard({ items, runs, screen, kit, logins = [] }: { items: ApplyItem[]; runs: ApplyRun[]; screen: boolean; kit?: ApplyKit | undefined; logins?: LoginVaultEntry[] }) {
+export function ApplyCard({ items, runs, screen, kit, logins = [], files = [], fills = true }: { items: ApplyItem[]; runs: ApplyRun[]; screen: boolean;
+  kit?: ApplyKit | undefined; logins?: LoginVaultEntry[]; files?: CardFile[]; fills?: boolean }) {
   const t = useT();
   const [editing, setEditing] = useState<ApplicationSlot | undefined>();
   const [draft, setDraft] = useState("");
@@ -29,6 +31,7 @@ export function ApplyCard({ items, runs, screen, kit, logins = [] }: { items: Ap
       const code = await response?.json().then((json: { code?: string }) => json.code ?? "").catch(() => "") ?? "";
       setNote(code === "FORM_NEEDS_SCREEN" ? t("没有连上带浏览器的电脑节点，代填要在本人电脑上运行")
         : code === "SENSITIVE_NEEDS_COMPUTER" ? t("敏感项只存在本人电脑上：电脑上的 Crossline 连上后再保存或删除")
+        : code === "FORMS_OWNER_ONLY" ? t("敏感项只存在本人电脑上：先在电脑上的 Crossline 打开「作为算力节点」")
         : code === "SENSITIVE_VERIFY_FAILED" ? t("电脑上没有核对通过，没有保存")
         : code.startsWith("PROFILE_") ? t("格式不对，没有保存") : t("没有完成，请重试"));
       return false;
@@ -39,9 +42,11 @@ export function ApplyCard({ items, runs, screen, kit, logins = [] }: { items: Ap
   };
   const save = async (slot: ApplicationSlot) => { if (await post(`/api/apply-profile/${slot}`, "POST", { value: draft })) { setEditing(undefined); setDraft(""); } };
 
-  return <section className="st-card" aria-label={t("报名资料卡")}>
-    <header><h3>{t("报名资料卡")}</h3><small>{t("代填报名表时只用这里的内容；敏感项只存在本机密钥库，不进账本、导出和备份")}</small></header>
-    {items.map((item) => <div className="st-row" key={item.slot}>
+  // `full_name` is filled from the two names by the form's language; the résumé is a file, shown with the files below.
+  const rows = items.filter((item) => item.slot !== "full_name" && item.slot !== "resume");
+  return <section className="st-card" id="apply-card" aria-label={t("代填隐私卡")}>
+    <header><h3>{t("代填隐私卡")}</h3><small>{t("代填报名表时只用这里的内容；敏感项只存在本人电脑的密钥库，不进账本、导出和备份；其余各项和文件在网页与电脑之间同步")}</small></header>
+    {rows.map((item) => <div className="st-row" key={item.slot}>
       <span className="st-row-label">{t(SLOT_LABEL[item.slot])}{item.sensitive && <> · {t("敏感")}</>}
         <small>{!item.present ? t("未填") : item.sensitive ? (screen ? t("已保存在本机") : t("已保存在本人电脑上")) : item.value}
           {item.usedBy.length > 0 && <> · {t("用于 {{count}} 次报名：{{titles}}", { count: item.usedBy.length, titles: item.usedBy.slice(0, 3).map((use) => use.title).join("、") })}</>}</small></span>
@@ -59,11 +64,11 @@ export function ApplyCard({ items, runs, screen, kit, logins = [] }: { items: Ap
 
     {screen && <LoginVault logins={logins} />}
 
-    {kit && <ApplyKitSection kit={kit} />}
+    {kit && <ApplyKitSection kit={kit} files={files} resume={items.find((item) => item.slot === "resume")?.value} />}
 
     {screen && <BrowserUseTool />}
 
-    <h4>{t("代填的报名")}</h4>
+    {fills && <><h4>{t("代填的报名")}</h4>
     {!screen && <p className="muted">{t("托管版在本人电脑的 Crossline 节点浏览器里代填；节点未连接时报名会等它连上")}</p>}
     {runs.length === 0 ? <p className="muted">{t("还没有报名。在机会卡上点「报名」后会出现在这里。")}</p> : runs.map((run) => <article key={run.id} className="st-run">
       <p className="st-run-head"><b>{run.title}</b> · {t(FORM_STATE_LABEL[run.state])}
@@ -85,7 +90,7 @@ export function ApplyCard({ items, runs, screen, kit, logins = [] }: { items: Ap
         {run.state === "submitted" && <button type="button" className="secondary-button" onClick={() => void post(`/api/forms/${run.id}/confirm`, "POST")}>{t("已收到确认")}</button>}
         {run.state !== "confirmed" && run.state !== "stopped" && <button type="button" className="text-button" onClick={() => void post(`/api/forms/${run.id}/stop`, "POST")}>{t("停止")}</button>}
       </div>
-    </article>)}
+    </article>)}</>}
     {note && <p role="status" className="st-note">{note}</p>}
   </section>;
 }

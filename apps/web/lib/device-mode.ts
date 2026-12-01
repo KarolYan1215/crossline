@@ -53,3 +53,19 @@ export function staysLocal(pathname: string): boolean {
     || pathname.startsWith("/api/") || pathname.startsWith("/_next/") || pathname === "/offline" || /\.[a-z0-9]+$/i.test(pathname)
     || pathname.startsWith("/pwa-icon") || pathname.startsWith("/apple-icon") || pathname.startsWith("/mediapipe");
 }
+
+/**
+ * What the settings page says about this linked computer (2026-12-01): the account it is linked to and when its copy last took a change
+ * from the site (`mirror.at`), else last asked (`mirror.checkedAt`). From the worker's `state.json` and `link.json`; undefined when unlinked.
+ */
+export function deviceLinkStatus(): { site: string; email?: string; syncedAt?: string } | undefined {
+  const site = devicePrimaryUrl();
+  if (!site) return undefined;
+  const dir = dataDir();
+  const read = (file: string) => { try { return JSON.parse(readFileSync(path.join(dir, "device", file), "utf8")) as Record<string, unknown>; } catch { return {}; } };
+  const mirror = (read("state.json").mirror ?? {}) as { at?: unknown; checkedAt?: unknown; from?: { email?: unknown } };
+  const link = read("link.json");
+  const email = typeof mirror.from?.email === "string" ? mirror.from.email : typeof link.email === "string" ? link.email : undefined;
+  const syncedAt = typeof mirror.at === "string" ? mirror.at : typeof mirror.checkedAt === "string" ? mirror.checkedAt : undefined;
+  return { site, ...(email ? { email } : {}), ...(syncedAt ? { syncedAt } : {}) };
+}

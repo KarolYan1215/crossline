@@ -142,7 +142,7 @@ export function DeviceLinkCard() {
     </> : <>
       <label className="st-row"><span className="st-row-label">{t("网页版地址")}</span>
         <input type="url" value={url} onChange={(event) => { setUrl(event.target.value); setOther(undefined); }} autoComplete="off" spellCheck={false} /></label>
-      <label className="st-row"><span className="st-row-label">{t("设备令牌")}<small>{t("网页版 设置 → 通用 →「这台电脑」生成")}</small></span>
+      <label className="st-row"><span className="st-row-label">{t("设备令牌")}<small>{t("网页版 设置 → 账户与设备 →「这台电脑」生成")}</small></span>
         <input type="password" value={token} onChange={(event) => { setToken(event.target.value); setOther(undefined); }} autoComplete="off" spellCheck={false} /></label>
       {other === undefined ? <div className="st-row"><span className="st-row-label" />
         <button type="button" className="primary-button" disabled={busy || !token.trim() || !url.trim()} onClick={() => void link()}>{busy ? t("正在连接…") : t("连接")}</button></div>

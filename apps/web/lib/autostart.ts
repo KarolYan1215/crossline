@@ -4,7 +4,7 @@ import path from "node:path";
 import { isLocalInstall } from "./install-mode";
 
 /**
- * Starting with Windows, on an installed copy (docs/local-installer.md): off until the person turns it on in Settings → 通用. It is
+ * Starting with Windows, on an installed copy (docs/local-installer.md): off until the person turns it on in Settings → 账户与设备. It is
  * the same per-user Run entry the tray's 「开机时启动」 menu item writes, so the two always agree, and the uninstaller removes it.
  * No administrator rights: HKCU only.
  */

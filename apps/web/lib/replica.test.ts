@@ -52,7 +52,10 @@ test("writes go to the site, this computer's own routes and ordinary reads stay 
   expect(forwardsToPrimary("POST", "settings/local-activity")).toBe(false);
   expect(forwardsToPrimary("POST", "sources/folders")).toBe(false);
   expect(forwardsToPrimary("POST", "device/link")).toBe(false);
-  expect(forwardsToPrimary("POST", "apply-profile/phone")).toBe(false);
+  // The 代填隐私卡 is the site's (2026-12-01): its items and files are kept there and mirrored here; website logins stay here.
+  expect(forwardsToPrimary("POST", "apply-profile/name_zh")).toBe(true);
+  expect(forwardsToPrimary("POST", "apply-kit")).toBe(true);
+  expect(forwardsToPrimary("POST", "apply-logins")).toBe(false);
   expect(forwardsToPrimary("GET", "work-orders")).toBe(false);
   expect(forwardsToPrimary("GET", "mail/accounts")).toBe(true);
   // Microsoft Graph runs on the hosted site per account (2026-11-29): both calendar sign-ins, and their status, are the site's.
