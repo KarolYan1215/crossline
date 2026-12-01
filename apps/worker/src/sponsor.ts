@@ -4,7 +4,7 @@ import { caseTools } from "./conformance-tools";
 import path from "node:path";
 import {
   admittedSkills, chooseSponsorModel, dominatedCandidates, skillKey, sponsorFallbacks, sponsorModelForSkill, plainVoiceMarkers, plainVoiceRate, conformanceCases, evaluationYuanPerRun, conformanceCurrent, conformanceProblems, parseSponsorModels, thinkingVariant, sponsorMonth, sponsorSpend,
-  SPONSOR_MONTHLY_CAP_CNY, summarizeConformance, type ConformanceRecord, type ConformanceRun, type CostSignal, type ProviderCapabilities,
+  SPONSOR_MONTHLY_CAP_CNY, strictSchemaModel, summarizeConformance, type ConformanceRecord, type ConformanceRun, type CostSignal, type ProviderCapabilities,
   type SponsorEvaluation, type SponsorModel
 } from "@crossline/core";
 import { runCodexSkill, withUsageWorkspace, threadProvider, type CodexRpcBoundary, type GatewayUpstream, type ModelGateway, type ProviderConfig, type ProviderRouting, type SkillUsage } from "@crossline/codex";
@@ -31,9 +31,11 @@ const CONFORMANCE_SKILL = "crossline:crossline-conformance";
  * so every candidate is measured again on the schemas it will actually be asked for. 5 (2026-10-19): the interview is two Skills, the
  * dialogue and the extraction, each with its own schema, and both must pass. 6 (2026-10-19): every Skill's prompt was rewritten and the
  * extraction forgives an enum slip (`dropEnumSlips`); the owner asked for the candidates to be measured again once that was done. 7
- * (2026-10-19): the key's balance ran out during the version 6 measurement and every candidate was recorded as failing everything.
+ * (2026-10-19): the key's balance ran out during the version 6 measurement and every candidate was recorded as failing everything. 8
+ * (2026-11-30): a run without functions is now sent the strict `json_schema` form on a model that enforces it (`strictSchemaModel`),
+ * so every candidate is measured again on the format it will actually be sent.
  */
-export const SPONSOR_EVAL_VERSION = 7;
+export const SPONSOR_EVAL_VERSION = 8;
 /**
  * The sample interview's own version: a change to the interview prompt or the script re-runs only the three sample turns of every
  * candidate (minutes and a few jiao each), not its thirty-odd conformance runs. 3 (2026-10-19): the extraction is run once on the sample's
@@ -261,7 +263,8 @@ export function createSponsorService(options: {
   const modelFor = (skill: string): string | undefined => {
     const config = settings();
     const pick = chosen();
-    return config && pick ? sponsorModelForSkill(skill, pick.model, config.models, pool(), options.capabilities, config.planningModel) : undefined;
+    return config && pick ? sponsorModelForSkill(skill, pick.model, config.models, pool(), options.capabilities, config.planningModel,
+      (model) => strictSchemaModel(config.baseUrl, model)) : undefined;
   };
   const providerFor = (model: string): ProviderConfig => {
     const contextK = settings()?.models.find((item) => item.model === thinkingVariant(model).base)?.contextK;
@@ -300,6 +303,7 @@ export function createSponsorService(options: {
     if (!config) return undefined;
     const measuring = workspaceId.startsWith(SPONSOR_EVAL_PREFIX);
     return { kind: "chat", baseUrl: config.baseUrl, responseFormat: "json_object", key: config.key, thinkingControl: true, models: config.models.map((item) => item.model),
+      strictModels: config.models.map((item) => item.model).filter((model) => strictSchemaModel(config.baseUrl, model)),
       ...(measuring ? { patient: true } : { fallback: (skill: string, model: string) => sponsorFallbacks(skillKey(skill), model, config.models, pool(), options.capabilities) }) };
   };
 

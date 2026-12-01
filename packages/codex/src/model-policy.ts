@@ -10,7 +10,7 @@
  * through an OpenAI-compatible Responses endpoint — is a change to `DEFAULT_TIERS` or an environment
  * override, never a change to a runner.
  */
-import { skillBase, skillKey as keyOf, type EffortPreference } from "@crossline/core";
+import { ONE_TIER_BELOW, skillBase, skillKey as keyOf, type EffortPreference } from "@crossline/core";
 
 export type ModelRoute = {
   model: string; effort?: string;
@@ -70,7 +70,7 @@ export const SKILL_TIERS: Record<string, RouteTier> = {
   "crossline-outward-check:pending": "low",
   "crossline-outward-check:week": "low",
   "crossline-gate-drill": "mid",
-  "crossline-concierge": "low",
+  // The input box is not listed: its tier is one below the interview's (`ONE_TIER_BELOW`), set after the table.
   "crossline-goal-backplanner:title": "low",
   "crossline-line-filer:calendar": "low",
   "crossline-line-filer:folder": "low",
@@ -135,11 +135,17 @@ export const SKILL_TIERS: Record<string, RouteTier> = {
   "crossline-automation-designer": "mid"
 };
 
+/** One step down: the top tier falls to the middle, the middle to the low, the low stays. */
+export const stepDown = (tier: RouteTier): RouteTier => tier === "top" ? "mid" : "low";
+
+// A Skill set relative to another (the owner, 2026-11-30: 「小帮手比访谈低一个档位」): its tier is one below that Skill's.
+for (const [skill, anchor] of Object.entries(ONE_TIER_BELOW)) SKILL_TIERS[skill] = stepDown(SKILL_TIERS[anchor]!);
+
 /**
  * Where a Skill needs something other than its tier's default, so one Skill can think less (or more) without moving tier. The one input
  * box answers while the person waits: measured on the thirty-sentence replay (`scripts/concierge-replay.ts`, 2026-10-09), medium effort
  * read as well as high (29 and 28 of 30, the misses not the same sentences) with a median of 11.4 s against 12.3 s. That override lowered
- * luna's high effort; on the one-model table the low tier is already below medium, so the input box takes its tier's effort as it is.
+ * luna's high effort; the input box now takes the tier one below the interview's (`ONE_TIER_BELOW`) with that tier's effort as it is.
  */
 export const SKILL_OVERRIDES: Record<string, Partial<ModelRoute>> = {};
 
@@ -184,8 +190,19 @@ export function tierForSkill(skillName: string): RouteTier | undefined {
   return SKILL_TIERS[skillKey(skillName)];
 }
 
-/** One step down: the top tier falls to the middle, the middle to the low, the low stays. */
-const stepDown = (tier: RouteTier): RouteTier => tier === "top" ? "mid" : "low";
+/**
+ * The tier a Skill runs at in this spend mode: its own, one lower in `economy` unless it never steps down, and for a Skill set relative
+ * to another (`ONE_TIER_BELOW`) one below that Skill's tier in the same mode, so the relation holds when the quota is tight too.
+ */
+function effectiveTier(key: string, mode: SpendMode): RouteTier | undefined {
+  const anchor = ONE_TIER_BELOW[key];
+  if (anchor) {
+    const above = effectiveTier(anchor, mode);
+    return above && stepDown(above);
+  }
+  const tier = SKILL_TIERS[key];
+  return tier && mode === "economy" && !NEVER_DOWNGRADED.has(key) ? stepDown(tier) : tier;
+}
 
 /**
  * The route for a Skill, or `undefined` to leave the choice to the runtime.
@@ -204,9 +221,9 @@ export function routeForSkill(skillName: string, env: NodeJS.ProcessEnv = proces
   const pinned = parseRoute(env[`CROSSLINE_ROUTE_${key.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`]);
   if (pinned) return pinned;
   const tier = SKILL_TIERS[key];
-  if (!tier) return undefined;
+  const effective = effectiveTier(key, mode);
+  if (!tier || !effective) return undefined;
   const routes = tierRoutes(env);
-  const effective = mode === "economy" && !NEVER_DOWNGRADED.has(key) ? stepDown(tier) : tier;
   // An override describes the Skill's own tier; once the Skill has stepped down it takes the lower tier as it is.
   return effective === tier ? { ...routes[effective], ...SKILL_OVERRIDES[key] } : { ...routes[effective] };
 }

@@ -1,7 +1,7 @@
 import { caseTools } from "./conformance-tools";
 import {
   admittedSkills, callsFunctions, callsFunctionsFor, conformanceCases, conformanceCurrent, conformanceProblems, SKILL_NEEDS, summarizeConformance, unavailableOnThirdParty,
-  capabilityGap, CHATGPT_EXHAUSTED_SETTING, chatgptExhausted, chatgptQuotaSpent, tFor, THIRD_PARTY_CAPABILITIES, type ChatgptExhausted, type ConformanceCase, type ConformanceRecord, type ConformanceRun, type CostSignal
+  capabilityGap, CHATGPT_EXHAUSTED_SETTING, chatgptExhausted, chatgptQuotaSpent, strictSchemaModel, tFor, THIRD_PARTY_CAPABILITIES, type ChatgptExhausted, type ConformanceCase, type ConformanceRecord, type ConformanceRun, type CostSignal
 } from "@crossline/core";
 import {
   CODEX_FORK_BINARY_SHA256, isLocalProvider, MODEL_PROVIDER_SETTING, normalizeProviderBaseUrl, providerConfigProblem, runCodexSkill, threadProvider,
@@ -34,7 +34,8 @@ export const PROVIDER_PRESETS: Array<{ id: string; label: string; kind: Provider
   { id: "kimi", label: "Kimi", kind: "chat", baseUrl: "https://api.moonshot.cn/v1", model: "kimi-k2-turbo-preview", responseFormat: "json_object" },
   { id: "qwen", label: "通义千问", kind: "chat", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus", responseFormat: "json_object" },
   { id: "glm", label: "智谱 GLM", kind: "chat", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4.6", responseFormat: "json_object" },
-  { id: "claude", label: "Claude", kind: "chat", baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-5-5", responseFormat: "json_object" },
+  // Anthropic's OpenAI compatibility layer takes only `json_schema` with `strict: true` and answers `json_object` with a 400 (2026-11-30).
+  { id: "claude", label: "Claude", kind: "chat", baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-5-5" },
   { id: "gemini", label: "Gemini", kind: "chat", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
   { id: "openai", label: "OpenAI API", kind: "responses", baseUrl: "https://api.openai.com/v1", model: "gpt-6.1-terra" },
   { id: "openrouter", label: "OpenRouter", kind: "responses", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-6.1-terra" },
@@ -169,8 +170,10 @@ export function createModelProviderService(options: {
     const refused = isLocalProvider(provider.baseUrl)
       ? (allowLoopback ? undefined : "loopback provider refused on this server")
       : (await probe.isPublicHost(new URL(provider.baseUrl).hostname) ? undefined : "provider host does not resolve to a public address");
+    // A JSON-mode configuration on a model whose endpoint enforces schemas still gets the strict form where no functions are offered.
     return { kind: provider.kind === "chat" ? "chat" : "responses", baseUrl: provider.baseUrl,
-      ...(provider.responseFormat ? { responseFormat: provider.responseFormat } : {}), ...(secret ? { key: secret } : {}), ...(refused ? { refused } : {}) };
+      ...(provider.responseFormat ? { responseFormat: provider.responseFormat } : {}),
+      ...(strictSchemaModel(provider.baseUrl, provider.model) ? { strictModels: [provider.model] } : {}), ...(secret ? { key: secret } : {}), ...(refused ? { refused } : {}) };
   };
 
   /**

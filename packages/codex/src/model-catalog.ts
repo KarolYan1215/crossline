@@ -1,6 +1,6 @@
 import type { CodexRpcBoundary } from "./index";
 import type { ModelChoice } from "@crossline/core";
-import { tierRoutes, type ModelRoute, type RouteTier } from "./model-policy";
+import { stepDown, tierRoutes, type ModelRoute, type RouteTier } from "./model-policy";
 import { currentUsageWorkspace } from "./usage";
 
 /**
@@ -106,6 +106,27 @@ export function fitRoute(route: ModelRoute | undefined, tier: RouteTier | undefi
   }
   const fallback = models.find((model) => model.isDefault) ?? models.find((model) => !model.hidden) ?? models[0]!;
   return withEffort(route, fallback);
+}
+
+/** The tier a model stands for: the tier whose model it is, or one of whose family (an older sol is still the top tier). */
+export function tierOfModel(model: string, tiers: Record<RouteTier, ModelRoute> = tierRoutes()): RouteTier | undefined {
+  const shape = familyOf(model);
+  return (["top", "mid", "low"] as RouteTier[]).find((tier) => tiers[tier].model === model
+    || (shape && familyOf(tiers[tier].model)?.family === shape.family && familyOf(tiers[tier].model)?.prefix === shape.prefix));
+}
+
+/**
+ * A route set one tier below another Skill's (`ONE_TIER_BELOW`), after both were fitted to the account: when the other fell down the
+ * ladder (a plan without the top model runs the interview on the middle one), this one is fitted again one tier below where that landed,
+ * so the two never meet on one tier while a lower one is offered.
+ */
+export function fitBelow(route: ModelRoute | undefined, above: ModelRoute | undefined, models: CatalogModel[] | null,
+  tiers: Record<RouteTier, ModelRoute> = tierRoutes()): ModelRoute | undefined {
+  const anchor = above && tierOfModel(above.model, tiers);
+  const own = route && tierOfModel(route.model, tiers);
+  if (!route || !anchor || !own || !models?.length) return route;
+  const wanted = stepDown(anchor);
+  return own === wanted ? route : fitRoute({ ...tiers[wanted] }, wanted, models, tiers);
 }
 
 /**
