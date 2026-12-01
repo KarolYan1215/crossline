@@ -195,7 +195,7 @@ A line's long-term goal often has to pass through doors other people open on the
 
 Input is `crossline.opportunity-watches.v1`:
 
-- `line`: id, name, long-term goal and its parts, whether it is a hard line.
+- `line`: id, name, long-term goal and its parts, whether it is a hard line. `goalBefore`, when present, is the goal the `kept` watches were derived for: the person has changed the goal since. Then read the new goal as the line's direction now — what it adds needs watches of its own unless a kept one already covers it, and a kept watch that serves only the old goal comes back with targets for the new one under its own `key`, or is not proposed again (it stays the person's to keep or retire). Zero is not the answer to a changed goal unless the kept watches already cover all of it.
 - `facts`: the line's and the person's confirmed facts, each with an `id` (`<line>/<project>/<slot>`; a fact of the whole line has an empty project, as in `research//positioning`) — the only ids `factIds` may cite, copied exactly.
 - `milestones`: the line's approved and draft milestones with ids, titles and deadlines — the only ids `milestoneIds` may cite.
 - `progress`: what happened on the line since the last proposal (work accepted, a milestone judged, an application's result, a sign-up confirmed). This is the reason to look somewhere new: a paper sent → its workshops and places to present it; an internship turned down → the next cycle and similar labs.

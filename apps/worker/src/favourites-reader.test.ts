@@ -234,6 +234,52 @@ test("a list that stops loading without saying it ended is held like a check, no
   expect(siteHold(store, ws, "xiaohongshu.com")).toMatchObject({ where: expect.stringContaining("60 条") });
 });
 
+// 2026-11-29: the weekly look ran in a new, never logged-in profile on the person's computer. The site answered user/me with a visitor id,
+// which was kept as the person's; the favourites page of that visitor never asked for a list; the empty list was held as a rate limit.
+const asGuest = (driver: CollectDriver): CollectDriver => ({ ...driver,
+  responses: async () => (await driver.responses()).map((response) => (/\/user\/me/.test(response.url) ? { ...response, json: fixture("xhs-user-me-guest.json") } : response)) });
+const withoutList = (driver: CollectDriver): CollectDriver => ({ ...driver,
+  responses: async () => (await driver.responses()).filter((response) => !response.url.includes("/note/collect/page")) });
+
+test("a browser nobody is signed in to asks for a login: the visitor's id is not kept and the site is not held (2026-11-30)", async () => {
+  const site = fakeSite({ total: 10 });
+  const verify = vi.fn(async () => true);
+  const result = await run(asGuest(site.driver), { listOnly: true, mode: "catch_up", verify }).result;
+  expect(result).toMatchObject({ state: "login" });
+  expect(readCollectLedger(store, ws, "flow-xhs").selfId).toBeUndefined();
+  expect(site.log.some((line) => line.includes("/user/profile/"))).toBe(false);
+  expect(siteHold(store, ws, "xiaohongshu.com")).toBeUndefined();
+  expect(verify).not.toHaveBeenCalled();
+});
+
+test("a favourites page that never asks for its list is a missing login, not a rate limit: nothing held, no check asked, the kept id dropped (2026-11-30)", async () => {
+  writeCollectLedger(store, ws, "flow-xhs", { read: {}, unorganised: [], selfId: "6900000000000000000guest" });
+  const site = fakeSite({ total: 10 });
+  const verify = vi.fn(async () => true);
+  const result = await run(withoutList(site.driver), { listOnly: true, mode: "catch_up", verify }).result;
+  expect(result).toMatchObject({ state: "login", listed: 0 });
+  expect(result.message).toContain("没有登录");
+  expect(verify).not.toHaveBeenCalled();
+  expect(siteHold(store, ws, "xiaohongshu.com")).toBeUndefined();
+  // The next run finds who is signed in from the home page again.
+  expect(readCollectLedger(store, ws, "flow-xhs").selfId).toBeUndefined();
+});
+
+test("a kept id that is not who the page says is signed in opens the signed-in person's own favourites instead (2026-11-30)", async () => {
+  writeCollectLedger(store, ws, "flow-xhs", { read: {}, unorganised: [], selfId: "someone-else" });
+  const site = fakeSite({ total: 10 });
+  // The favourites page of the person signed in also answers who that is.
+  const driver: CollectDriver = { ...site.driver, goto: async (url) => {
+    const status = await site.driver.goto(url);
+    if (url.includes("/user/profile/someone-else")) await site.driver.goto("https://www.xiaohongshu.com/explore");
+    return status;
+  } };
+  const result = await run(driver, { listOnly: true, mode: "catch_up" }).result;
+  expect(result).toMatchObject({ state: "done", listed: 10, listEnded: true });
+  expect(readCollectLedger(store, ws, "flow-xhs").selfId).toBe("me-1");
+  expect(site.log.filter((line) => line.startsWith("goto") && line.includes("/user/profile/")).at(-1)).toContain("/user/profile/me-1");
+});
+
 test("a verification the person passes on the page lets the list go on from where it stopped; one not passed stops it", async () => {
   const site = fakeSite({ total: 300, blockAfter: 4 });
   const asked: string[] = [];

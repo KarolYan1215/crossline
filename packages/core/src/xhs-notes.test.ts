@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import {
-  judgeXhsApi, noteFromCard, noteFromDom, noteMarkdown, notesFromLinks, notesIndexMarkdown, parseCollectPage, selfIdFromResponse, validateMediaDescriptions, xhsCaptured,
+  judgeXhsApi, noteFromCard, noteFromDom, noteMarkdown, notesFromLinks, notesIndexMarkdown, parseCollectPage, selfIdFromResponse, validateMediaDescriptions, xhsCaptured, xhsGuest,
   xhsFavouritesUrl, xhsNoteUrl, type NoteDetail
 } from "./xhs-notes";
 
@@ -24,6 +24,16 @@ test("a list page without has_more says nothing about the end; links give notes 
   expect(xhsNoteUrl("66aa00000000000000000001", "A=B")).toBe("https://www.xiaohongshu.com/explore/66aa00000000000000000001?xsec_token=A%3DB&xsec_source=pc_collect");
   expect(xhsFavouritesUrl("u1")).toBe("https://www.xiaohongshu.com/user/profile/u1?tab=fav&subTab=note");
   expect(selfIdFromResponse({ data: { user_id: "u1", nickname: "x" } })).toBe("u1");
+});
+
+test("a logged-out visitor's own id is no account, and the rednote.com pages give notes too (2026-11-30)", () => {
+  // Logged out, the site still answers user/me with a visitor id, marked guest; the run of 2026-11-29 took it for the person.
+  expect(xhsGuest({ code: 0, data: { guest: true, user_id: "6900guest" } })).toBe(true);
+  expect(selfIdFromResponse({ code: 0, data: { guest: true, user_id: "6900guest" } })).toBeUndefined();
+  expect(xhsGuest({ code: 0, data: { user_id: "u1" } })).toBe(false);
+  // Since 2026-11-29 a logged-out visit is sent on to www.rednote.com.
+  expect(notesFromLinks([{ text: "徒步", href: "https://www.rednote.com/explore/66aa00000000000000000001?xsec_token=T1" }]).map((note) => note.id))
+    .toEqual(["66aa00000000000000000001"]);
 });
 
 test("rate limits and checks stop, an expired login asks to log in, anything else is fine", () => {

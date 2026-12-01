@@ -38,3 +38,5 @@ $env:CROSSLINE_RECORD_DIR='C:\path\to\recordings'; pnpm worker:start
 2026-11-17 起另有 `extract-r17-*`（`apps/worker/src/onboarding-extract.test.ts`）：第十七次回放在服务器上录下的三份 extract 回答，都没能直接 `JSON.parse`、都被 `repairJsonBrackets` 修好——对象前面多一句「核对完成…」（`sentence-before-object`）、根对象少最后一个 `}`（`root-brace-missing`）、`profileSections` 之后多一个 `}` 把根对象提前关掉（`root-closed-early`）。人设是虚构的，但仓库公开：所有中文值换成「示例文字 N」、`refs` 换成 `[1]`，括号、键名、枚举值和对象前那句话的位置原样。测试锁住的是这三种坏法在同一轮被收下：不重问、不记失败、事实落库。
 
 同日另有 `extract-r17-thinking-before-ledger`、`extract-r17-thinking-before-insights`：同一次回放里被拒收的两份 extract 回答（服务器日志 `skill.json_unparsed`），模型推理的后半段漏进回答、开头没有 `<think>`、以 `</think>` 结束，后面是完整的对象。对象部分照上面的办法脱敏，链接换成 `https://example.com/N`；推理部分是改写的（原文是人设的材料），形状照旧：从半句开始、带引号和「」、以 `</think>` 结束。没有 `skill-runner.ts` 里那段处理时两条都失败。
+
+2026-11-30 起另有 `xhs-user-me-guest.json`（`apps/worker/src/favourites-reader.test.ts`）：浏览器没有登录小红书时，`/api/sns/web/v2/user/me` 仍回 `code: 0`，带一个访客 `user_id` 和 `data.guest: true`。2026-11-29 那次每周列表在本人电脑上一个从没登录过的新 profile 里跑，把访客 id 当成了本人，收藏页一条没列出，又被记成「疑似限流」挂住了站点。**不是逐字录制**：形状按小红书访客回答重建，id 是虚构的。测试锁住的是：访客回答算要登录，id 不留，不挂站点，也不问验证。

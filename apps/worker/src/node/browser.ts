@@ -80,7 +80,11 @@ export async function driveContext(context: Context, options: { capture: (url: s
       const state = (globalThis as unknown as { __INITIAL_STATE__?: { user?: { userInfo?: Record<string, unknown> } } }).__INITIAL_STATE__;
       const info = state?.user?.userInfo as Record<string, unknown> | undefined;
       const inner = (info && typeof info === "object" && "_value" in info ? info._value : info?.value ?? info) as Record<string, unknown> | undefined;
-      const userId = typeof inner?.userId === "string" ? inner.userId : typeof inner?.user_id === "string" ? inner.user_id : undefined;
+      // A visitor nobody signed in as has an id of its own too (`guest: true`, `loggedIn: false`): it is not the person.
+      const signed = (state?.user as { loggedIn?: unknown } | undefined)?.loggedIn;
+      const loggedIn = signed && typeof signed === "object" ? ((signed as { _value?: unknown })._value ?? (signed as { value?: unknown }).value) : signed;
+      const guest = inner?.guest === true || loggedIn === false;
+      const userId = guest ? undefined : typeof inner?.userId === "string" ? inner.userId : typeof inner?.user_id === "string" ? inner.user_id : undefined;
       const me = [...document.querySelectorAll("a[href*='/user/profile/']")].find((anchor) => (anchor.textContent ?? "").trim() === "我") as HTMLAnchorElement | undefined;
       return { ...(userId ? { userId } : {}), ...(me ? { href: me.href } : {}) };
     }),

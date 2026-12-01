@@ -769,6 +769,86 @@ test("on the hosted server the favourites are never logged in to or read there: 
   } finally { configureFavouritesCollector(undefined); rmSync(root, { recursive: true, force: true }); }
 });
 
+test("the person's computer going to sleep mid-reading holds nothing: the next tick goes on from where it stopped (2026-11-30)", async () => {
+  store.setSetting(ws, "schedule.preferences", JSON.stringify({ timeZone: "UTC" }));
+  const record = installFavouritesTopicsWorkflow(store, ws, "media", new Date("2026-10-22T11:00:00Z"));
+  consentToGrownSkill(store, ws, record.id);
+  const id = (n: number) => `66dd${String(n).padStart(20, "0")}`;
+  const titles = ["一", "二", "三", "四"];
+  const opened: string[] = [];
+  let queue: Array<{ url: string; status: number; json: unknown }> = [];
+  let asleep = false;
+  let slept = false;
+  const link: NodeBrowserLink = { host: "Karols_Laptop", call: async (request) => {
+    if (asleep) throw new Error("NODE_DISCONNECTED");
+    switch (request.op) {
+      case "goto": {
+        const parsed = new URL(String(request.url));
+        if (parsed.pathname === "/explore") queue.push({ url: "https://edith.xiaohongshu.com/api/sns/web/v2/user/me", status: 200, json: { code: 0, data: { user_id: "me" } } });
+        else if (parsed.pathname.startsWith("/user/profile/")) queue.push({ url: "https://edith.xiaohongshu.com/api/sns/web/v2/note/collect/page", status: 200,
+          json: { code: 0, data: { has_more: false, notes: titles.map((title, i) => ({ note_id: id(i + 1), xsec_token: `t${i + 1}`, display_title: title, type: "normal" })) } } });
+        else {
+          const current = parsed.pathname.split("/").pop()!;
+          // The lid closes as the third note is opened.
+          if (opened.length === 2 && !slept) { asleep = slept = true; throw new Error("NODE_DISCONNECTED"); }
+          opened.push(current);
+          queue.push({ url: "https://edith.xiaohongshu.com/api/sns/web/v1/feed", status: 200,
+            json: { code: 0, data: { items: [{ id: current, note_card: { note_id: current, type: "normal", title: "x", desc: "正文", image_list: [] } }] } } });
+        }
+        return 200;
+      }
+      case "snapshot": return { url: "https://www.xiaohongshu.com/x", title: "", text: "", links: [] };
+      case "responses": { const out = queue; queue = []; return out; }
+      case "noteState": return null;
+      case "selfProfile": return { userId: "me" };
+      case "metrics": return { heapMb: 0, nodes: 0 };
+      default: return undefined;
+    }
+  } };
+  const logged: Array<Record<string, unknown>> = [];
+  configureFavouritesCollector({ outputRoot: root, onServer: false, media: () => ({}), sleep: async () => {}, classify: async () => 0, nodeBrowser: () => link,
+    log: (event) => { logged.push(event); } });
+  try {
+    const run = (input: AgentTaskInput & { taskId: string }) => ({ state: "started" as const, taskId: input.taskId });
+    const profiles = path.join(root, "p");
+    expect(favouritesTopicStep(store, ws, readGrownSkills(store, ws)[0]!, run, profiles, new Date("2026-10-22T12:00:00Z"), { manual: true })).toMatchObject({ state: "started" });
+    await collectionDone(ws, record.id);
+    const { rpc } = scriptedRuntime(["crossline:crossline-favourite-topics"], () => JSON.stringify({ topics: [{ name: "全部", why: "", notes: [1, 2, 3, 4] }] }));
+    expect(await createTopicClassifier(store, ".", () => rpc)(ws, record.id)).toBe(4);
+    expect(favouritesTopicStep(store, ws, readGrownSkills(store, ws)[0]!, run, profiles, new Date("2026-10-23T03:00:00Z"))).toMatchObject({ state: "started" });
+    await collectionDone(ws, record.id);
+    expect(opened).toEqual([id(1), id(2)]);
+    expect(store.listEvents(ws, { type: "job.ran", job: "collect", state: "done" }).at(-1)!.payload).toMatchObject({ result: "offline" });
+    expect(logged.some((event) => event.type === "collect.node_lost")).toBe(true);
+    // Our side broke, not the site: no hold, so the reading does not wait for 「立即运行」.
+    expect(siteHold(store, ws, "xiaohongshu.com")).toBeUndefined();
+    // The computer wakes: the next tick reads the two notes left, and no note twice.
+    asleep = false;
+    expect(favouritesTopicStep(store, ws, readGrownSkills(store, ws)[0]!, run, profiles, new Date("2026-10-23T03:30:00Z"))).toMatchObject({ state: "started" });
+    await collectionDone(ws, record.id);
+    expect(opened).toEqual([id(1), id(2), id(3), id(4)]);
+  } finally { configureFavouritesCollector(undefined); }
+});
+
+test("a reading that ended needing a login is not started again by the tick, only by the person; a login lets the tick go on (2026-11-30)", () => {
+  store.setSetting(ws, "schedule.preferences", JSON.stringify({ timeZone: "UTC" }));
+  const record = installFavouritesTopicsWorkflow(store, ws, "media", new Date("2026-10-22T11:00:00Z"));
+  consentToGrownSkill(store, ws, record.id);
+  const root = mkdtempSync(path.join(tmpdir(), "crossline-login-wait-"));
+  configureFavouritesCollector({ outputRoot: root, onServer: false, media: () => ({}), classify: async () => 0, nodeBrowser: () => undefined });
+  try {
+    const run = (input: AgentTaskInput & { taskId: string }) => ({ state: "started" as const, taskId: input.taskId });
+    store.appendEvent({ ownerId: "o", workspaceId: ws, idempotencyKey: "collect-login", type: "job.ran", entityId: record.id,
+      payload: { taskId: "collect-x", result: "login", job: "collect", state: "done" } });
+    const step = (manual: boolean) => favouritesTopicStep(store, ws, readGrownSkills(store, ws)[0]!, run, path.join(root, "p"), new Date("2026-11-30T09:00:00Z"), { manual });
+    expect(step(false)).toMatchObject({ state: "blocked", code: "LOGIN_NEEDED" });
+    // 「立即运行」 is the person at the computer: it goes on (here to the missing computer).
+    expect(step(true)).toMatchObject({ code: "NEEDS_OWN_COMPUTER" });
+    recordGrownLogin(store, ws, record.id, "小红书", new Date(Date.now() + 1000));
+    expect(step(false)).not.toMatchObject({ code: "LOGIN_NEEDED" });
+  } finally { configureFavouritesCollector(undefined); rmSync(root, { recursive: true, force: true }); }
+});
+
 test("a long request is named on its card up to a clause end with 「…」, never cut mid-word", () => {
   expect(growLabel("我希望能定期整理我的小红书收藏夹，并且重点关注一个叫“人类最强编导”的账号，按照主题分类并写摘要"))
     .toBe("我希望能定期整理我的小红书收藏夹，并且重点关注一个叫“人类最强编导”的账号…");
