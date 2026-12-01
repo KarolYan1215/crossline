@@ -2,6 +2,7 @@ import { AppShell } from "../app-shell";
 import { requireSessionContext } from "../../lib/access-guard";
 import { loadPortrait } from "../../lib/portrait";
 import { PortraitView } from "./portrait-view";
+import { loadScale } from "../../lib/profile-scale";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function PortraitPage() {
   const ctx = await requireSessionContext();
   // `active` names the view in the frame's own table, not shown text.
   return <AppShell active={"画像"} className="subpage portrait-page"><div className="subpage-inner">
-    <PortraitView initial={loadPortrait(ctx)} publicUrl={process.env.CROSSLINE_PUBLIC_URL ?? ""} name="" />
+    <PortraitView initial={loadPortrait(ctx)} publicUrl={process.env.CROSSLINE_PUBLIC_URL ?? ""} name=""
+      scaleStarted={loadScale(ctx).status.answered > 0} />
   </div></AppShell>;
 }

@@ -1,6 +1,6 @@
 import type { SkillTools } from "@crossline/codex";
 import type { CrosslineStore } from "@crossline/db";
-import { FOLDER_TOOL_NAMES, folderToolsFor } from "./folder-tools";
+import { FOLDER_TOOL_NAMES, documentToolsFor, folderToolsFor } from "./folder-tools";
 
 /** Most text one run reads through these lookups (as the step planner's material tools, about 30k characters). */
 const BUDGET_CHARS = 30_000;
@@ -21,7 +21,8 @@ export function localLookupsFor(store: CrosslineStore, workspaceId: string): Ski
     spent += text.length;
     return text;
   };
-  const folders = folderToolsFor(store, workspaceId, spend);
+  // Off the computer that holds the folders (the hosted server), the same tools over the documents the ledger holds.
+  const folders = folderToolsFor(store, workspaceId, spend) ?? documentToolsFor(store, workspaceId, spend);
   return {
     specs: [
       ...(folders?.specs ?? []),

@@ -361,6 +361,8 @@ export type OnboardingTurnContext = {
    * beside them. The person answered what was shown, not what the thread holds.
    */
   lastRound?: { removed: Array<{ text: string; why: string }>; added: string[] };
+  /** The person ended the interview before this reply (2026-12-01): a later addition, answered in fact mode without reopening it. */
+  finished?: boolean;
   /** Earlier replies the background extraction has not recorded yet: `abstract` does not hold what they said; the thread does. */
   unrecorded?: string[];
   /** What the extraction read in earlier replies and could not record, each with why (「组会（周四）— no end time」): ask for it again. */

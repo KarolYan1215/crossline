@@ -343,8 +343,6 @@
   "提交为证据": "Submit as evidence",
   "保存为任务材料": "Save as task material",
   "新增里程碑模板": "Add milestone template",
-  "有 {{count}} 项无法确定对象，未列出。_one": "{{count}} item could not be matched to anything and is not listed.",
-  "有 {{count}} 项无法确定对象，未列出。_other": "{{count}} items could not be matched to anything and are not listed.",
   "访谈": "Interview",
   "里程碑设计": "Milestone design",
   "里程碑风险审查": "Milestone risk review",

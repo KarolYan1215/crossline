@@ -255,3 +255,20 @@ Between rounds, the first message of each round from `withdrawFrom` on carries �
 - `deskCheck` no longer sends the round back: an item that fails its check (a question, a waiting item, a card, a research question, a checklist verdict, an `asked` entry, a question or card that points back at a disclosure) is left out, recorded in `round_edited`, and named to the next round both in `lastRound` and in the round line (「上一轮没给本人看的项：…」). Only the reply's own echo of a disclosure and the self-harm safety question still cost a repair.
 - The extraction's attribute candidates are normalized, not refused: sentence-length or line-name candidates and repeats are dropped, more than 12 cut, a short list merged with the ones on record by the persistence; whether an attribute is one thing is the Skill's (`attribute.not-atomic` retired).
 - Diligence: a gap or proposal that calls a stated fact unknown is dropped by `validateDiligence` itself, never redone with a second web-research run.
+
+## The interview as one transcript, the scale on the portrait (2026-12-01, the owner's complaint 10)
+
+- **访谈 has its own nav entry**, right after 画像 under 「节奏与回顾」 (and in the phone's 更多), opening `/onboarding`.
+- **The scale left the interview.** No gate and no scale opening any more: the interview starts from the materials. The scale is its own page, `/portrait/scales`, reached from the portrait's 「做量表」 (「补做量表」 once any item is answered), and returns to `/portrait`. The saving API is unchanged. The Skill uses `scaleReadings` only as hypotheses when there are any, and never mentions the scale otherwise.
+- **Schedules are asked in fact mode.** Classes, deadlines, meetings, weekly fixtures and coming events: when, where, with whom, the deadline, the related files. Meaning and motive are left to the other parts.
+- **A late addition is a round like any other.** After the interview has ended the box stays open. A schedule detail or a change typed there goes through the same turn and extraction. The session stays complete, and the turn is told `finished: true`, so it answers in fact mode without reopening deep questions. `finishedThrough` in the session's coverage marks the last message of the finished interview.
+- **The web interview reads as a transcript** (`apps/web/app/onboarding/transcript.ts`, replacing the per-round fold):
+  - the person's words appear as typed, and the replies as prose;
+  - a reply's cards sit inline under it, with only one waiting card open (the others are one line that opens them), and an answered card collapses to a one-line record of the answer;
+  - nothing folds per round; the whole conversation up to `finishedThrough` folds once, when the interview is finished, and later additions stay open below it;
+  - what used to stack above the box moved to the right column: the public test, the portrait report, milestone design, the diligence panel, what was read from files and the recording's transcription;
+  - the file-date batch is the last card of the transcript, because it comes from the files rather than from one reply.
+
+## The portrait's 人生叙事 speaks as 你 (2026-12-01, the owner's complaint 11)
+
+The narrative (`crossline:crossline-portrait:narrative`) is written to the person in the second person 「你」, no longer in objective third person with their name. Its SKILL section 「称呼与语言」 says so, and the run gets only the shared style lines (`OWN_VOICE_SKILLS` in `packages/codex/src/style.ts` now also matches a full three-part Skill name), so it is not handed the dashboard's third-person rule. The report and gap modes keep third person: the report's first half is shared. `portrait-writer.ts` now gives the narrative run the material its Skill names (`lines`, `facts`, `workHistory`, `cards`, `research`), which it lacked.

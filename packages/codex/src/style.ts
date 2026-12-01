@@ -93,16 +93,18 @@ const addressEn = (fields: string[]) => `- Fields ${fields.map((field) => `\`${f
 
 /**
  * The Skills that converse with the person in their own voice (the owner, 2026-11-30: 「尽可能保持模型原生模式和能力」): the interview and
- * the assistant. Their SKILL.md alone says how they speak; the run adds only the shared lines (language, no ids, no invented facts).
+ * the assistant, and the portrait's 人生叙事, written to the person as 你 (the owner, 2026-12-01: not third person with their name). Their
+ * SKILL.md alone says how they speak; the run adds only the shared lines (language, no ids, no invented facts). A two-part name covers
+ * every mode of that Skill; a three-part one only that mode.
  */
-export const OWN_VOICE_SKILLS: ReadonlySet<string> = new Set(["crossline:crossline-onboarding", "crossline:crossline-concierge"]);
+export const OWN_VOICE_SKILLS: ReadonlySet<string> = new Set(["crossline:crossline-onboarding", "crossline:crossline-concierge", "crossline:crossline-portrait:narrative"]);
 
 /**
  * The style block for a run in this language. `secondPerson` names the fields that address the person directly; without it every field
  * is third person. A Skill in `OWN_VOICE_SKILLS` gets the shared lines only, without the dashboard voice.
  */
 export const styleInstructions = (locale: Locale | undefined, secondPerson: string[] = [], skillName?: string): string => {
-  const ownVoice = skillName !== undefined && OWN_VOICE_SKILLS.has(skillName.split(":").slice(0, 2).join(":"));
+  const ownVoice = skillName !== undefined && (OWN_VOICE_SKILLS.has(skillName) || OWN_VOICE_SKILLS.has(skillName.split(":").slice(0, 2).join(":")));
   const shared = locale === "en" ? sharedEn : sharedZh;
   if (ownVoice) return shared.join("\n");
   const voice = locale === "en" ? voiceEn(secondPerson.length ? addressEn(secondPerson) : THIRD_PERSON_EN)

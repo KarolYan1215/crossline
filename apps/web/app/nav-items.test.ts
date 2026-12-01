@@ -22,6 +22,14 @@ describe("the navigation (2026-11-10 restructure)", () => {
     for (const old of ["/commit", "/wrap", "/review"]) expect(everything.map((item) => item.href)).not.toContain(old);
   });
 
+  test("访谈 sits right after 画像 under 「节奏与回顾」 and opens the interview (2026-12-01)", () => {
+    const rhythm = RHYTHM_ITEMS.map((item) => item.label);
+    expect(rhythm.indexOf("访谈")).toBe(rhythm.indexOf("画像") + 1);
+    expect(RHYTHM_ITEMS.find((item) => item.label === "访谈")?.href).toBe("/onboarding");
+    const more = PHONE_MORE.map((item) => item.label);
+    expect(more.indexOf("访谈")).toBe(more.indexOf("画像") + 1);
+  });
+
   test("the phone keeps four tabs and 「更多」 reaches every other side-bar entry", () => {
     expect(PHONE_TABS).toHaveLength(4);
     const phone = new Set([...PHONE_TABS, ...PHONE_MORE].map((item) => item.href));

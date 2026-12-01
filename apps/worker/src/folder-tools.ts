@@ -190,3 +190,86 @@ export function folderToolsFor(store: CrosslineStore, workspaceId: string, spend
     }
   };
 }
+
+/**
+ * Where the folders are not on this computer (the hosted server, which runs the owner's models while their computer is a linked device),
+ * the same three tools over the documents the ledger already holds — folder files the device sent, uploads, mail attachments — so the
+ * model searches the person's files the same way wherever it runs (2026-12-01). A path is `src-<n>/<file name>`; 「仅本地」 entries are
+ * masked documents and are neither listed nor read. Nothing here touches a disk.
+ */
+export function documentToolsFor(store: CrosslineStore, workspaceId: string, spend: (text: string) => string, clock: () => number = Date.now): SkillTools | undefined {
+  const docs = () => store.listSourceDocuments(workspaceId).filter((doc) => doc.kind !== "audio" && doc.extractedText && !maskedDocument(doc.fileName));
+  if (!docs().length) return undefined;
+  const shown = (doc: StoredDoc) => `src-${doc.refNo ?? doc.id}/${doc.fileName}`;
+  const byPath = (raw: string) => {
+    const text = raw.trim().replace(/\\/g, "/");
+    const ref = /^src-([^/]+)\//.exec(text)?.[1];
+    return docs().find((doc) => (ref !== undefined && String(doc.refNo ?? doc.id) === ref) || doc.id === text || doc.fileName === text);
+  };
+  return {
+    specs: [
+      { name: "glob_my_files", description: "List the person's files (folder files their computer sent, uploads, attachments) by a glob pattern over `src-<n>/<file name>` "
+        + "(`**/*.pdf`, `*report*`), newest first, up to 100. Pass a path as is to read_my_folder_file.",
+        inputSchema: { type: "object", additionalProperties: false, required: ["pattern"], properties: { pattern: { type: "string", minLength: 1, maxLength: 200 } } } },
+      { name: "grep_my_files", description: "Search every line of the person's files (extracted text of PDF/Word/slides too) with a JavaScript regular expression. "
+        + "Answers `src-<n>/<file>:<line>: <text>`, up to 60 lines (6 per file). Optional `glob` narrows the files, `ignore_case` defaults to true.",
+        inputSchema: { type: "object", additionalProperties: false, required: ["pattern"], properties: {
+          pattern: { type: "string", minLength: 1, maxLength: 200 }, glob: { type: "string", maxLength: 200 }, ignore_case: { type: "boolean" } } } },
+      { name: "read_my_folder_file", description: "Read one of the person's files by lines (numbered), by the `src-<n>/<file>` path from glob/grep. "
+        + "`offset` is the first line (1-based), `limit` the number of lines (default 200, at most 1000).",
+        inputSchema: { type: "object", additionalProperties: false, required: ["path"], properties: {
+          path: { type: "string", minLength: 1, maxLength: 600 }, offset: { type: "integer", minimum: 1 }, limit: { type: "integer", minimum: 1, maximum: READ_MAX_LINES } } } }
+    ],
+    call: (name, args) => {
+      const input = (args ?? {}) as { pattern?: unknown; glob?: unknown; ignore_case?: unknown; path?: unknown; offset?: unknown; limit?: unknown };
+      const newest = () => docs().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      // i18n-ignore-start: answers to the model
+      if (name === "glob_my_files") {
+        const pattern = String(input.pattern ?? "").slice(0, 200);
+        const matcher = globToRegExp(pattern);
+        const found = newest().filter((doc) => matcher.test(shown(doc)));
+        if (!found.length) return spend(`本人的文件里没有匹配「${pattern}」的。`);
+        const lines = found.slice(0, GLOB_LIMIT).map((doc) => `${shown(doc)} · ${doc.createdAt.slice(0, 10)}`);
+        return spend(`${lines.join("\n")}${found.length > GLOB_LIMIT ? `\n（共 ${found.length} 个，只列出最新的 ${GLOB_LIMIT} 个）` : ""}`);
+      }
+      if (name === "grep_my_files") {
+        const regex = grepPattern(String(input.pattern ?? ""), input.ignore_case !== false);
+        if (typeof regex === "string") return spend(`搜索没有运行：${regex}。`);
+        const narrow = typeof input.glob === "string" && input.glob ? globToRegExp(input.glob) : undefined;
+        const files = newest().filter((doc) => !narrow || narrow.test(shown(doc)));
+        const until = clock() + GREP_MS;
+        const hits: string[] = [];
+        let searched = 0, stopped = false;
+        for (const doc of files) {
+          if (hits.length >= GREP_LIMIT || clock() > until) { stopped = true; break; }
+          searched += 1;
+          let inFile = 0;
+          const lines = doc.extractedText.split(/\r?\n/);
+          for (let index = 0; index < lines.length && inFile < GREP_PER_FILE && hits.length < GREP_LIMIT; index += 1) {
+            const line = lines[index]!.slice(0, 2_000);
+            if (!regex.test(line)) continue;
+            hits.push(`${shown(doc)}:${index + 1}: ${cut(line.trim())}`);
+            inFile += 1;
+          }
+        }
+        if (!hits.length) return spend(`在 ${searched} 个文件里没有找到匹配 /${regex.source}/ 的行。${stopped ? "（时间到了，还有文件没搜。）" : ""}`);
+        return spend(`${hits.join("\n")}${stopped ? `\n（只搜了最新的 ${searched}/${files.length} 个文件；用 glob 缩小范围）` : ""}`);
+      }
+      if (name === "read_my_folder_file") {
+        const raw = String(input.path ?? "");
+        const doc = byPath(raw);
+        if (!doc) return spend(`没有「${raw.slice(0, 200)}」这个文件；用 glob_my_files 给出的路径。`);
+        const lines = doc.extractedText.split(/\r?\n/);
+        const offset = Math.max(1, Math.floor(Number(input.offset) || 1));
+        const limit = Math.min(READ_MAX_LINES, Math.max(1, Math.floor(Number(input.limit) || READ_LINES)));
+        const part = lines.slice(offset - 1, offset - 1 + limit).map((line, index) => `${offset + index}\t${cut(line)}`);
+        if (!part.length) return spend(`${shown(doc)} 只有 ${lines.length} 行。`);
+        const rest = lines.length - (offset - 1 + part.length);
+        return spend(`${shown(doc)}（共 ${lines.length} 行）\n${part.join("\n")}${rest > 0 ? `\n（后面还有 ${rest} 行；offset=${offset + part.length} 继续）` : ""}`);
+      }
+      // i18n-ignore-end
+      throw new Error(`no tool named ${name}`);
+    }
+  };
+}
+type StoredDoc = ReturnType<CrosslineStore["listSourceDocuments"]>[number];

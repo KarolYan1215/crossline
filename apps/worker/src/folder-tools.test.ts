@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CrosslineStore } from "@crossline/db";
-import { folderToolsFor, globToRegExp, grepPattern } from "./folder-tools";
+import { documentToolsFor, folderToolsFor, globToRegExp, grepPattern } from "./folder-tools";
 import { localLookupsFor } from "./local-lookups";
 import { addFolder, configureFolderReading, syncFolder } from "./source-folders";
 
@@ -117,12 +117,30 @@ describe("glob_my_files / grep_my_files / read_my_folder_file (2026-12-01)", () 
     expect(names).toEqual(expect.arrayContaining(["glob_my_files", "grep_my_files", "read_my_folder_file", "search_my_files"]));
     configureFolderReading({ deps: deps(), allowed: () => false });
     expect(folderToolsFor(store, workspaceId, unlimited)).toBeUndefined();
-    expect(localLookupsFor(store, workspaceId)!.specs.map((spec) => spec.name)).not.toContain("grep_my_files");
+    // Off that computer (hosted) the same names work over the documents the ledger holds, never over a disk.
+    expect(localLookupsFor(store, workspaceId)!.specs.find((spec) => spec.name === "grep_my_files")?.description).toContain("src-<n>");
     // The budget is shared: past it, the folder tools answer with the limit too.
     configureFolderReading({ deps: deps(), allowed: () => true });
     let spent = 0;
     const tools = folderToolsFor(store, workspaceId, (text) => (spent += text.length) > 10 ? "LIMIT" : text)!;
     await tools.call("glob_my_files", { pattern: "**/*" });
     expect(await tools.call("grep_my_files", { pattern: "memristor" })).toBe("LIMIT");
+  });
+});
+
+describe("documentToolsFor (hosted: no folders on this computer)", () => {
+  it("globs, greps and reads the documents the ledger holds, by src-<n>/<file>", async () => {
+    const save = (fileName: string, text: string, createdAt: string) => store.saveSourceDocument({ id: `doc-${fileName}`, ownerId: "user-1", workspaceId, kind: "text",
+      fileName, mediaType: "text/plain", sha256: fileName.padEnd(64, "0"), uri: `file:///${fileName}`, extractedText: text, extractionStatus: "done", createdAt });
+    save("paper.md", "Title\nMemristor crossbar results\nEnd", "2026-01-02T00:00:00.000Z");
+    save("plan.txt", "week plan\nemail advisor", "2026-01-03T00:00:00.000Z");
+    const tools = documentToolsFor(store, workspaceId, unlimited)!;
+    const listed = String(await tools.call("glob_my_files", { pattern: "*.md" }));
+    expect(listed).toMatch(/^src-[^/]+\/paper\.md · 2026-01-02$/);
+    const found = String(await tools.call("grep_my_files", { pattern: "memristor" }));
+    expect(found).toMatch(/paper\.md:2: Memristor crossbar results/);
+    const path = listed.split(" · ")[0]!;
+    expect(String(await tools.call("read_my_folder_file", { path, offset: 2, limit: 1 }))).toContain("2\tMemristor crossbar results");
+    expect(String(await tools.call("read_my_folder_file", { path: "src-999/none.md" }))).toContain("没有");
   });
 });

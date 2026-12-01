@@ -206,6 +206,22 @@ test("the main interview never ends itself: a model that is done says so in its 
   expect(store.listEvents(workspaceId, { type: "onboarding.changed", change: "finish_requested" })).toHaveLength(1);
 });
 
+test("a schedule detail added after the interview ended is a round like any other, told it is late, and the interview stays ended (2026-12-01)", async () => {
+  const { rpc, prompts } = fakeRuntime([turn({ questions: [] }), turn({ questions: [] })]);
+  const run = createOnboardingSessionRunner(store, workspaceId, "C:\repo", () => rpc);
+  await run({ sessionId: "s", text: "先说到这里" });
+  finishInterview(store, workspaceId, "C:\repo", () => rpc, "s", { extract: false });
+  const ended = store.getOnboardingSession(workspaceId, "s")!;
+  // The end is kept, so the page folds the conversation up to it and shows later additions open.
+  expect((ended.coverage as { finishedThrough?: number }).finishedThrough).toBe(store.listOnboardingMessages(workspaceId, "s").at(-1)!.seq);
+  expect(await run({ sessionId: "s", text: "周四的组会改到周五下午三点，在 B 楼" })).toEqual({ state: "asked", sessionId: "s" });
+  expect(store.getOnboardingSession(workspaceId, "s")?.state).toBe("complete");
+  expect(dialogue(prompts).at(-1)).toContain('"finished":true');
+  expect(dialogue(prompts)[0]).not.toContain('"finished":true');
+  // The same extraction reads the late reply.
+  expect(extraction(prompts).some((prompt) => prompt.includes("周四的组会改到周五下午三点"))).toBe(true);
+});
+
 test("before the start standard stands, the model is told what is still owed, and the app adds no question of its own", async () => {
   const { rpc, prompts } = fakeRuntime([turn({ questions: [], nextAction: "ready_for_milestones" })]);
   const run = createOnboardingSessionRunner(store, workspaceId, "C:\repo", () => rpc, { extract: "off" });

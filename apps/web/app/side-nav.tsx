@@ -1,5 +1,5 @@
 "use client";
-import { CalendarRange, FileInput, FolderOutput, Inbox, ListTodo, LogOut, MessageCircle, Route, ScanFace, Settings, Sun, Wallet, Workflow, type LucideIcon } from "lucide-react";
+import { CalendarRange, FileInput, FolderOutput, Inbox, ListTodo, LogOut, MessageCircle, MessagesSquare, Route, ScanFace, Settings, Sun, Wallet, Workflow, type LucideIcon } from "lucide-react";
 import { AGENT_ITEMS, DECIDE_ITEM, FOOT_ITEMS, RHYTHM_ITEMS, WORK_ITEMS } from "./nav-items";
 import { PendingBadge } from "./pending-badge";
 import { SignOutButton } from "./sign-out-button";
@@ -10,7 +10,7 @@ import { ICON } from "./ui/icon-button";
 import { ResizeSeam } from "./ui/layout-sync";
 
 /** Each view's icon, by its label (the id pages pass as `active`). */
-const ICONS: Record<string, LucideIcon> = { 今日: Sun, 主线: Route, 记账本: Wallet, 任务: ListTodo, 待确认: Inbox, 导入: FileInput, 画像: ScanFace, 设置: Settings,
+const ICONS: Record<string, LucideIcon> = { 今日: Sun, 主线: Route, 记账本: Wallet, 任务: ListTodo, 待确认: Inbox, 导入: FileInput, 画像: ScanFace, 访谈: MessagesSquare, 设置: Settings,
   计划与复盘: CalendarRange, "Agent 产出": FolderOutput, 自动化: Workflow };
 
 /**

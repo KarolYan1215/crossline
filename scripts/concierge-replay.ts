@@ -29,7 +29,7 @@ process.env.CROSSLINE_AUTO_PUBLISH = "off";
 
 const { CrosslineStore } = await import("../packages/db/src/index");
 const { setUsageSink, startCodexSupervisor } = await import("../packages/codex/src/index");
-const { createConcierge } = await import("../apps/worker/src/concierge");
+const { CONCIERGE_THREADS_SETTING, createConcierge } = await import("../apps/worker/src/concierge");
 const store = new CrosslineStore(path.join(dataDir, "crossline.db"));
 (globalThis as { crosslineStore?: unknown }).crosslineStore = store;
 const { attachedFiles, contextPack, conciergeSnapshot } = await import("../apps/web/lib/conversation");
@@ -175,22 +175,19 @@ const all: Case[] = [...cases.map(([text, check]) => ({ text, check })),
 const picked = process.argv.slice(2).map(Number).filter((n) => n >= 1 && n <= all.length);
 const results: Array<{ n: number; ok: boolean; seconds: number; reviewed: boolean; changed: boolean }> = [];
 const run = createConcierge(store, workspace.id, repoRoot, client);
-const { needsReview } = await import("../packages/core/src/index");
-/** One turn as the web runs it: the quick reading, and when it needs one, the second look on the stronger model. */
+/** One turn as the web runs it (since 2026-12-01 there is no second look: a turn is checked call by call while it runs). */
 const turnOf = async (conversationId: string, text: string, page: { kind: string; entityId: string }, corrected: boolean, files: string[] = []) => {
   const pack = await contextPack(ctx, page);
   const docs = files.map((id) => store.listSourceDocuments(workspace.id).find((doc) => doc.id === id)).filter((doc) => doc !== undefined);
   const request = { conversationId, text: text || "（只附了文件）", mentions: [], snapshot: `${conciergeSnapshot(pack, new Date(), { lists: true })}${attachedFiles(docs, pack)}`,
     pack, history: [], ...(corrected ? { corrected } : {}) };
-  const first = await run(request);
-  if (first.state !== "replied" || corrected || !needsReview(first.turn, first.warnings)) return { pack, outcome: first, reviewed: false, changed: false };
-  const second = await run({ ...request, review: true });
-  if (second.state !== "replied") return { pack, outcome: first, reviewed: true, changed: false };
-  return { pack, outcome: second, reviewed: true, changed: JSON.stringify(second.turn.actions) !== JSON.stringify(first.turn.actions) };
+  return { pack, outcome: await run(request), reviewed: false, changed: false };
 };
 for (const [index, item] of all.entries()) {
   if (picked.length && !picked.includes(index + 1)) continue;
   const conversation = store.conversationFor(workspace.id, `replay-${String(index + 1).padStart(2, "0")}`);
+  // Each case starts its own thread: the person's day conversations otherwise share one (`concierge.threads`).
+  store.setSetting(workspace.id, CONCIERGE_THREADS_SETTING, "");
   const started = Date.now();
   lastUsage = undefined;
   if (item.files && item.files.some((id) => !id)) { console.info(JSON.stringify({ n: index + 1, skipped: "file missing" })); continue; }

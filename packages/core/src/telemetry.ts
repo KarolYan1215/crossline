@@ -43,7 +43,7 @@ export type TelemetryEvent = {
  * page is added here or never reported.
  */
 export const APP_PAGES = ["/", "/approvals", "/assistant", "/automation", "/automation/[id]", "/commit", "/computer", "/confirm/[id]", "/connect", "/device", "/helper", "/invite/decide", "/login", "/materials/[id]", "/materials/view", "/mcp/authorize", "/milestones", "/milestones/[id]", "/offline",
-  "/ledger", "/onboarding", "/outputs", "/plan", "/portrait", "/privacy", "/reports", "/reports/[id]", "/reset-password", "/return", "/review", "/set-password", "/settings", "/signup", "/workbench", "/workbench/[id]",
+  "/ledger", "/onboarding", "/outputs", "/plan", "/portrait", "/portrait/scales", "/privacy", "/reports", "/reports/[id]", "/reset-password", "/return", "/review", "/set-password", "/settings", "/signup", "/workbench", "/workbench/[id]",
   "/workbench/[id]/material", "/wrap"] as const;
 
 /**

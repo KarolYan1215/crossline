@@ -1,8 +1,9 @@
 /**
  * The one input box (design: docs/one-input.md). Everything the person types goes to one turn of Skill `crossline-concierge`, which
- * answers in words, proposes actions from the registry below as a card the person confirms, or asks one question back. Nothing the
- * model returns is written by it: the web carries out each confirmed action through the same function the rest of the app uses, and
- * every one of them is undoable for 24 hours.
+ * answers in prose like a native harness and acts through tool calls (2026-12-01, the owner's complaint 15): `act` for what is safe to
+ * do at once and undo (done the moment the reply is shown, with 撤销), `propose` for what waits on a button (external, irreversible, a
+ * commitment, a consent), `ask_person` for one question back. Whether an action may be done at once is decided here (`mayActDirectly`),
+ * never by the model. The web carries out each action through the same function the rest of the app uses, every one undoable for 24 hours.
  *
  * The registry is the single list of what the box can do. The model's output schema is built from it, so an action the instructions
  * mention but the schema leaves out (as `event`/`profile` once were in the input router) cannot happen again.
@@ -16,7 +17,8 @@ import { ACCOUNT_CLASSES, wealthProblem, type AccountClass } from "./wealth";
 import { DESIGN_NOTE_MAX, designProblem } from "./personal-design";
 import { SKILL_CATALOGUE } from "./skill-catalogue";
 import { INSTRUCTIONS_MAX, instructionsProblem } from "./instructions";
-import { SETTING_KEYS, SETTINGS_SECTION_IDS, settingCatalogLines, settingProblem, type SettingKey, type SettingsSection } from "./setting-catalog";
+import { SETTING_CATALOG, SETTING_KEYS, SETTINGS_SECTION_IDS, settingCatalogLines, settingProblem, type SettingEntry, type SettingKey, type SettingsSection } from "./setting-catalog";
+import { ACTION_DOCS } from "./concierge-actions-doc";
 
 export type ActionRisk = "internal" | "commitment";
 
@@ -211,6 +213,11 @@ export type ConciergeTurn = {
   clarify: { question: string; options: ClarifyOption[] };
   /** The message corrects the previous card (「不是作业 2，是作业 3」): that card's pending actions are withdrawn and the correction remembered. */
   corrects: boolean;
+  /**
+   * Indexes of `actions` the model called through `act` and `mayActDirectly` allowed: carried out as soon as the reply is shown, each
+   * with 撤销. The rest wait on the card's button.
+   */
+  direct?: number[];
 };
 
 /** Actions one card holds at most; a message asking for more is answered with these and told to send the rest (W-228). */
@@ -448,63 +455,90 @@ export function actionProblem(item: ProposedAction, refs: ConciergeRefs): string
 /* i18n-ignore-end */
 
 /**
- * The turn as it can be shown: every action carried out as proposed or not at all. An action that refers to something that does not
- * exist is a rejection the model repairs (it can look the id up); after the repairs, `keepUsable` keeps the rest.
+ * Whether an action may be carried out the moment the reply is shown, without a button (the owner's decision of 2026-12-01): everything
+ * the person can take back with 撤销 is done and told; what is a commitment (approving, accepting, handing in), deletes something, turns a
+ * privacy consent, or rewrites the person's standing words to the system waits on the card. The model asks with `act`; this decides.
  */
-export function validateConciergeTurn(raw: unknown, refs: ConciergeRefs): ConciergeTurn {
-  const turn = normalizeTurn(raw);
-  const problems = turn.actions.map((item, index) => ({ index, problem: actionProblem(item, refs) })).filter((entry) => entry.problem);
-  if (problems.length) throw Object.assign(new Error("CONCIERGE_ACTION_INVALID"), {
-    detail: problems.map((entry) => `actions[${entry.index}]（${entry.problem}）`).join("；") });
-  if (!turn.reply.trim() && !turn.actions.length && !turn.clarify.question) throw new Error("CONCIERGE_EMPTY");
-  return turn;
+export function mayActDirectly(item: ProposedAction): boolean {
+  if (ACTIONS[item.action].risk === "commitment") return false;
+  switch (item.action) {
+    case "instructions.set": case "design.change": return false;
+    case "setting.change": return !(SETTING_CATALOG[item.args.key] as SettingEntry | undefined)?.consent;
+    case "automation.change": return item.args.change !== "delete";
+    case "workflow.change": return item.args.change !== "remove";
+    case "line.change": return !item.args.archive;
+    default: return true;
+  }
 }
 
-/** After the repairs: drops the actions that still cannot be carried out, and clarify options left with nothing to do. */
-export function keepUsable(raw: unknown, refs: ConciergeRefs, locale?: Locale): ConciergeTurn | undefined {
-  let turn: ConciergeTurn;
-  try { turn = normalizeTurn(raw); } catch { return undefined; }
-  const keep = turn.actions.map((item) => !actionProblem(item, refs));
-  const renumber = new Map<number, number>();
-  turn.actions.forEach((_, index) => { if (keep[index]) renumber.set(index, renumber.size); });
-  const actions = turn.actions.filter((_, index) => keep[index]);
-  const options = turn.clarify.options.map((option) => ({ label: option.label, actions: option.actions.filter((index) => renumber.has(index)).map((index) => renumber.get(index)!) }))
-    .filter((option, index) => option.actions.length || !turn.clarify.options[index]!.actions.length);
-  const dropped = turn.actions.length - actions.length;
-  const reply = [turn.reply, dropped ? tFor(locale)("有 {{count}} 项无法确定对象，未列出。", { count: dropped }) : ""].filter(Boolean).join(" ");
-  if (!reply && !actions.length && !options.length) return undefined;
-  return { reply, confidence: "low", actions, clarify: options.length ? { question: turn.clarify.question, options } : { question: "", options: [] }, corrects: turn.corrects };
-}
+type ArgSpec = { type?: string; enum?: readonly string[]; maxLength?: number; maxItems?: number; items?: ArgSpec;
+  properties?: Record<string, ArgSpec> };
 
-function normalizeTurn(raw: unknown): ConciergeTurn {
-  const value = raw as Partial<ConciergeTurn> | undefined;
-  if (!value || typeof value !== "object" || !Array.isArray(value.actions)) throw new Error("CONCIERGE_SHAPE_INVALID");
-  const actions = value.actions.filter((item): item is ProposedAction => Boolean(item) && isActionId((item as { action?: unknown }).action)
-    && typeof (item as { args?: unknown }).args === "object").slice(0, CONCIERGE_MAX_ACTIONS)
-    .map((item) => ({ ...item, summary: String(item.summary ?? "").trim().slice(0, 200) }) as ProposedAction);
-  const clarify = value.clarify && typeof value.clarify.question === "string" && value.clarify.question.trim()
-    ? { question: value.clarify.question.trim(), options: (Array.isArray(value.clarify.options) ? value.clarify.options : []).slice(0, 4)
-        .map((option) => ({ label: String(option?.label ?? "").trim().slice(0, 60),
-          actions: (Array.isArray(option?.actions) ? option.actions : []).filter((index) => Number.isInteger(index) && index >= 0 && index < actions.length) }))
-        .filter((option) => option.label) }
-    : { question: "", options: [] };
-  return { reply: String(value.reply ?? "").trim(), confidence: value.confidence === "low" ? "low" : "high", actions, clarify,
-    corrects: value.corrects === true };
+/** One value filled to its spec: a missing one gets its empty value ("" / 0 / false / []), a wrong one is named in `problems`. */
+// i18n-ignore-start: answers to the model
+function fillArg(spec: ArgSpec, value: unknown, path: string, problems: string[]): unknown {
+  const missing = value === undefined || value === null;
+  if (spec.enum) {
+    if (missing) { if (spec.enum.includes("")) return ""; problems.push(`${path} 缺少（可选：${spec.enum.join(" / ")}）`); return spec.enum[0]; }
+    const text = String(value);
+    if (!spec.enum.includes(text)) problems.push(`${path}「${text}」不是可选值（${spec.enum.filter(Boolean).join(" / ")}）`);
+    return text;
+  }
+  switch (spec.type) {
+    case "string": return missing ? "" : String(value).slice(0, spec.maxLength ?? 60_000);
+    case "number": case "integer": {
+      if (missing || value === "") return 0;
+      const number = Number(value);
+      if (!Number.isFinite(number)) { problems.push(`${path} 应为数字`); return 0; }
+      return spec.type === "integer" ? Math.round(number) : number;
+    }
+    case "boolean": return value === true || value === "true";
+    case "array": {
+      if (missing) return [];
+      if (!Array.isArray(value)) { problems.push(`${path} 应为列表`); return []; }
+      return value.slice(0, spec.maxItems ?? 100).map((item, index) => spec.items ? fillArg(spec.items, item, `${path}[${index}]`, problems) : item);
+    }
+    case "object": {
+      const raw = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+      if (!missing && raw !== value) problems.push(`${path} 应为对象`);
+      const known = spec.properties ?? {};
+      for (const key of Object.keys(raw)) if (!(key in known)) problems.push(`${path}.${key} 不是这个动作的字段（字段：${Object.keys(known).join("、")}）`);
+      return Object.fromEntries(Object.entries(known).map(([key, sub]) => [key, fillArg(sub, raw[key], path ? `${path}.${key}` : key, problems)]));
+    }
+    default: return value;
+  }
 }
+// i18n-ignore-end
 
 /**
- * Whether the first, quick reading gets a second look on the stronger model (先快后准, docs/one-input.md §3.5): the model said it was
- * unsure, the repairs had to drop something, or the card changes several things at once — three actions, or two different objects.
- * A plain answer is never looked at twice.
+ * One `act` / `propose` call as an action of the registry: the args filled to the action's fields (fields left out are empty, so the
+ * model writes only what it uses), or the problem in words the model fixes from — the tool answers with it at once, in the same turn.
  */
-export function needsReview(turn: ConciergeTurn, warnings: string[] = []): boolean {
-  if (!turn.actions.length) return false;
-  if (turn.confidence === "low" || warnings.length) return true;
-  const objects = new Set(turn.actions.map((item) => {
-    const args = item.args as Record<string, unknown>;
-    return String(args.workOrderId ?? args.askId ?? args.opId ?? args.taskId ?? args.milestoneId ?? (Array.isArray(args.milestoneIds) ? args.milestoneIds.join(",") : "") ?? item.action);
-  }).filter(Boolean));
-  return turn.actions.length >= 3 || objects.size >= 2;
+export function actionFromCall(raw: unknown): { item: ProposedAction; problem: "" } | { item?: undefined; problem: string } {
+  const call = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  // i18n-ignore-start: answers to the model
+  if (!isActionId(call.action)) return { problem: `没有名为「${String(call.action ?? "")}」的动作；用 action_help 查可用的动作` };
+  const problems: string[] = [];
+  const args = fillArg({ type: "object", properties: ACTIONS[call.action].args as Record<string, ArgSpec> }, call.args ?? {}, "", problems);
+  if (problems.length) return { problem: `${call.action} 的字段有误：${problems.join("；")}（用 action_help 查这个动作的字段）` };
+  // i18n-ignore-end
+  return { item: { action: call.action, summary: String(call.summary ?? "").trim().slice(0, 200), args } as ProposedAction, problem: "" };
+}
+
+/** What one turn's tool calls collected: the actions in call order (each marked done at once or waiting), a question back, a correction. */
+export type TurnCalls = { actions: Array<{ item: ProposedAction; direct: boolean }>; ask?: { question: string; options: string[] }; corrects: boolean };
+
+/**
+ * The turn as the web shows it: the model's prose is the reply; the actions are the ones its calls left (already checked one by one when
+ * called); a question back is a card whose options send their label as the person's next line. A turn with nothing to show is refused.
+ */
+export function turnFromCalls(reply: unknown, calls: TurnCalls): ConciergeTurn {
+  const text = typeof reply === "string" ? reply.trim() : "";
+  if (!text && !calls.actions.length && !calls.ask?.question) throw new Error("CONCIERGE_EMPTY");
+  const actions = calls.actions.slice(0, CONCIERGE_MAX_ACTIONS);
+  return { reply: text, confidence: "high", actions: actions.map((entry) => entry.item), corrects: calls.corrects,
+    direct: actions.flatMap((entry, index) => entry.direct ? [index] : []),
+    clarify: calls.ask?.question ? { question: calls.ask.question, options: calls.ask.options.slice(0, 4).map((label) => ({ label, actions: [] })) } : { question: "", options: [] } };
 }
 
 /** The candidate actions a clarify option names are not shown as cards of their own: they run only when that option is chosen. */
@@ -613,6 +647,12 @@ export function conciergeRefs(pack: ConciergePack): ConciergeRefs {
 const QUERY = { type: "object", properties: { query: { type: "string", description: "关键词（标题、课程、项目或主线）；空字符串列出全部" } }, required: ["query"], additionalProperties: false };
 const ID = { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false };
 const NONE = { type: "object", properties: {}, additionalProperties: false };
+/** `act` / `propose`: one action of the registry. `args` holds only the fields used; the rest are filled empty (`actionFromCall`). */
+const ACT_INPUT = { type: "object", properties: {
+  action: { type: "string", enum: ACTION_IDS },
+  summary: { type: "string", description: "一行：对象与变化（「ECE 555 作业 2 截止改为 10/16 周五」）" },
+  args: { type: "object", description: "这个动作的字段（字段名与取值用 action_help 查）；没用到的可以省略" } },
+  required: ["action", "summary", "args"], additionalProperties: false };
 
 /** The lookups (read-only). `read_material` is answered by the worker from the stored file text; the rest from the pack. */
 export const CONCIERGE_TOOL_SPECS = [
@@ -635,7 +675,23 @@ export const CONCIERGE_TOOL_SPECS = [
   { name: "list_settings", description: "可用 setting.change 修改的全部设置：键名、名称、针对的对象、可选值、是否隐私同意，以及当前值；另列自动化、邮箱、工作流的 id，以及系统学到的偏好（learned：id、内容、是否已失效）", inputSchema: NONE },
   { name: "ledger_query", description: "查总账：某月（YYYY-MM，空为本月）按分类、商户、账户、种类（expense 支出含退款冲减 / income / refund）筛选的已记账合计（按币种）与最多 30 笔明细。回答花了多少钱只用它的数字",
     inputSchema: { type: "object", properties: { month: { type: "string" }, category: { type: "string" }, merchant: { type: "string" }, account: { type: "string" }, kind: { type: "string" } },
-      required: ["month", "category", "merchant", "account", "kind"], additionalProperties: false } }
+      required: ["month", "category", "merchant", "account", "kind"], additionalProperties: false } },
+  { name: "settings_overview", description: "设置总览（/setup 逐项过设置时用）：每个整账号设置的键名、名称、它管什么、可选值、当前值、所在设置分区，以及是否隐私同意；密码、密钥、登录不在其中，那些只给 settings.open",
+    inputSchema: NONE },
+  { name: "action_help", description: "一个动作怎么填：它做什么、每个字段的含义与可选值。第一次用某个动作前先查", inputSchema: { type: "object",
+    properties: { action: { type: "string", enum: ACTION_IDS } }, required: ["action"], additionalProperties: false } },
+  { name: "act", description: "直接做一件可以撤销的事（记录、改计划、加日程、建任务、改普通设置…）：回复显示时立刻执行，本人看到「已执行 · 撤销」。系统判定不能直接做的（批准/验收/提交、删除、隐私同意、改「给 Crossline 的话」与规则）会自动改为等本人按按钮。字段有误时返回原因，改正后再调用",
+    inputSchema: ACT_INPUT },
+  { name: "propose", description: "提出一件等本人按按钮才执行的事：对外或不可撤销的、本人的决定（批准、验收、提交证据）、隐私同意、改「给 Crossline 的话」与规则，以及你没把握、想让本人先看一眼的。卡片显示在回复下方",
+    inputSchema: ACT_INPUT },
+  { name: "ask_person", description: "问本人一个只有本人知道、且决定接下来怎么做的问题，附 2–4 个具体选项（本人点选项就等于回答，也可以直接打字）。问完就结束这一轮，等回答",
+    inputSchema: { type: "object", properties: { question: { type: "string" }, options: { type: "array", maxItems: 4, items: { type: "string" } } },
+      required: ["question", "options"], additionalProperties: false } },
+  { name: "corrects_previous", description: "本人这句话是在更正你上一轮的理解（「不是作业 2，是作业 3」）：撤回上一张卡里还没执行的项，并记住这次更正。随后照更正后的意思重新做", inputSchema: NONE },
+  { name: "mail_search", description: "搜本人已接入的邮箱（只读）：最新在前，发件人、主题、日期与开头几行。没接入邮箱时会说明", inputSchema: { type: "object",
+    properties: { text: { type: "string", description: "主题或正文里的词" }, from: { type: "string", description: "发件人地址或名字的一部分" }, sinceDays: { type: "integer" } },
+    required: ["text", "from", "sinceDays"], additionalProperties: false } },
+  { name: "mail_read", description: "读一封邮件全文（只读，不会标为已读）", inputSchema: ID }
 ] as const;
 
 /**
@@ -659,6 +715,21 @@ const matches = (query: string, ...texts: string[]) => {
   return !q || texts.some((text) => text.toLowerCase().includes(q)) || q.split(/\s+/).every((word) => texts.some((text) => text.toLowerCase().includes(word)));
 };
 
+/**
+ * The settings walk of `/setup` (the owner's complaint 14, 2026-12-01): every one-value-per-account setting with what it governs, its
+ * choices and its value now, grouped by the settings section it lives in. Credentials and sign-ins are not settings here: only a link.
+ */
+export function settingsOverview(pack: ConciergePack): Array<{ key: string; label: string; does: string; values: string; current: string; section: string; consent?: true }> {
+  const current = new Map((pack.settings ?? []).map((item) => [item.key, item.current]));
+  return SETTING_KEYS.filter((key) => !SETTING_CATALOG[key].target).map((key) => {
+    const entry: SettingEntry = SETTING_CATALOG[key];
+    const spec = entry.value;
+    const values = spec.type === "enum" ? Object.entries(spec.values).map(([value, label]) => `${value}=${label}`).join(" / ")
+      : spec.type === "number" ? `${spec.min}–${spec.max} ${spec.unit}` : spec.type;
+    return { key, label: entry.label, does: entry.consequence, values, current: current.get(key) ?? "", section: entry.section, ...(entry.consent ? { consent: true as const } : {}) };
+  });
+}
+
 /** Answers one lookup from the pack, as compact JSON. `read_material` is not answered here (the caller has the file text). */
 export function answerFromPack(pack: ConciergePack, name: string, args: Record<string, unknown>): string {
   const query = String(args.query ?? "");
@@ -680,6 +751,10 @@ export function answerFromPack(pack: ConciergePack, name: string, args: Record<s
     case "get_profile_facts": return json(pack.facts.filter((fact) => matches(query, fact)).slice(0, 40));
     case "get_instructions": return json(pack.instructions ?? { version: 0, text: "", versions: [] });
     case "find_system_part": return json(systemParts(pack, query));
+    case "settings_overview": return json(settingsOverview(pack));
+    case "action_help": return isActionId(args.action) ? json({ action: args.action, does: ACTION_DOCS[args.action],
+      fields: ACTIONS[args.action].args, ...(mayActDirectly({ action: args.action, summary: "", args: {} } as ProposedAction) ? {} : { needs: "propose（本人按按钮）" }) })
+      : `没有名为 ${String(args.action ?? "")} 的动作；可用：${ACTION_IDS.join("、")}`;
     case "list_settings": return json({ catalog: settingCatalogLines(), current: pack.settings ?? [], mailboxes: pack.mailAccounts ?? [],
       automations: (pack.automations ?? []).map(({ id, name, status }) => ({ id, name, status })), workflows: pack.workflows ?? [], learned: pack.learned ?? [] });
     default: return `没有名为 ${name} 的查询`;

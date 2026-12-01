@@ -344,12 +344,20 @@ html:has(.ob-page){background:var(--ds-bg)}/* The profile module's cards (flow v
 .ob-scale-analysis{display:grid;gap:8px}
 
 /* Past rounds folded to one line (2026-11-10): 「第 N 轮 · 摘要」 opens to the round; a receipt where a one-shot card was. */
-.ob-round{display:grid;gap:6px;max-width:min(720px,100%)}
-.ob-round-fold{border-left:3px solid var(--ds-line);padding:2px 0 2px 12px}
-.ob-round-fold>summary{cursor:pointer;font-size:0.8125rem;color:var(--graphite);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ob-round-fold>summary b{color:var(--ink);font-weight:600}
-.ob-round-fold[open]>summary{white-space:normal;margin-bottom:8px}
-.ob-round-fold[open]{display:grid;gap:12px}
+/* The transcript (2026-12-01): cards inline under the reply that asked them, one waiting card open, answered ones one line each;
+   the whole conversation folds once, when the interview is finished. */
+.ob3 .ob-assistant{display:grid;gap:8px}
+.ob-transcript-fold{border-left:3px solid var(--ds-line);padding:2px 0 2px 12px;max-width:min(720px,100%)}
+.ob-transcript-fold>summary{cursor:pointer;font-size:0.8125rem;color:var(--graphite)}
+.ob-transcript-fold[open]{display:grid;gap:12px}
+.ob-transcript-fold[open]>summary{margin-bottom:8px}
+.ob3 .ob-card-pending{justify-self:start;max-width:100%;padding:6px 12px;border:1px dashed var(--ds-line);border-radius:var(--ds-radius);background:transparent;color:var(--ink);font:inherit;font-size:0.8125rem;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ob3 .ob-card-pending:hover,.ob3 .ob-card-pending:focus-visible{border-style:solid}
+.ob-card-done>summary{cursor:pointer;font-size:0.8125rem;color:var(--graphite);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ob-card-done[open]>summary{white-space:normal;margin-bottom:6px}
+.ob-records{list-style:none;margin:0;padding:0 0 0 10px;border-left:2px solid var(--ds-line);display:grid;gap:2px;font-size:0.8125rem;color:var(--graphite)}
+.ob-records b{color:var(--ink);font-weight:600}
+.ob-user-actions{display:flex;justify-content:flex-end}
 .ob-receipt{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:0;padding:6px 12px;border-left:3px solid var(--ds-accent);background:var(--ds-accent-soft);color:var(--ink);font-size:0.8125rem;border-radius:0 8px 8px 0}
 @media (prefers-reduced-motion:no-preference){.ob-receipt{animation:ob-receipt 1.5s ease-in forwards}}
 @keyframes ob-receipt{0%,70%{opacity:1}100%{opacity:.35}}

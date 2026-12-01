@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { formatInTimeZone } from "date-fns-tz";
 import { closeMailReply, dueDateReader, listAgentTasks, readGrownSkills, resultsAwaitingReview, type StoredConversationMessage } from "@crossline/db";
 import {
-  ACTIONS, AUTOMATIONS_SETTING, CONCIERGE_MAX_ACTIONS, CONCIERGE_MAX_IMAGES, LINE_PROFILES_SETTING, MAIL_ACCOUNTS_SETTING, actionProblem, isImmediate, redactSecrets, readAutomations, readMailAccounts, triggerLabel, availableSlots, conciergeRefs, needsReview, taskTitleOf, type StoredLineProfile,
+  ACTIONS, AUTOMATIONS_SETTING, CONCIERGE_MAX_ACTIONS, CONCIERGE_MAX_IMAGES, LINE_PROFILES_SETTING, MAIL_ACCOUNTS_SETTING, actionProblem, isImmediate, redactSecrets, readAutomations, readMailAccounts, triggerLabel, availableSlots, conciergeRefs, mayActDirectly, taskTitleOf, type StoredLineProfile,
   type AccessContext, type AvailabilityWindow, type ClarifyOption, type ConciergePack, type ConciergeTurn, type DiffLine, type ProposedAction
 } from "@crossline/core";
 import { DOMAIN_PACKS } from "@crossline/identity-packs";
@@ -38,11 +38,12 @@ export type CardItem = { state: "pending" | "done" | "failed" | "dismissed"; mes
 /** An assistant message's card: what the turn proposed, the question back, and the state of each. */
 /**
  * An option of a card's question. A turn's options carry candidate actions; a nudge's buttons may instead open a page (`href`),
- * acknowledge (`ack`), ask about this kind less (`mute`) or invite typing (`say`). Choosing any of them is the answer — except `copy`, which
+ * acknowledge (`ack`), ask about this kind less (`mute`), invite typing (`say`) or send its label as the person's next line (`reply`, an option of
+ * the 小帮手's question back, 2026-12-01). Choosing any of them is the answer — except `copy`, which
  * puts the text at `href` on the clipboard and leaves the card open. `close` (on an `ack`) closes the card's mail reply draft
  * (`Card.mailReplyId`) as answered or as needing no answer.
  */
-export type CardOption = ClarifyOption & { kind?: "action" | "ack" | "mute" | "href" | "say" | "copy"; href?: string; close?: "replied" | "dismissed"; more?: true };
+export type CardOption = ClarifyOption & { kind?: "action" | "ack" | "mute" | "href" | "say" | "reply" | "copy"; href?: string; close?: "replied" | "dismissed"; more?: true };
 export type Card = {
   actions: ProposedAction[]; items: CardItem[];
   clarify: { question: string; options: CardOption[]; chosen?: number };
@@ -53,12 +54,14 @@ export type Card = {
   confidence: ConciergeTurn["confidence"]; error?: string;
   /** The words this card is a reading of (for remembering a correction of it). */
   heard?: string;
-  /** The stronger model is looking at it again (先快后准); nothing on it can run meanwhile. */
+  /** Cards stored before 2026-12-01, when a second look ran in the background; nothing sets it now. */
   reviewing?: boolean;
   /** It was looked at again; `revised` when that changed what it proposes. */
   reviewed?: boolean; revised?: boolean;
   /** This turn corrected the previous card. */
   corrects?: boolean;
+  /** The actions the 小帮手 did at once (`act`, 2026-12-01): carried out before the card is shown, each with its 撤销. */
+  direct?: number[];
 };
 /** A lookup the turn made (apps/worker/src/concierge.ts `ConciergeStep`): shown under the reply as a collapsible row. */
 export type ToolStep = { tool: string; args: string; result: string; at: string; review?: true };
@@ -310,8 +313,10 @@ export const searchConversation = (ctx: AccessContext, query: string) =>
     day: getStore().getConversation(ctx.workspaceId, message.conversationId)?.day ?? message.conversationId.slice(-10), threadId: message.conversationId }));
 
 function cardFrom(turn: ConciergeTurn, heard: string): Card {
-  return { actions: turn.actions, items: turn.actions.map(() => ({ state: "pending" })), clarify: turn.clarify, confidence: turn.confidence, heard,
-    ...(turn.corrects ? { corrects: true } : {}) };
+  // A question back with nothing to carry out: choosing an option sends its words as the person's answer.
+  const clarify = { ...turn.clarify, options: turn.clarify.options.map((option): CardOption => option.actions.length ? option : { ...option, kind: "reply" }) };
+  return { actions: turn.actions, items: turn.actions.map(() => ({ state: "pending" })), clarify, confidence: turn.confidence, heard,
+    ...(turn.corrects ? { corrects: true } : {}), ...(turn.direct?.length ? { direct: turn.direct } : {}) };
 }
 
 type TurnOutcome = { state: "replied"; turn: ConciergeTurn; warnings?: string[] } | { state: "blocked"; code: string; message: string };
@@ -346,7 +351,11 @@ export async function conversationTurn(ctx: AccessContext, raw: { text: string; 
   const named = raw.threadId ? store.getConversation(ctx.workspaceId, raw.threadId) : undefined;
   const conversation = named ?? store.conversationFor(ctx.workspaceId, planToday(ctx, now));
   const earlier = store.listConversationMessages(ctx.workspaceId, conversation.id).filter((message) => !message.payload.working);
-  const history = earlier.map((message) => ({ role: message.role, text: message.text }));
+  // The person's day conversations share one thread (2026-12-01): one the runtime lost is rebuilt from the latest messages across days.
+  const before = conversation.kind === "thread" ? [] : store.listConversations(ctx.workspaceId, 8)
+    .filter((item) => item.kind !== "thread" && item.id !== conversation.id && item.day < conversation.day).sort((a, b) => a.day.localeCompare(b.day))
+    .flatMap((item) => store.listConversationMessages(ctx.workspaceId, item.id).filter((message) => !message.payload.working && message.text.trim()));
+  const history = [...before, ...earlier].slice(-30).map((message) => ({ role: message.role, text: message.text }));
   // Once the person has corrected the box today, it reads every later line on the stronger model at once.
   const corrected = earlier.some((message) => (message.payload.card as Card | undefined)?.corrects);
   // Files dropped with the line (already stored and read): named in the message, described in the snapshot.
@@ -378,10 +387,9 @@ export async function conversationTurn(ctx: AccessContext, raw: { text: string; 
     snapshot: `${conciergeSnapshot(pack, now, { lists: true })}${returning}${attached}${removed}`, pack, history, ...(images.length ? { images } : {}),
     ...(corrected ? { corrected: true } : {}) };
   let reply: { text: string; card: Card };
-  let warnings: string[] = [];
   try {
     const outcome = await askWorker(ctx, request);
-    if (outcome.state === "replied") { reply = { text: withLimits(ctx, outcome.turn, unseen), card: cardFrom(outcome.turn, text) }; warnings = outcome.warnings ?? []; }
+    if (outcome.state === "replied") { reply = { text: withLimits(ctx, outcome.turn, unseen), card: cardFrom(outcome.turn, text) }; }
     else reply = fallback(ctx, input.text, outcome.message, outcome.code);
   } catch (error) {
     reply = fallback(ctx, input.text, t("模型服务暂时不可用"), error instanceof CodexSupervisorRequestError ? error.blocker.code : "CONVERSATION_TURN_FAILED");
@@ -394,42 +402,39 @@ export async function conversationTurn(ctx: AccessContext, raw: { text: string; 
   const proposes = reply.card.actions.length > 0 || (reply.card.clarify?.options ?? []).some((option) => option.actions.length > 0);
   if (!proposes && !reply.card.error && !reply.card.corrects && input.text.trim())
     keepNote(ctx, input.text, { kind: "conversation", id: person.id }, "在输入框里说的", now); // i18n-ignore: context for the extraction model
-  // 先快后准: a reading the quick model was unsure of, or one that changes several things, is shown at once and looked at again; it
-  // cannot be carried out until that second look is back. Already on the stronger model (after a correction), once is enough. What was
-  // reported and written at once is not part of that second look.
-  const waiting = reply.card.actions.filter((_, index) => reply.card.items[index]?.state === "pending");
-  const review = !corrected && !reply.card.error && needsReview({ actions: waiting, confidence: reply.card.confidence } as ConciergeTurn, warnings);
-  if (review) reply.card.reviewing = true;
   // The steps the worker wrote while the turn ran are kept with the card.
   const steps = store.getConversationMessage(ctx.workspaceId, pendingReply.id)?.payload.steps;
   store.updateConversationPayload(ctx.workspaceId, pendingReply.id, { card: reply.card, ...(Array.isArray(steps) && steps.length ? { steps } : {}) });
   store.updateConversationText(ctx.workspaceId, pendingReply.id, reply.text);
   const assistant = store.getConversationMessage(ctx.workspaceId, pendingReply.id)!;
-  if (review) void reviewCard(ctx, assistant.id, { ...request, review: true });
   return [view(person), view(assistant)];
 }
 
 /**
  * Before a card is shown: what reports a fact that happened (`isImmediate`: sleep, minutes worked, a task finished, a block's outcome, a
- * record, energy, something about the person, a note) is written at once and shows 撤销 (the owner's decision of 2026-10-30); a setting
- * change gets its 当前 → 改成. A clarify option's candidates wait for that option, whatever they are.
+ * record, energy, something about the person, a note) is written at once and shows 撤销 (the owner's decision of 2026-10-30), and so is
+ * what the 小帮手 did through `act` (`direct`, the owner's decision of 2026-12-01: reversible acts are done and told, with 撤销), checked
+ * again here with `mayActDirectly` so nothing button-gated runs unasked; a setting change left for the button gets its 当前 → 改成. A
+ * clarify option's candidates wait for that option, whatever they are.
  */
 export function settleCard(ctx: AccessContext, card: Card): Promise<void> | undefined {
   const candidates = new Set(card.clarify.options.flatMap((option) => option.actions));
   const due = card.actions.map((item, index) => ({ item, index }))
-    .filter(({ item, index }) => !candidates.has(index) && card.items[index]?.state === "pending" && (item.action === "setting.change" || item.action === "design.change" || item.action === "instructions.set" || isImmediate(item)));
+    .filter(({ item, index }) => !candidates.has(index) && card.items[index]?.state === "pending" && (doneAtOnce(card, item, index) || item.action === "setting.change" || item.action === "design.change" || item.action === "instructions.set"));
   // Nothing to settle: no await at all, so a card with none is stored in the same turn of the event loop as before.
   return due.length ? settleItems(ctx, card, due) : undefined;
 }
+const doneAtOnce = (card: Card, item: ProposedAction, index: number) => isImmediate(item) || (Boolean(card.direct?.includes(index)) && mayActDirectly(item));
 async function settleItems(ctx: AccessContext, card: Card, due: Array<{ item: ProposedAction; index: number }>): Promise<void> {
   for (const { item, index } of due) {
-    if (item.action === "setting.change") {
+    if (doneAtOnce(card, item, index)) card.items[index] = outcomeItem(await executeAction(ctx, item));
+    else if (item.action === "setting.change") {
       try { card.items[index] = { ...card.items[index]!, setting: await describeSettingChange(ctx, item.args) }; } catch { /* shown without it */ }
     } else if (item.action === "design.change") {
       try { const { diff, ...setting } = describeDesignChange(ctx, item.args); card.items[index] = { ...card.items[index]!, setting, ...(diff ? { diff } : {}) }; } catch { /* shown without it */ }
     } else if (item.action === "instructions.set") {
       try { const { diff, ...setting } = describeInstructionsChange(ctx, item.args.text); card.items[index] = { ...card.items[index]!, setting, diff }; } catch { /* shown without it */ }
-    } else if (isImmediate(item)) card.items[index] = outcomeItem(await executeAction(ctx, item));
+    }
   }
 }
 
@@ -465,34 +470,6 @@ function withdrawPrevious(ctx: AccessContext, earlier: StoredConversationMessage
     { heard: (card.heard ?? "").slice(0, 80), read: cardWords(card).slice(0, 120), correction: correction.slice(0, 80) }));
 }
 
-/** The second look, in the background: the card is replaced by what the stronger model returns, or left as it was if that fails. */
-async function reviewCard(ctx: AccessContext, messageId: string, body: Record<string, unknown>): Promise<void> {
-  let outcome: TurnOutcome | undefined;
-  try { outcome = await askWorker(ctx, body); } catch { outcome = undefined; }
-  const store = getStore();
-  const message = store.getConversationMessage(ctx.workspaceId, messageId);
-  const card = message?.payload.card as Card | undefined;
-  if (!message || !card) return;
-  if (outcome?.state !== "replied") {
-    store.updateConversationPayload(ctx.workspaceId, messageId, { ...message.payload, card: { ...card, reviewing: false } });
-    return;
-  }
-  const next = cardFrom(outcome.turn, card.heard ?? "");
-  const revised = JSON.stringify(next.actions) !== JSON.stringify(card.actions) || JSON.stringify(next.clarify) !== JSON.stringify(card.clarify);
-  // What was already written at once stays written and keeps its 撤销: the same action in the new reading takes its outcome, and one the
-  // new reading leaves out stays at the end of the card (after the indexes the new options name).
-  const written = card.actions.map((item, index) => ({ item, state: card.items[index]! })).filter((entry) => entry.state.state !== "pending" && entry.state.state !== "dismissed");
-  next.actions.forEach((item, index) => {
-    const same = written.find((entry) => JSON.stringify(entry.item) === JSON.stringify(item));
-    if (same) { next.items[index] = same.state; written.splice(written.indexOf(same), 1); }
-  });
-  for (const entry of written) { next.actions.push(entry.item); next.items.push(entry.state); }
-  const settling = settleCard(ctx, next);
-  if (settling) await settling;
-  getStore().updateConversationPayload(ctx.workspaceId, messageId, { ...message.payload, card: { ...next, ...(card.corrects ? { corrects: true } : {}), reviewed: true, revised } });
-  if (revised && outcome.turn.reply) store.updateConversationText(ctx.workspaceId, messageId, outcome.turn.reply);
-}
-
 function fallback(ctx: AccessContext, text: string, why: string, code: string): { text: string; card: Card } {
   const action: ProposedAction = { action: "task.create", summary: text.slice(0, 200), args: { title: text.slice(0, 240), context: "", lineId: "", dueDate: "", milestoneId: "" } };
   // Not 「未能理解」: the model was not reached, or refused the round; saying it misunderstood hid the real reason (2026-10-19).
@@ -512,7 +489,6 @@ export async function decideCard(ctx: AccessContext, messageId: string,
   const message = store.getConversationMessage(ctx.workspaceId, messageId);
   const card = message?.payload.card as Card | undefined;
   if (!message || !card) return { ok: false, code: "CARD_NOT_FOUND" };
-  if (card.reviewing && !decision.dismiss) return { ok: false, code: "CARD_REVIEWING" };
   store.setSetting(ctx.workspaceId, ANSWERED_SETTING, now.toISOString());
   applyEdits(ctx, message.id, card, decision.edits ?? {});
   const candidates = new Set(card.clarify.options.flatMap((option) => option.actions));

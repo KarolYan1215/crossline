@@ -1023,7 +1023,7 @@ if (!capabilitySecret) {
     runTaskPass: (workspaceId) => stepPlanPass(workspaceId),
     splitGoals: (workspaceId) => goalSplitPass(workspaceId),
     conciergeTurn: (workspaceId, request, signal) => { enterUsageWorkspace(workspaceId);
-      return createConcierge(analysisStore, workspaceId, repoRoot, () => accountClient(workspaceId))(request as unknown as ConciergeRequest, signal); },
+      return createConcierge(analysisStore, workspaceId, repoRoot, () => accountClient(workspaceId), { mail: () => mailService.lookup(workspaceId) })(request as unknown as ConciergeRequest, signal); },
     // The person withdrew one exchange of 小帮手 (2026-11-30): its thread is told on the account's own runtime.
     conciergeWithdrawn: (client, workspaceId, request) => tellWithdrawn(analysisStore, workspaceId, client ? accountClient(workspaceId) : undefined, request),
     analyzeCapture: (client, id, signal, workspaceId) => getCaptureAnalyzer(workspaceId)(client, id, signal),

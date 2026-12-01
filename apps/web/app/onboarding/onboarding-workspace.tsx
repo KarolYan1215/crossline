@@ -25,17 +25,19 @@ import { useLocale } from "../locale-context";
 import { useUploadCheck } from "../upload-limits";
 import { VoiceField } from "../ui/voice/voice-input";
 import { ModelPicker } from "./model-picker";
-import { cardsOf, foldThread } from "./round-fold";
+import { cardPrefixes, cardsOf, insightKey, oneLine, openCard, pendingCards, repliesAfter, splitReply, wholeFold } from "./transcript";
 import { Receipt } from "./receipt";
 import { FinishButton } from "./finish-button";
 import { ResearchPanel } from "./research-panel";
 import { composeAnswers, type Answer, type AssistantTurn, type DocumentRow, type Message, type OnboardingState } from "./onboarding-types";
-import { ScaleStep, scaleNeeded } from "./scale-step";
 
 const ACCEPT = ".pdf,.docx,.txt,.md,.csv,.json,.jsonl,.zst,.png,.jpg,.jpeg,.gif,.webp,.m4a,.mp3,.wav,.aac,.ogg,.flac";
 
 /** Put in front of the tab's title when a round lands while the page is hidden (translated where it is used). */
 const NEW_ROUND_MARK = "● 新问题 · ";
+
+/** A rating's word, for an observation's one-line record. */
+const VERDICT = { fits: "准", partial: "部分对", off: "不准" } as const;
 
 const asTurn = (message: Message): AssistantTurn | undefined =>
   message.role === "assistant" ? message.content as AssistantTurn : undefined;
@@ -73,8 +75,8 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
   // What was just sent, shown at once: the saved copy only arrives with the next read, after the turn ends.
   const [pendingText, setPendingText] = useState("");
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
-  // The opening answer held while the scale page is up (2026-11-22): sent as the first reply once the scale is done or put off.
-  const [scaleFor, setScaleFor] = useState<OpeningAnswer | null>(null);
+  // The one waiting card the person opened (transcript.ts `openCard`); the default is the round's questions.
+  const [chosenCard, setChosenCard] = useState<string | undefined>();
   const [cardAnswers, setCardAnswers] = useState<CardAnswers>(NO_CARD_ANSWERS);
   const [over, setOver] = useState(false);
   // What a one-shot card left when it was done (the dates card): shown for about 1.5 s where the card was.
@@ -197,6 +199,8 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
   const runTurn = async (message: string, reread = false, aside = false) => {
     setBusy("turn"); setError("");
     if (message) { setPendingText(message); setText(""); setAnswers({}); if (!aside) setCardAnswers(NO_CARD_ANSWERS); }
+    // The next round opens on its own questions, not on a card the person had opened in this one.
+    setChosenCard(undefined);
     // A line's own interview lives in its own session; the full interview mints its id once.
     const id = line ? `line-${line}` : sessionId || crypto.randomUUID();
     setSessionId(id);
@@ -382,33 +386,105 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
   const opening = !state.focusLine && messages.length === 0 && busy !== "turn" && !pendingText;
   /** A card's rating: `<seq>` for a round's first card, `<seq>.<n>` for the ones after it. */
   const ratingOf = (seq: number, index: number) => state.insightRatings?.[index ? `${seq}.${index}` : String(seq)];
+  // The transcript (transcript.ts, 2026-12-01): every round stays open until the interview is finished, then the whole of it folds once.
+  const finishedThrough = (state.session?.coverage as { finishedThrough?: number } | undefined)?.finishedThrough;
+  const { folded, rest } = wholeFold(messages, complete, finishedThrough);
+  /** The round whose cards wait for the person: the latest reply, while nothing is being sent. */
+  const roundSeq = open && busy !== "turn" ? messages.at(-1)?.seq : undefined;
+  const pending = pendingCards({
+    insights: rest.flatMap((message) => cardsOf(asTurn(message)).map((_card, index) => ({ seq: message.seq, index, rated: Boolean(ratingOf(message.seq, index)) }))),
+    questionsSeq: roundSeq !== undefined && centre.length ? roundSeq : undefined,
+    profileSeq: roundSeq !== undefined && cards.length ? roundSeq : undefined,
+    dateBatchId: state.dateBatch?.id
+  });
+  const openKey = openCard(pending, chosenCard);
+  /** A waiting card that is not the open one: one line, which opens it (and closes the open one). */
+  const closedCard = (key: string, label: string) => <button key={key} type="button" className="ob-card-pending" aria-expanded={false}
+    onClick={() => setChosenCard(key)}>{label}</button>;
   /**
-   * A round's observation cards, one after another (2026-11-14: cards ready together come in one round and are answered in a row):
-   * `which` picks the rated ones (in a fold), the unrated ones (outside it) or all (the open round).
+   * A reply's observation cards: a rated one is a one-line record that opens to change the rating; an unrated one is open when it is the
+   * open card (rating it leaves a receipt, then the record) and one line otherwise. In the folded conversation every card is a record.
    */
-  const insightCards = (message: Message, vanish: boolean, which: "all" | "rated" | "unrated") => {
+  const insightCards = (message: Message, inFold: boolean) => {
     const turn = asTurn(message);
     if (!turn || !state.session) return null;
     const sessionId = state.session.id;
     return cardsOf(turn).map((card, index) => {
+      const key = insightKey(message.seq, index);
       const rating = ratingOf(message.seq, index);
-      if ((which === "rated" && !rating) || (which === "unrated" && rating)) return null;
       const novel = state.insightNovelty?.[index ? `${message.seq}.${index}` : String(message.seq)];
-      return <InsightCard key={`insight-${message.seq}-${index}`} sessionId={sessionId} seq={message.seq} index={index} insight={card}
+      const full = (vanish: boolean) => <InsightCard key={key} sessionId={sessionId} seq={message.seq} index={index} insight={card}
         rating={rating} {...(novel ? { novel } : {})} onRated={() => void load()} vanish={vanish} />;
+      if (rating || inFold) return <details key={key} className="ob-card-done">
+        <summary>{t("观察")} · <span className="gen">{oneLine(card.text)}</span>{rating && <> — <b>{t(VERDICT[rating])}</b></>}</summary>{full(false)}</details>;
+      return key === openKey ? full(true) : closedCard(key, t("观察 · 待评：{{text}}", { text: oneLine(card.text) }));
     });
   };
-  /** One message of the thread; in a fold the observation shows rated (changeable), on the open round it goes once rated. */
-  const renderMessage = (message: Message, folded: boolean) => {
+  /** The assistant reply before one of the person's messages: the round it answered. */
+  const askedBy = (message: Message) => {
+    const at = messages.findIndex((item) => item.seq === message.seq);
+    for (let index = at - 1; index >= 0; index--) { const turn = asTurn(messages[index]!); if (turn) return turn; }
+    return undefined;
+  };
+  /** What a reply's cards put in it is shown on the cards; the bubble keeps what the person typed. */
+  const typedOf = (text: string, turn: AssistantTurn | undefined) =>
+    turn ? splitReply(text, turn.questions.map((question) => question.text), cardPrefixes(turn.cards ?? [])).typed : text.trim();
+  /** A past round's questions and cards, each a one-line record of how it was answered (the replies after it, or what is being sent). */
+  const records = (message: Message, turn: AssistantTurn) => {
+    const profile = turn.cards ?? [];
+    if (!turn.questions.length && !profile.length) return null;
+    const replies = repliesAfter(messages, message.seq).map(userText);
+    const said = replies.length ? replies.join("\n") : message.seq === messages.at(-1)?.seq && busy === "turn" ? pendingText : "";
+    const { answers: given, cardAnswered } = splitReply(said, turn.questions.map((question) => question.text), cardPrefixes(profile));
+    return <ul className="ob-records" aria-label={t("本轮问题")}>
+      {turn.questions.map((question) => <li key={question.id}><span className="gen">{question.text}</span>
+        {given[question.text] && <> — <b data-user-text>{given[question.text]}</b></>}</li>)}
+      {profile.map((card) => <li key={card.id}><span className="gen">{card.title}</span>{cardAnswered && <> — <b>{t("已点选")}</b></>}</li>)}
+    </ul>;
+  };
+  /** The open round's cards, inline under its reply: the questions (one at a time) and any profile cards, one of them open. */
+  const roundCards = (seq: number) => <>
+    {answeredElsewhere.size > 0 && <p className="ob-moved">{t("本轮有 {{count}} 题已在待决事项答过，会随这一轮一起发送。", { count: answeredElsewhere.size })}</p>}
+    {centre.length > 0 && (openKey !== `questions:${seq}` ? closedCard(`questions:${seq}`, t("本轮问题 · {{count}} 题", { count: centre.length }))
+      : deep && centre[0] ? <div className="ob-card ob-deep" aria-label={t("本轮问题")}>
+        <p className="ob-deep-question gen">{centre[0].text}</p>
+        {centre[0].kind !== "free" && <QuestionCard question={centre[0]} answer={answers[centre[0].id] ?? { picked: [], other: "" }} identities={state.identities}
+          projects={state.projects} disabled={busy !== ""} hideText hideOther onChange={(next) => setAnswers((previous) => ({ ...previous, [centre[0]!.id]: next }))} />}
+        <small className="ob-muted">{t("在下方写下你的回答，想到什么写什么；也可以先选一个最接近的。")}</small>
+      </div>
+      : <div className="ob-card ob-batch" aria-label={t("本轮问题")}>
+        <nav className="ob-batch-nav" aria-label={t("问题进度")}>{centre.map((question, index) => <button key={question.id} type="button" aria-current={index === Math.min(current, centre.length - 1) || undefined}
+          data-answered={Boolean(answers[question.id]?.picked.length || answers[question.id]?.other.trim()) || undefined} onClick={() => setCurrent(index)}>{index + 1}</button>)}</nav>
+        {(() => { const question = centre[Math.min(current, centre.length - 1)]!; return <QuestionCard key={question.id} question={question}
+          answer={answers[question.id] ?? { picked: [], other: "" }} identities={state.identities} projects={state.projects} disabled={busy !== ""}
+          onChange={(next) => setAnswers((previous) => ({ ...previous, [question.id]: next }))} />; })()}
+        <div className="ob-batch-actions">
+          {current > 0 && <button type="button" className="ob-btn ob-quiet" onClick={() => setCurrent((index) => index - 1)}>{t("上一题")}</button>}
+          {current < centre.length - 1 && <button type="button" className="ob-btn ob-quiet" onClick={() => setCurrent((index) => index + 1)}>{t("下一题")}</button>}
+          <small className="ob-muted">{t("{{count}} 题一起作答，答完一并发送；不确定的可以跳过。", { count: centre.length })}</small>
+        </div>
+      </div>)}
+    {cards.length > 0 && (openKey === `profile:${seq}` ? <ProfileCards cards={cards} answers={cardAnswers} disabled={busy !== ""} onChange={setCardAnswers} />
+      : closedCard(`profile:${seq}`, t("画像卡片 · {{count}} 张", { count: cards.length })))}
+  </>;
+  /** One message of the transcript: the person's words as typed, or the reply as prose with its cards under it. */
+  const renderMessage = (message: Message, inFold: boolean) => {
     const turn = asTurn(message);
-    if (!turn) return <div className="ob-turn ob-user" key={message.seq} data-user-text><p>{userText(message)}</p>
-      {withdrawSeqs.includes(message.seq) && <button type="button" className="ob-btn ob-quiet ob-withdraw" onClick={() => void withdraw(message.seq)}>
-        {message.seq === lastStart ? t("撤回") : t("回退到这里")}</button>}</div>;
+    if (!turn) {
+      const typed = typedOf(userText(message), askedBy(message));
+      const button = !inFold && withdrawSeqs.includes(message.seq) && <button type="button" className="ob-btn ob-quiet ob-withdraw" onClick={() => void withdraw(message.seq)}>
+        {message.seq === lastStart ? t("撤回") : t("回退到这里")}</button>;
+      // Only cards were answered: their answers are on the cards above, and only the button stays.
+      if (!typed) return button ? <div className="ob-user-actions" key={message.seq}>{button}</div> : null;
+      return <div className="ob-turn ob-user" key={message.seq} data-user-text><p>{typed}</p>{button}</div>;
+    }
     const latest = message.seq === messages.at(-1)?.seq;
-    return <div className="ob-turn ob-assistant" key={message.seq}>
+    const live = !inFold && message.seq === roundSeq;
+    return <div className="ob-turn ob-assistant" key={message.seq} ref={live ? asked : undefined}>
       <div className="gen ob-reply"><Markdown text={turn.reply} /></div>
-      {insightCards(message, !folded, folded ? "rated" : "all")}
-      {latest && !complete && !waiting && <p className="ob-next">
+      {insightCards(message, inFold)}
+      {live ? roundCards(message.seq) : records(message, turn)}
+      {latest && !inFold && !complete && !waiting && <p className="ob-next">
         {/* The round's one question can be passed over (2026-11-22, replacing 「好，往下」): skipped, or not to be talked about at all,
             with whatever the person wrote in the box going with it. The Skill takes 「不想谈」 as a topic not asked again. */}
         <button type="button" className="ob-btn ob-quiet" disabled={busy !== "" || background}
@@ -416,7 +492,7 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
         <button type="button" className="ob-btn ob-quiet" disabled={busy !== "" || background}
           onClick={() => void runTurn([composed, t("这个我不想谈。")].filter((part) => part.trim()).join("\n"))}>{t("不想谈")}</button>
       </p>}
-      {latest && turn.nextAction === "ready_for_milestones" && state.readyToStart && <p className="ob-done">{t("信息已基本完整，可以在下方设计里程碑；画像报告随后生成。")}</p>}
+      {latest && !inFold && turn.nextAction === "ready_for_milestones" && state.readyToStart && <p className="ob-done">{t("信息已基本完整，可以在右栏设计里程碑；画像报告随后生成。")}</p>}
     </div>;
   };
   const filesRead = state.documents.some((doc) => doc.extractionStatus === "done");
@@ -432,8 +508,7 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
       if (!response?.ok) { setError(t("主线没有保存成功，请重试。")); setBusy(""); return; }
     }
     setBusy("");
-    // The scale comes after the opening's lines and before the first round (2026-11-22, D1): the opening reply waits for it.
-    if (await scaleNeeded()) { setScaleFor(answer); return; }
+    // No scale before the first round any more (2026-12-01, the owner's complaint 10): it is its own page, reached from the portrait.
     await runTurn(openingReply(answer, filesRead, locale));
   };
 
@@ -456,75 +531,35 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
       {state.interviewLocale && state.interviewLocale !== locale && <p className="ob-muted ob-language" role="note">
         {t("访谈以开始时的语言继续（{{language}}）。界面切换不影响访谈。", { language: state.interviewLocale === "en" ? "English" : t("中文") })}</p>}
       <div className="ob-thread ob-voice" aria-live="polite">
-        {!state.focusLine && <AssessCard />}
-        {opening && scaleFor && <ScaleStep onDone={() => { const answer = scaleFor; setScaleFor(null); void runTurn(openingReply(answer, filesRead, locale)); }} />}
-        {opening && !scaleFor && <OpeningCard linesKnown={!state.setupLines} knownLines={state.lines.map((line) => line.label)}
+        {opening && <OpeningCard linesKnown={!state.setupLines} knownLines={state.lines.map((line) => line.label)}
           busy={busy !== ""} hasMaterials={filesRead} needsConnection={!state.focusLine && connected === false} onStart={(answer) => void start(answer)}
           onAddFiles={(files) => void upload(files)} calendarGuide={calendarGuide} />}
         {messages.length === 0 && state.focusLine && <div className="ob-turn ob-assistant"><p>{t("「{{line}}」的访谈：现状、长期目标、项目、截止日与已有文件。", { line: state.focusLine.label })}</p></div>}
-        {/* Rounds before the latest fold to one line each; an observation still waiting for 准/不准 stays out until it is rated. */}
-        {foldThread(messages, (seq, index) => Boolean(ratingOf(seq, index))).map((item) => item.kind === "message" ? renderMessage(item.message, false)
-          : <div key={item.key} className="ob-round">
-            <details className="ob-round-fold">
-              <summary><b>{item.round === 0 ? t("开场") : t("第 {{n}} 轮", { n: item.round })}</b>{item.summary && <span className="gen"> · {item.summary}</span>}</summary>
-              {item.messages.map((message) => renderMessage(message, true))}
-            </details>
-            {item.unratedInsight && insightCards(item.unratedInsight, true, "unrated")}
-          </div>)}
+        {/* One fold for the whole conversation, only once the interview is finished; what was added after the end stays open below it. */}
+        {folded.length > 0 && <details className="ob-transcript-fold">
+          <summary>{t("访谈记录 · {{count}} 轮", { count: folded.filter((message) => message.role === "assistant").length })}</summary>
+          {folded.map((message) => renderMessage(message, true))}
+        </details>}
+        {rest.map((message) => renderMessage(message, false))}
         {busy === "turn" && pendingText && !(messages.at(-1)?.role === "user" && userText(messages.at(-1)!) === pendingText)
-          && <div className="ob-turn ob-user" data-user-text><p>{pendingText}</p></div>}
+          && (() => { const typed = typedOf(pendingText, lastTurn); return typed ? <div className="ob-turn ob-user" data-user-text><p>{typed}</p></div> : null; })()}
         {busy === "turn" && <div ref={asked}><TurnProgress sessionId={line ? `line-${line}` : sessionId} /></div>}
         {busy === "" && waiting && !error && <div ref={asked}><TurnProgress sessionId={line ? `line-${line}` : state.session?.id ?? ""} resumed failure={state.lastFailure ?? null} onRunning={setBackground} onEnded={() => { setBackground(false); void load(); }} onRetry={() => void runTurn("")} /></div>}
-        {answeredElsewhere.size > 0 && !waiting && <p className="ob-moved">{t("本轮有 {{count}} 题已在待决事项答过，会随这一轮一起发送。", { count: answeredElsewhere.size })}</p>}
-        {deep && centre[0] && <div ref={asked} className="ob-turn ob-assistant ob-deep" aria-label={t("本轮问题")}>
-          <p className="ob-deep-question gen">{centre[0].text}</p>
-          {centre[0].kind !== "free" && <QuestionCard question={centre[0]} answer={answers[centre[0].id] ?? { picked: [], other: "" }} identities={state.identities}
-            projects={state.projects} disabled={busy !== ""} hideText hideOther onChange={(next) => setAnswers((previous) => ({ ...previous, [centre[0]!.id]: next }))} />}
-          <small className="ob-muted">{t("在下方写下你的回答，想到什么写什么；也可以先选一个最接近的。")}</small>
-        </div>}
-        {!deep && centre.length > 0 && !waiting && busy !== "turn" && <div ref={asked} className="ob-turn ob-assistant ob-batch" aria-label={t("本轮问题")}>
-          <nav className="ob-batch-nav" aria-label={t("问题进度")}>{centre.map((question, index) => <button key={question.id} type="button" aria-current={index === Math.min(current, centre.length - 1) || undefined}
-            data-answered={Boolean(answers[question.id]?.picked.length || answers[question.id]?.other.trim()) || undefined} onClick={() => setCurrent(index)}>{index + 1}</button>)}</nav>
-          {(() => { const question = centre[Math.min(current, centre.length - 1)]!; return <QuestionCard key={question.id} question={question}
-            answer={answers[question.id] ?? { picked: [], other: "" }} identities={state.identities} projects={state.projects} disabled={busy !== ""}
-            onChange={(next) => setAnswers((previous) => ({ ...previous, [question.id]: next }))} />; })()}
-          <div className="ob-batch-actions">
-            {current > 0 && <button type="button" className="ob-btn ob-quiet" onClick={() => setCurrent((index) => index - 1)}>{t("上一题")}</button>}
-            {current < centre.length - 1 && <button type="button" className="ob-btn ob-quiet" onClick={() => setCurrent((index) => index + 1)}>{t("下一题")}</button>}
-            <small className="ob-muted">{t("{{count}} 题一起作答，答完一并发送；不确定的可以跳过。", { count: centre.length })}</small>
-          </div>
-        </div>}
-        {cards.length > 0 && !waiting && busy !== "turn" && <ProfileCards cards={cards} answers={cardAnswers} disabled={busy !== ""} onChange={setCardAnswers} />}
-        {state.adoptedDates && !state.focusLine && <FileReadList data={state.adoptedDates} open={stage === "orientation" || stage === "lines"} onChanged={() => void load()} />}
+        {/* Dates read from files wait as one card at the end of the conversation: they come from the files, not from one reply. */}
+        {state.dateBatch && (openKey === `dates:${state.dateBatch.id}`
+          ? <DateBatchCard key={state.dateBatch.id} batch={state.dateBatch} busy={busy !== "" && busy !== "turn"} onDecide={(batchId, ids) => void decideDates(batchId, ids)} onRedo={() => void runTurn(t("请把我已添加的文件里的日期重新读一遍，只整理日期。"), true, true)} />
+          : closedCard(`dates:${state.dateBatch.id}`, t("从文件读到的日期 · {{count}} 项待确认", { count: state.dateBatch.items.length })))}
         {receipt && <Receipt key={receipt.id} text={receipt.text} onDone={() => setReceipt(undefined)} />}
-        {state.dateBatch && <DateBatchCard key={state.dateBatch.id} batch={state.dateBatch} busy={busy !== "" && busy !== "turn"} onDecide={(batchId, ids) => void decideDates(batchId, ids)} onRedo={() => void runTurn(t("请把我已添加的文件里的日期重新读一遍，只整理日期。"), true, true)} />}
-        {!state.focusLine && complete && <section className="ob-design" aria-label={t("画像报告")}>
-          <b>{t("画像报告")}</b>
-          <span className="ob-muted">{t("个人画像与洞察（可导出分享版），以及现况洞察与可行建议；可下载 PDF 或图片。")}</span>
-          <a className="ob-btn" href="/portrait">{t("查看画像报告")}</a>
-        </section>}
-        {state.readyToStart && !opening && <section className="ob-design" aria-label={t("设计里程碑")}>
-          <b>{complete ? t("了解得够了，可以设计里程碑了") : t("随时可以先设计里程碑，之后补充再重来")}</b>
-          <span className="ob-muted">{t("由已确认的事实与日期倒推，每条主线 3–5 个前后相接的里程碑草稿，批准后生效。")}</span>
-          {state.firstDrafts === "running" && !designed
-            ? <p className="ob-muted">{withLink(t("系统正在按访谈为每条主线设计里程碑草稿（每条主线几分钟），好了出现在 <a>主线</a> 页等待批准。"), (inner) => <a href="/milestones">{inner}</a>)}</p>
-            : designed
-            ? <p className="ob-done">{t("已生成 {{count}} 个草稿：{{titles}}。", { count: designed.length, titles: designed.map((item) => item.title).join(t("、")) })}<a href="/milestones">{t("去审阅并批准")}</a></p>
-            : <button type="button" className="ob-btn ob-quiet" disabled={busy !== ""} onClick={() => void designMilestones()}>
-                {busy === "milestones" ? t("正在设计…（通常 2–5 分钟）") : t("设计里程碑草稿")}</button>}
-        </section>}
-        {(state.diligence.length > 0 || state.readyToStart) && !opening && <DiligencePanel reports={state.diligence}
-          identities={state.identities} busy={busy !== ""} researching={researching} onRun={(id) => void runDiligence(id)} onDecide={(report, proposal, decision) => void decideDiligence(report, proposal, decision)} />}
-        {transcription && waitingForAudio && <TranscriptionCard status={transcription} busy={busy !== ""} onDownload={() => void downloadModel()} />}
         <div ref={bottom} />
       </div>
       {!line && <QuotaNotice rounds={state.messages.filter((message) => message.role === "assistant").length} usageLimitHit={usageLimitHit} />}
       {error && <div className="ob-error" role="alert"><p>{error}{waiting && busy === "" && <button type="button" className="ob-btn" onClick={() => void runTurn("")}>{t("重试")}</button>}</p>
           {waiting && state.lastFailure && <FailureDetail failure={state.lastFailure} />}</div>}
+      {/* The box stays usable after the interview ends (2026-12-01): a schedule detail or a change added then is read like any reply. */}
       {!opening && <form className="ob-composer ob-voice" onSubmit={(event) => { event.preventDefault(); if (running) { if (canInsert) void insert("queue"); } else if (canSend) void runTurn(composed || ""); }}>
         <VoiceField kind="interview"><textarea value={text} rows={deep ? 4 : open ? 2 : 3} onChange={(event) => { setText(event.target.value); if (insertState !== "sending") setInsertState(""); }}
           disabled={busy !== "" && busy !== "turn"}
-          placeholder={running ? t("这一轮还在进行，可以先写下一句…") : deep ? t("写下你的回答…") : open ? t("补充说明（可选）") : t("想说的都可以写在这里…")} aria-label={t("回答")} /></VoiceField>
+          placeholder={running ? t("这一轮还在进行，可以先写下一句…") : complete ? t("补充日程、安排或变化，随时可以写在这里…") : deep ? t("写下你的回答…") : open ? t("补充说明（可选）") : t("想说的都可以写在这里…")} aria-label={t("回答")} /></VoiceField>
         <div className="ob-composer-row">
           <label className="ob-file-button">
             <input type="file" multiple accept={ACCEPT} hidden onChange={(event) => { void upload(event.target.files ?? []); event.target.value = ""; }} />
@@ -546,11 +581,33 @@ export function OnboardingWorkspace({ line, calendarGuide }: { line?: string | u
       </form>}
     </section>
 
+    {/* What used to stack above the box (2026-12-01): the public test's result, the portrait report, milestone design, research, what was
+        read from the files and the recording's transcription live here, beside what the answers are building. */}
     <div className="ob-right">
       {state.profile?.portrait && <p className="ob-portrait-now gen">{state.profile.portrait}</p>}
+      {!state.focusLine && <AssessCard />}
+      {!state.focusLine && complete && <section className="ob-design" aria-label={t("画像报告")}>
+        <b>{t("画像报告")}</b>
+        <span className="ob-muted">{t("个人画像与洞察（可导出分享版），以及现况洞察与可行建议；可下载 PDF 或图片。")}</span>
+        <a className="ob-btn" href="/portrait">{t("查看画像报告")}</a>
+      </section>}
       {!state.focusLine && state.session && (state.research?.length ?? 0) > 0 && <ResearchPanel sessionId={state.session.id} threads={state.research!} onChanged={() => void load()} />}
       <StageView state={state} stage={stage} complete={complete} onChanged={() => void load()} />
       {state.availabilityProposed && <p className="ob-note">{withLink(t("已按说过的时间提议每周可用时段，可在 <a>计划页</a> 预览后采用。"), (inner) => <a href="/plan#time">{inner}</a>)}</p>}
+      {transcription && waitingForAudio && <TranscriptionCard status={transcription} busy={busy !== ""} onDownload={() => void downloadModel()} />}
+      {state.adoptedDates && !state.focusLine && <FileReadList data={state.adoptedDates} open={stage === "orientation" || stage === "lines"} onChanged={() => void load()} />}
+      {state.readyToStart && !opening && <section className="ob-design" aria-label={t("设计里程碑")}>
+        <b>{complete ? t("了解得够了，可以设计里程碑了") : t("随时可以先设计里程碑，之后补充再重来")}</b>
+        <span className="ob-muted">{t("由已确认的事实与日期倒推，每条主线 3–5 个前后相接的里程碑草稿，批准后生效。")}</span>
+        {state.firstDrafts === "running" && !designed
+          ? <p className="ob-muted">{withLink(t("系统正在按访谈为每条主线设计里程碑草稿（每条主线几分钟），好了出现在 <a>主线</a> 页等待批准。"), (inner) => <a href="/milestones">{inner}</a>)}</p>
+          : designed
+          ? <p className="ob-done">{t("已生成 {{count}} 个草稿：{{titles}}。", { count: designed.length, titles: designed.map((item) => item.title).join(t("、")) })}<a href="/milestones">{t("去审阅并批准")}</a></p>
+          : <button type="button" className="ob-btn ob-quiet" disabled={busy !== ""} onClick={() => void designMilestones()}>
+              {busy === "milestones" ? t("正在设计…（通常 2–5 分钟）") : t("设计里程碑草稿")}</button>}
+      </section>}
+      {(state.diligence.length > 0 || state.readyToStart) && !opening && <DiligencePanel reports={state.diligence}
+        identities={state.identities} busy={busy !== ""} researching={researching} onRun={(id) => void runDiligence(id)} onDecide={(report, proposal, decision) => void decideDiligence(report, proposal, decision)} />}
     </div>
   </div>;
 }

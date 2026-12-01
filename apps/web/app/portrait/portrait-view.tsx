@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Check, Download, Lock, PenLine, RefreshCw, Share2, UserRound } from "lucide-react";
+import { Bot, Check, ClipboardList, Download, Lock, PenLine, RefreshCw, Share2, UserRound } from "lucide-react";
 import { IconButton } from "../ui/icon-button";
 import { portraitLabels, portraitType, redactPortrait, type EnergyRhythm, type PortraitReport, type PortraitType, type SayDoReading } from "@crossline/core";
 import { LineNetwork, type NetworkEdge } from "../ui/line-network";
@@ -248,7 +248,11 @@ function RhythmStats({ rhythm }: { rhythm: EnergyRhythm }) {
  * too. Both buttons share only the first half, from the redacted report: two 3:4 cards (1080×1440: the type, the energy rhythm) and
  * the half as one long image, through the system share sheet where the browser has one, downloaded otherwise.
  */
-export function PortraitView({ initial, publicUrl, name }: { initial: State; publicUrl: string; name: string }) {
+/**
+ * `scaleStarted`: whether any scale item is answered — the head's entry reads 「补做量表」 then, 「做量表」 before (2026-12-01: the scale
+ * left the interview and is reached from here, /portrait/scales). Absent, the entry is not shown.
+ */
+export function PortraitView({ initial, publicUrl, name, scaleStarted }: { initial: State; publicUrl: string; name: string; scaleStarted?: boolean | undefined }) {
   const t = useT();
   const locale = useLocale();
   const [state, setState] = useState(initial);
@@ -307,6 +311,8 @@ export function PortraitView({ initial, publicUrl, name }: { initial: State; pub
     <div className="pt-actions">
       {status && <small role="status">{status}</small>}
       {drawing && <small role="status">{t("卡通形象生成中…")}</small>}
+      {scaleStarted !== undefined && <a className="secondary-button pt-share" href="/portrait/scales">
+        <ClipboardList {...ICON} /><span>{scaleStarted ? t("补做量表") : t("做量表")}</span></a>}
       {actions && <>
         <button type="button" className="primary-button pt-share" onClick={() => void share()}><Share2 {...ICON} /><span>{t("分享前半部分")}</span></button>
         <a className="secondary-button pt-share" href="/api/portrait/agent-kit" download>
