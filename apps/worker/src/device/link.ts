@@ -67,6 +67,19 @@ export async function saveDeviceLink(dataDir: string, secrets: SecretStore, inpu
   return record;
 }
 
+/**
+ * A link made before 2026-11-29 has no `email`, so the device page could not say whose ledger this computer mirrors and the owner
+ * took a working link for a failed one (2026-12-01). Asks the site once with the held token and keeps the answer; nothing else changes.
+ */
+export async function backfillLinkEmail(dataDir: string, link: DeviceLink, fetchImpl: typeof fetch = fetch): Promise<string | undefined> {
+  if (link.email || !link.token) return link.email;
+  const checked = await checkPrimary(link.url, link.token, fetchImpl).catch(() => undefined);
+  if (!checked?.ok || !checked.email) return undefined;
+  const record: DeviceLinkRecord = { url: link.url, label: link.label, linkedAt: link.linkedAt, email: checked.email };
+  writeFileSync(linkFile(dataDir), JSON.stringify(record, null, 2));
+  return checked.email;
+}
+
 export function clearDeviceLink(dataDir: string, secrets: SecretStore): void {
   rmSync(linkFile(dataDir), { force: true });
   rmSync(nodeFile(dataDir), { force: true });
@@ -185,7 +198,8 @@ export function createDeviceLinkService(deps: { dataDir: string; secrets: Secret
       if (pathname !== "/v1/device/link") return undefined;
       if (method === "GET") {
         const link = await readDeviceLink(deps.dataDir, deps.secrets);
-        return { status: 200, body: { ok: true, linked: Boolean(link), ...(link ? { url: link.url, label: link.label, linkedAt: link.linkedAt, ...(link.email ? { email: link.email } : {}), tokenReadable: Boolean(link.token) } : {}),
+        const email = link ? await backfillLinkEmail(deps.dataDir, link, deps.fetch) : undefined;
+        return { status: 200, body: { ok: true, linked: Boolean(link), ...(link ? { url: link.url, label: link.label, linkedAt: link.linkedAt, ...(email ? { email } : {}), tokenReadable: Boolean(link.token) } : {}),
           ...(deps.status ? { device: deps.status() } : {}),
           node: { enabled: nodeEnabled(deps.dataDir), shell: nodeShell(deps.dataDir), level: nodeLevel(deps.dataDir), ...(deps.nodeStatus ? { status: deps.nodeStatus() } : {}) } } };
       }

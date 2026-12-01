@@ -9,6 +9,7 @@
 - **就是原来的「安装版」**（docs/local-installer.md）：`%LOCALAPPDATA%\Crossline\app`，托盘 `Crossline.exe` 启动启动器，启动器守护 web（127.0.0.1:14892）和 worker（Codex supervisor 14893），子进程带 `CROSSLINE_INSTALL_MODE=local`，只能用本机 Codex 的 ChatGPT 登录。
 - 安装版在 2026-10-28 停发（只对外停发）。本次给打包脚本加了 `--personal`：不发布、不签名、没有更新源、没有使用记录回传，只装在这台电脑上（`scripts/install-personal.ps1`）。停发的决定对其他人不变。
 - **完整模式，不是设备模式。** 常驻版（127.0.0.1:3210）仍是托管站的「设备」（docs/device-mode.md），本次不动它。本地版没有 `data/device/link.json`，所以 worker 跑全部模型工作（`apps/worker/src/device/mode.ts` 的 `full`），所有页面都在本机。
+  - **更新（2026-12-01）：** 本地版自 2026-11-29 08:38Z 起已是托管站账号 karolyan1215 的设备（`data/device/link.json` → app.crossline.lol），不再是完整模式；页面读镜像，写入转发到托管站。本人 12-01 以为「连不上」，原因是 11-29 的 link.json 没有记账号邮箱，设备页显示「连接时网页版没有说」；现在设备页查看时用保存的令牌向网页版问一次账号并记下（`backfillLinkEmail`，`apps/worker/src/device/link.ts`）。连接前本地改过、没带到托管站的设置（日历写入路径、手机健康、沙箱 shell 等），连接后本人都在网页端重新选过，新值较新，所以不回填旧值；11-29 早上激活的 5 个机会监视也已被重新推导的同题监视取代。
 - 本地版和托管站是两本账：两边各自跑模型，同一个 ChatGPT 额度会花两遍，两边的内容会分叉。这是本地版本身的代价，不是缺陷。
 
 ## 一、更新完的内容（origin/main）

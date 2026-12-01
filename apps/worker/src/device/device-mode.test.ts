@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -250,4 +250,22 @@ test("a link to another account is not made when the copy of this ledger fails",
   expect(await service.handle("POST", "/v1/device/link", ws, { url: "https://app.crossline.lol", token: "t".repeat(32), localEmail: "me@example.com", confirm: true }))
     .toMatchObject({ body: { ok: false, code: "DEVICE_LINK_BACKUP_FAILED" } });
   expect(existsSync(linkFile(dir))).toBe(false);
+});
+
+test("a link made before the site named its account learns the account on the next look, without touching the token", async () => {
+  const secrets = createMemorySecretStore();
+  const token = "t".repeat(32);
+  await secrets.write(DEVICE_SECRET_SLOT, DEVICE_SECRET_NAME, token);
+  mkdirSync(path.dirname(linkFile(dir)), { recursive: true });
+  writeFileSync(linkFile(dir), JSON.stringify({ url: "https://app.crossline.lol", label: "PC", linkedAt: "2026-11-29T08:38:57.546Z" }));
+  const asked: string[] = [];
+  const service = createDeviceLinkService({ dataDir: dir, secrets, onChanged: () => undefined,
+    fetch: (async (url: URL, init?: RequestInit) => { asked.push(`${String(url)} ${new Headers(init?.headers).get("authorization")}`);
+      return new Response(JSON.stringify({ ok: true, email: "Owner@Example.com" }), { status: 200 }); }) as unknown as typeof fetch });
+  expect((await service.handle("GET", "/v1/device/link", ws, undefined))!.body).toMatchObject({ linked: true, email: "owner@example.com" });
+  expect(asked).toEqual([`https://app.crossline.lol/api/device/hello Bearer ${token}`]);
+  expect(JSON.parse(readFileSync(linkFile(dir), "utf8"))).toEqual({ url: "https://app.crossline.lol", label: "PC", linkedAt: "2026-11-29T08:38:57.546Z", email: "owner@example.com" });
+  // Known now: no second question.
+  await service.handle("GET", "/v1/device/link", ws, undefined);
+  expect(asked.length).toBe(1);
 });

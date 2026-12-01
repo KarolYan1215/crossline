@@ -112,7 +112,7 @@ export function DeviceLinkCard() {
     {view?.linked ? <>
       <div className="st-row"><span className="st-row-label">{t("网页版")}<small>{view.label ? t("本机名称 {{label}}，{{when}} 连接", { label: view.label, when: time(view.linkedAt, locale) }) : t("{{when}} 连接", { when: time(view.linkedAt, locale) })}</small></span><a href={view.url}><b>{view.url}</b></a></div>
       <div className="st-row"><span className="st-row-label">{t("网页版账号")}<small>{t("本机账本是这个账号的")}</small></span>
-        <b>{view.email ?? t("连接时网页版没有说")}</b></div>
+        <b>{view.email ?? t("网页版还没有回答")}</b></div>
       {view.tokenReadable === false && <p className="st-note" role="alert">{t("读不到保存的令牌：在网页版重新生成一个，先断开再连接。")}</p>}
       {device?.blocked && <p className="st-note" role="alert">{t("网页版拒绝了发送（{{code}}）：令牌可能已撤销。在网页版「这台电脑」重新生成令牌，先断开再连接。", { code: device.blocked.code })}</p>}
       <div className="st-row"><span className="st-row-label">{t("发送")}<small>{device?.dead ? t("待发送 {{count}} 件，{{dead}} 件被拒收（不再重试）", { count: device?.pending ?? 0, dead: device.dead }) : t("待发送 {{count}} 件", { count: device?.pending ?? 0 })}</small></span>
@@ -120,8 +120,8 @@ export function DeviceLinkCard() {
       {device?.lastError && !device.blocked && <p className="st-note">{t("上次发送没有成功（{{error}}），会自动重试。", { error: device.lastError })}</p>}
       <div className="st-row"><span className="st-row-label">{t("本机账本")}<small>{device?.mirror?.code === "DEVICE_INSTALL_OUTDATED" ? t("本机的 Crossline 版本比网页版旧，更新后才会再同步")
         : device?.mirror?.error
-        ? t("同步没有成功（{{error}}），十分钟后再试；上次同步 {{when}}", { error: device.mirror.error, when: time(device.mirror.at, locale) })
-        : t("每十分钟从网页版取一份，只进不出；本机读到的东西照常保留")}</small></span>
+        ? t("同步没有成功（{{error}}），一分钟后再试；上次同步 {{when}}", { error: device.mirror.error, when: time(device.mirror.at, locale) })
+        : t("跟着网页版的改动实时同步，只进不出；本机读到的东西照常保留")}</small></span>
         <span className="muted">{t("本机账本已与服务器同步：{{when}}", { when: time(device?.mirror?.checkedAt, locale) })}</span></div>
       {Boolean(device?.modelNeeded) && <p className="st-note">{t("有 {{count}} 个录音等着转写：先在下方「录音自动转写」同意下载语音识别模型。", { count: device?.modelNeeded })}</p>}
       <div className="st-row"><span className="st-row-label">{t("作为算力节点")}<small>{t("{{state}}。网页版「这台电脑」也要开启；开机期间这台电脑用本机的 Codex 替网页版跑本账号的模型工作，关机时自动回到服务器", { state: nodeWords(view.node, t) })}</small></span>
