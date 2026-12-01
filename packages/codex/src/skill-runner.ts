@@ -7,7 +7,7 @@ import { cleanAnswerStrings, designNoteText, instructionsText, modeField, ONE_TI
   WEB_RESEARCH_LIMITS, WEB_SCOUT_SCHEMA, QUERY_REVIEW_SCHEMA, validateQueryReview, webQueryProblem, type Locale, type PrivateGuard, type QueryReview,
   type WebScoutAnswer } from "@crossline/core";
 import type { CodexRpcBoundary } from "./index";
-import { routeForSkill, shiftEffort, tierForSkill, tierRoutes, type ModelRoute, type RouteTier, type SpendMode } from "./model-policy";
+import { routeForSkill, runtimeToolsForSkill, shiftEffort, tierForSkill, tierRoutes, type ModelRoute, type RouteTier, type SpendMode } from "./model-policy";
 import { createUsageCollector, currentCodexChoice, currentEffortPreference, currentSpendMode, currentUsageWorkspace, reportUsage, sponsorChosen, takeMeteredUsage, withUsageWorkspace, type UsageCollector } from "./usage";
 import { currentProviderRouting, decideRoute, noteChatgptUsageLimit, type RouteDecision, type ThreadProvider } from "./providers";
 import { markClientBusy, priorityForSkill, withModelSlot, type ModelPriority } from "./model-gate";
@@ -1250,6 +1250,10 @@ async function startIsolatedThread<T>(scope: Scope, options: SkillRunOptions<T>,
   }
   const ownOnly = onlyOwnPlugins(own, [options.skillName, ...context.extraSkills]);
   context.plugins = Object.keys(ownOnly).length ? "own" : "all";
+  // The Skill's own switches (`SKILL_RUNTIME_TOOLS`), on the account's Codex only; code mode also needs its host (`webAvailable`).
+  const skillTools = context.provider ? {} : runtimeToolsForSkill(options.skillName);
+  const codeMode = Boolean((options.codeMode || (skillTools.codeMode && webAvailable())) && options.tools && !context.provider);
+  const planTool = Boolean(options.onPlan || skillTools.planTool);
   const config: Record<string, unknown> = {
     // "live", not "enabled": this runtime's `web_search` takes `disabled | cached | live`, and the
     // wrong variant made the whole thread/start fail — so the one Skill granted the web could never
@@ -1268,10 +1272,10 @@ async function startIsolatedThread<T>(scope: Scope, options: SkillRunOptions<T>,
       .map((key) => [`features.${key}`, (Boolean(options.allowWebSearch) && (key === "web_search" || key === "standalone_web_search"))
         || (Boolean(options.allowImageGeneration) && key === "image_generation")
         // Not through another provider yet: the conformance cases have not measured `exec` there.
-        || (Boolean(options.codeMode && options.tools && !context.provider) && key === "code_mode")
+        || (codeMode && key === "code_mode")
         || (Boolean(options.connectors) && key === "apps")])),
     ...(options.connectors ? CONNECTORS_READ_ONLY : {}),
-    ...(options.onPlan ? { "tools.update_plan.enabled": true } : {}),
+    ...(planTool ? { "tools.update_plan.enabled": true } : {}),
     ...(options.askPerson ? ASK_PERSON_CONFIG : {}),
     ...(options.compactPrompt ? { compact_prompt: options.compactPrompt } : {}),
     ...Object.fromEntries(Object.keys(mcp).map((key) => [`mcp_servers.${key}.enabled`, false])),

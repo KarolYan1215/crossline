@@ -64,6 +64,35 @@ test("the runtime's own features a run asks for: code mode with its tools, read-
   expect(contextWindowConfig({ id: "p", model: "m", definition: {} })).toEqual({ model_context_window: 128_000, model_auto_compact_token_limit: 102_400 });
 });
 
+test("a Skill's own runtime tools (SKILL_RUNTIME_TOOLS): code mode only with functions and its host, the plan tool without a caller's onPlan", async () => {
+  const { runCodexSkill, setWebAvailableProvider, SKILL_RUNTIME_TOOLS } = await import("@crossline/codex");
+  const skill = "crossline:crossline-task-planner:steps";
+  const saved = SKILL_RUNTIME_TOOLS["crossline-task-planner:steps"];
+  const tools = { specs: [{ name: "read_chunk", description: "r", inputSchema: { type: "object" } }], call: () => "" };
+  const configOf = async (withTools: boolean) => {
+    const runtime = fakeRuntime([JSON.stringify({ ok: true })], skill);
+    await runCodexSkill(runtime.rpc, {}, { skillName: skill, cwd: "/repo", developerInstructions: "x", outputSchema: { type: "object" },
+      prepareInput: (input) => input, validateOutput: (output) => output, onAudit: () => {}, webResearch: false, ...(withTools ? { tools } : {}) });
+    return runtime.threadStarts()[0]!.config as Record<string, unknown>;
+  };
+  try {
+    SKILL_RUNTIME_TOOLS["crossline-task-planner:steps"] = { codeMode: true, planTool: true };
+    setWebAvailableProvider(() => true);
+    expect(await configOf(true)).toMatchObject({ "features.code_mode": true, "tools.update_plan.enabled": true });
+    // No functions to call: nothing for `exec` to do, so it stays off; the plan tool does not need any.
+    expect(await configOf(false)).toMatchObject({ "features.code_mode": false, "tools.update_plan.enabled": true });
+    // Without the code-mode host beside the runtime, `exec` would only fail.
+    setWebAvailableProvider(() => false);
+    expect(await configOf(true)).toMatchObject({ "features.code_mode": false, "tools.update_plan.enabled": true });
+    SKILL_RUNTIME_TOOLS["crossline-task-planner:steps"] = {};
+    setWebAvailableProvider(() => true);
+    expect(await configOf(true)).toMatchObject({ "features.code_mode": false, "tools.update_plan.enabled": false });
+  } finally {
+    setWebAvailableProvider(() => false);
+    if (saved) SKILL_RUNTIME_TOOLS["crossline-task-planner:steps"] = saved; else delete SKILL_RUNTIME_TOOLS["crossline-task-planner:steps"];
+  }
+});
+
 test("a connector call outside the run's own allowance ends the run as it starts; an allowed one is handed over", async () => {
   const { runCodexSkill } = await import("@crossline/codex");
   const { isQuoteCall } = await import("./wealth-prices");

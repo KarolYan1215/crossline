@@ -148,3 +148,29 @@ fork 是否真把命中率提上来，要等额度恢复后在临时实例上实
 - 本账号 Codex 路线上 JSON 格式失败为零（outputSchema 严格解码）；修正轮来自我们自己的语义校验。形状、风格类校验改为代码里归一（截断、去重、合并、夹到区间）并记一行 `console.info`，不再花一整轮模型：分析的估时、看不懂的契约条目、步骤问题的 `assume`/`neededBy`、定语候选、收藏主题、经验规则重复、飞轮关系缺解释或证伪、调研里把已知事实说成未知。访谈一轮里没过核对的问题、卡片不再让模型重写整条回复，只去掉那一项、下一轮告诉它。
 - 步骤计划的步数写进 schema（`minItems: 1`、`maxItems: 40`），由严格解码保证；剩下的 `STEP_PLAN_SCHEMA_INVALID` 带上原因。
 - 访谈和小帮手不再附带看板文风（`OWN_VOICE_SKILLS`），每次运行的开发者说明少了约二十行。
+
+## 9. Codex 自带的 `exec` 和 `update_plan` 用在结构化 Skill 上（2026-11-30，试验后不开）
+
+本人要试 Codex 的 code mode 和计划工具。按 Skill 开关放在 `SKILL_RUNTIME_TOOLS`（`packages/codex/src/model-policy.ts`，键和 `SKILL_TIERS` 一样；读者是 `startIsolatedThread`），只在本账号 Codex 上生效，code mode 还要有函数可调、运行时旁边有 code-mode host。没有新增设置项。
+
+**它们在运行时里做什么（vendor/codex rust-v0.172.0）。** code mode 给线程加一个 freeform 工具 `exec`（和 `wait`）：模型写 JavaScript，在 V8 隔离环境里跑，没有文件、网络和进程，只能调这次运行自己的函数（`tools.search_material(...)`），可以并行。固定开销是 `exec` 的说明（约 1k token），每个函数的说明还附一段 TypeScript 声明。计划工具 `update_plan` 的定义约 100 token；打开它，运行时还会把模型基础说明里被删掉的 Planning 一节放回来（默认说明里约 3KB）；每调一次是一次额外的模型请求。
+
+**候选和理由。** 步骤计划（`crossline-task-planner:steps`：先查本人材料再写几步，最像「多步骤、用工具」）、里程碑设计（`crossline-milestone-architect:design`：按需读事实、排一条带日期的链）、尽调（`crossline-research:diligence`：多次 `web_research` 加读事实）。画像报告、`task-planner:manual`、`line-method:research`、`research:needs` 也是多步，但单次贵（top 档）或要整套访谈数据，这次没测，所以不开。小帮手不在候选：本人在等，`update_plan` 每调一次就多一个来回。
+
+**试验。** `scripts/pass-k.ts --runtime-tools off|on`（新加：把该 suite 主 Skill 的开关设成这一臂，记每次运行主 Skill 的 token、修正、秒数，全部运行的 token，以及线程 rollout 里 `exec` / `update_plan` 的调用数；新加 `milestone`、`diligence` 两个 suite，一条研究线，公开题目，无个人数据）。本机 release 运行时 0.172.0，开发者自己的 ChatGPT 登录，开跑前额度 5 小时窗 1%、周窗 68%。均值：
+
+| Skill（每臂次数） | 臂 | 通过 | 修正 | 主 Skill 输入 / 缓存 / 输出 | 全部 token | 秒 | `exec` | `update_plan` |
+|---|---|---|---|---|---|---|---|---|
+| 步骤计划（2 例 × 2） | off | 4/4 | 0 | 69,876 / 39,328 / 864 | 70,740 | 26.0 | 1 | — |
+| | on | 4/4 | 0 | 70,124 / 48,224 / 922 | 71,046 | 25.8 | 1 | 0 |
+| 里程碑设计（1 例 × 3） | off | 3/3 | 0 | 26,434 / 0 / 2,108 | 28,542 | 45.0 | 0 | — |
+| | on | 3/3 | 0 | 26,555 / 0 / 2,293 | 28,848 | 49.7 | 0 | 0 |
+| 尽调（1 例 × 3） | off | 3/3 | 0 | 86,946 / 59,904 / 1,358 | 166,240 | 66.0 | 2 | — |
+| | on | 3/3 | 0 | 132,862 / 104,405 / 1,441 | 305,751 | 93.7 | 3 | 0 |
+
+质量：步骤计划两臂的步骤一样（「汇集第 1 至第 6 讲的考试材料 / 完成…期中准备」，作业 1–2 步、最后一步对外）。里程碑三条链都按导师 12/15 初稿、DATE 1/15 倒推，on 有一次多出「收到导师反馈并形成修订稿（1/08）」，算持平。尽调 off 的结论 3/4/4 条、核实掉 1/1/1 个来源，on 是 3/3/3 条、掉 1/2/1 个，off 更多直接回答「漂移和读噪声」的结论；on 多搜了两轮，全部 token 约 1.8 倍。
+
+**结论。**
+- `update_plan`：十次 on 运行一次都没调，只多了输入 token（每个请求约 120–250），尽调还更慢更贵（多出的搜索是模型自己决定的，n=3 分不清是不是放回的 Planning 一节带来的）。不开，表留空。
+- code mode：**两臂都在用 `exec`**。本账号的模型目录（`models_cache.json`）给当前每个模型（gpt-6.x、5.6）都写了 `tool_mode: "code_mode_only"`，运行时以模型目录为准（vendor/codex `core/src/tools/mod.rs` `requested_tool_mode`），`features.code_mode = false` 不起作用：凡是带函数的结构化运行，函数本来就只能通过 `exec` 调（步骤计划每次 1 次，并行两条 `search_material`；尽调 2–4 次）。所以没有「关」的一臂可比，`codeMode` 开关在这些模型上什么也不改，表里不写；只有走其他供应方时才是 `Direct`。
+- 顺带看到：同样因为模型目录（`multi_agent_version: v2`），结构化运行的工具里也有 `spawn_agent`、`send_message`、`wait_agent` 等，`features.multi_agent*` 关不掉。真调了会是 `collabAgentToolCall`，运行器按禁止的工具结束运行；代价是这些说明占输入 token。没有改，待定。
