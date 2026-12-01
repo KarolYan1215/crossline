@@ -164,7 +164,7 @@ export async function installRevision(store: CrosslineStore, workspaceId: string
       store.appendEvent({ ownerId, workspaceId, idempotencyKey: `skill.grown.improve_skipped:${record.id}:${now.getTime()}`, type: "job.ran",
         entityId: record.id, payload: { id: record.id, why: why.slice(0, 400), job: "skill.grown.improve", state: "skipped" } });
       writeGrownSkills(store, workspaceId, readGrownSkills(store, workspaceId).map((item) => item.id === record.id ? { ...item, improvedAt: now.toISOString() } : item));
-      sayToPerson(store, workspaceId, t("看过对工作流「{{summary}}」的意见，这次没有改它：{{why}}", { summary, why: why.slice(0, 200) }), "workflow_improved", `improve-skip:${record.id}:${now.getTime()}`,
+      sayToPerson(store, workspaceId, t("看过对工作流「{{summary}}」的意见，这次没有改它：{{why}}", { summary, why }), "workflow_improved", `improve-skip:${record.id}:${now.getTime()}`,
         [{ label: t("去看工作流"), href: `/automation/${encodeURIComponent(record.id)}` }], now);
       return { state: "unchanged", reason: why };
     }

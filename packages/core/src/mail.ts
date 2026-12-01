@@ -125,7 +125,7 @@ export const MAIL_TRIAGE_SCHEMA = {
       kind: { type: "string", enum: ["todo", "reminder", "date", "event", "reply", "transaction", "opportunity", "travel", "info", "ignore"] },
       title: { type: "string", maxLength: 140 },
       waitingId: { type: "string", maxLength: 128 },
-      why: { type: "string", maxLength: 200 },
+      why: { type: "string", maxLength: 800 },
       serves: { type: "string", maxLength: 140 },
       known: { type: "string", maxLength: 200 },
       courseStaff: { type: "boolean" },
@@ -144,7 +144,7 @@ export const MAIL_TRIAGE_SCHEMA = {
         instrument: { type: "string", enum: [...MONEY_INSTRUMENTS] } } },
       trip: { type: "object", additionalProperties: false, required: ["city", "country", "from", "to", "quote"], properties: {
         city: { type: "string", maxLength: 80 }, country: { type: "string", maxLength: 60 },
-        from: { type: "string", maxLength: 10 }, to: { type: "string", maxLength: 10 }, quote: { type: "string", maxLength: 300 } } },
+        from: { type: "string", maxLength: 10 }, to: { type: "string", maxLength: 10 }, quote: { type: "string", maxLength: 1200 } } },
       meet: MAIL_MEET_SHAPE } } } }
 } as const;
 
@@ -261,10 +261,10 @@ export type MailReplyDraftAnswer = { needsReply: boolean; why: string; subject: 
 export const MAIL_REPLY_DRAFT_SCHEMA = {
   type: "object", additionalProperties: false, required: ["needsReply", "why", "subject", "body", "points", "replyBy"], properties: {
     needsReply: { type: "boolean" },
-    why: { type: "string", maxLength: 200 },
+    why: { type: "string", maxLength: 800 },
     subject: { type: "string", maxLength: 200 },
-    body: { type: "string", maxLength: 4000 },
-    points: { type: "array", maxItems: 4, items: { type: "string", maxLength: 80 } },
+    body: { type: "string", maxLength: 16000 },
+    points: { type: "array", maxItems: 4, items: { type: "string", maxLength: 400 } },
     replyBy: { type: "string", maxLength: 10 } }
 } as const;
 

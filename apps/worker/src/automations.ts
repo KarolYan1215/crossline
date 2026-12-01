@@ -317,11 +317,11 @@ export function fire(deps: AutomationDeps, workspaceId: string, automation: Auto
     } else if (outcome.state === "done") {
       // The conversation and what this run made, for the next firing to go on from.
       update(deps.store, workspaceId, automation.id, (item) => ({ ...item, ...(outcome.threadId ? { threadId: outcome.threadId } : {}),
-        lastRun: { taskId, at: at.toISOString(), summary: outcome.summary.summary.slice(0, 600), directory: outcome.directory,
+        lastRun: { taskId, at: at.toISOString(), summary: outcome.summary.summary, directory: outcome.directory,
           files: outcome.artifacts.map((artifact) => artifact.path).slice(0, 20) } }));
       const files = outcome.artifacts.slice(0, 4).map((artifact) => ({ label: artifact.path.split("/").pop() ?? artifact.path,
         href: `/api/agent/tasks/${encodeURIComponent(taskId)}/file?path=${encodeURIComponent(artifact.path)}` }));
-      const done = t("自动化「{{name}}」跑完了：{{summary}}", { name: automation.name, summary: outcome.summary.summary.slice(0, 300) });
+      const done = t("自动化「{{name}}」跑完了：{{summary}}", { name: automation.name, summary: outcome.summary.summary });
       sayToPerson(deps.store, workspaceId, outcome.reviewRequired ? `${done}\n${t("有需要本人看的地方，在待确认里。")}` : done,
         "automation_done", `automation-done:${taskId}`, [...files, ...(outcome.reviewRequired ? [{ label: t("去待确认"), href: "/approvals#assistant" }] : [])], at);
     } else if (outcome.state === "blocked" || outcome.state === "failed") {

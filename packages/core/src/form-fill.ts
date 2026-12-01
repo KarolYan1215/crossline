@@ -571,8 +571,8 @@ export const FORM_FILL_SCHEMA = {
     pageKind: { type: "string", enum: [...FORM_PAGE_KINDS] },
     actions: { type: "array", maxItems: 40, items: { type: "object", additionalProperties: false, required: ["op", "target", "value", "why"],
       properties: { op: { type: "string", enum: ["fill", "select", "check", "upload", "next", "submit"] }, target, value: actionValue,
-        why: { type: "string", maxLength: 200 } } } },
-    note: { type: "string", maxLength: 300 }
+        why: { type: "string", maxLength: 800 } } } },
+    note: { type: "string", maxLength: 1200 }
   }
 } as const;
 /** `crossline-outward-check:form`: whether the list about to be submitted fits the intent, judged from the list alone. */
@@ -581,7 +581,7 @@ export const FORM_CHECK_SCHEMA = {
   properties: {
     ok: { type: "boolean" },
     problems: { type: "array", maxItems: 20, items: { type: "object", additionalProperties: false, required: ["field", "problem"],
-      properties: { field: { type: "string", maxLength: 200 }, problem: { type: "string", maxLength: 300 } } } }
+      properties: { field: { type: "string", maxLength: 200 }, problem: { type: "string", maxLength: 1200 } } } }
   }
 } as const;
 

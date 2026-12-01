@@ -298,7 +298,7 @@ export const IMPORT_TRIAGE_SCHEMA = {
       project: { type: "string", maxLength: 60 },
       due: { type: "string", maxLength: 10 },
       duplicateOf: { type: "string", maxLength: 128 },
-      why: { type: "string", maxLength: 120 } } } } }
+      why: { type: "string", maxLength: 480 } } } } }
 } as const;
 
 /**

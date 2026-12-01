@@ -275,7 +275,7 @@ export function validateTaskMergeReview(value: unknown, ids: readonly string[]):
   const answer = value as TaskMergeReview | undefined;
   if (!answer || !Array.isArray(answer.pairs)) throw new Error("TASK_MERGE_REVIEW_INVALID");
   return { pairs: answer.pairs.filter((pair) => pair && ids.includes(pair.id) && typeof pair.same === "boolean")
-    .map((pair) => ({ id: pair.id, same: pair.same, why: String(pair.why ?? "").trim().slice(0, 200) })) };
+    .map((pair) => ({ id: pair.id, same: pair.same, why: String(pair.why ?? "").trim() })) };
 }
 
 /**

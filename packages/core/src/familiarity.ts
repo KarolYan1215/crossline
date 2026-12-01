@@ -35,7 +35,7 @@ export const FAMILIARITY_FIELD = { type: "object", additionalProperties: false, 
 export function readModelFamiliarity(value: unknown): ModelFamiliarity | undefined {
   const item = value as Partial<ModelFamiliarity> | undefined;
   if (!item || typeof item !== "object" || !(FAMILIARITY_LEVELS as readonly unknown[]).includes(item.level)) return undefined;
-  return { level: item.level as FamiliarityLevel, why: typeof item.why === "string" ? item.why.trim().slice(0, 300) : "" };
+  return { level: item.level as FamiliarityLevel, why: typeof item.why === "string" ? item.why.trim() : "" };
 }
 
 /** The setting holding the person's own choices, keyed `<line>|<archetype>` (archetype `*` when the task has none yet). */

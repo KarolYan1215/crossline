@@ -33,7 +33,7 @@ export const EVIDENCE_QUESTION_SCHEMA = {
       required: ["id", "prompt", "kind", "options", "required"],
       properties: {
         id: { type: "string", minLength: 1, maxLength: 200 },
-        prompt: { type: "string", minLength: 1, maxLength: 400 },
+        prompt: { type: "string", minLength: 1, maxLength: 1600 },
         kind: { type: "string", enum: ["checkbox"] },
         options: { type: "array", minItems: 1, maxItems: 6, items: { type: "string", minLength: 1, maxLength: 100 } },
         required: { type: "boolean" }
@@ -44,7 +44,7 @@ export const EVIDENCE_QUESTION_SCHEMA = {
       required: ["id", "prompt", "kind", "required"],
       properties: {
         id: { type: "string", minLength: 1, maxLength: 200 },
-        prompt: { type: "string", minLength: 1, maxLength: 400 },
+        prompt: { type: "string", minLength: 1, maxLength: 1600 },
         kind: { type: "string", enum: ["text"] },
         required: { type: "boolean" }
       }

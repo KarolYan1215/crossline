@@ -128,7 +128,7 @@ export type TimeAttribution = { items: Array<{ id: string; workOrderId: string; 
 export const TIME_ATTRIBUTION_SCHEMA = { type: "object", additionalProperties: false, required: ["items"], properties: {
   items: { type: "array", maxItems: 40, items: { type: "object", additionalProperties: false, required: ["id", "workOrderId", "stepId", "why"], properties: {
     id: { type: "string", minLength: 1, maxLength: 80 }, workOrderId: { type: "string", maxLength: 120 }, stepId: { type: "string", maxLength: 80 },
-    why: { type: "string", maxLength: 200 } } } } } } as const;
+    why: { type: "string", maxLength: 800 } } } } } } as const;
 
 /**
  * The model only proposes: an answer is kept for a stretch it was asked about, once; a task that is not one of the open ones offered is
@@ -141,7 +141,7 @@ export function validateTimeAttribution(value: unknown, ids: string[], tasks: Ar
   return answer.items.filter((item) => item && asked.has(item.id) && !seen.has(item.id) && Boolean(seen.add(item.id))).map((item) => {
     const steps = open.get(String(item.workOrderId ?? ""));
     return { id: item.id, workOrderId: steps ? item.workOrderId : "", stepId: steps?.has(String(item.stepId ?? "")) ? item.stepId : "",
-      why: String(item.why ?? "").trim().slice(0, 200) };
+      why: String(item.why ?? "").trim() };
   });
 }
 

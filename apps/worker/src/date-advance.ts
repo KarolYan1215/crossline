@@ -80,7 +80,7 @@ function leftForPerson(directory: string, dataDir = process.env.CROSSLINE_DATA_D
   const text = read(directory) || (dataDir && name ? read(path.join(dataDir, "ai-output", name)) : "");
   const record = json<{ needsHuman?: Array<{ what?: unknown; why?: unknown }> }>(text, {});
   return (record.needsHuman ?? []).flatMap((item) => typeof item.what === "string" && item.what.trim()
-    ? [{ what: item.what.trim().slice(0, 300), why: typeof item.why === "string" ? item.why.trim().slice(0, 300) : "" }] : []);
+    ? [{ what: item.what.trim(), why: typeof item.why === "string" ? item.why.trim() : "" }] : []);
 }
 
 /**

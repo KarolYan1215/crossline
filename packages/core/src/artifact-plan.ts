@@ -67,14 +67,14 @@ const list = (items: unknown, maxItems: number) => ({ type: "array", maxItems, i
 
 export const ARTIFACT_PLAN_SCHEMA = object({
   artifacts: list(object({ id: str(64), line: str(64), kind: str(40), title: str(120), readyBy: str(10) }), 24),
-  needs: list(object({ line: str(64), input: str(160), why: str(300) }), 24),
+  needs: list(object({ line: str(64), input: str(640), why: str(1200) }), 24),
   supplies: list(object({
-    from: str(64), toLine: str(64), toMilestone: { type: "string", maxLength: 80 }, use: str(200),
+    from: str(64), toLine: str(64), toMilestone: { type: "string", maxLength: 80 }, use: str(800),
     transfer: object({ metric: str(40), expected: { type: "number" }, unit: str(20) }),
     lagDays: { type: "integer", minimum: 0, maximum: MAX_LAG_DAYS },
-    counterfactual: str(300), hoursSaved: { type: "number", minimum: 0 }
+    counterfactual: str(1200), hoursSaved: { type: "number", minimum: 0 }
   }), 16),
-  assumptions: list(str(400), 20),
+  assumptions: list(str(1600), 20),
   blockers: list(object({ code: str(80), message: str(400) }), 10)
 });
 

@@ -202,7 +202,7 @@ export const MILESTONE_RISK_SCHEMA = object({
       note: { type: "string", minLength: 2, maxLength: MILESTONE_RISK_NOTE_MAX }
     }) },
     weight: { type: "integer", minimum: 0, maximum: 100 },
-    weightWhy: { type: "string", maxLength: 120 },
+    weightWhy: { type: "string", maxLength: 480 },
     sitting: { type: "boolean" },
     startsAt: { type: "string", maxLength: 5 }
   }) }

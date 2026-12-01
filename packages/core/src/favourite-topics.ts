@@ -84,7 +84,7 @@ export function validateFavouriteTopics(value: unknown, count: number, existing 
     if (!notes.length) continue;
     const same = topics.find((item) => item.name === name);
     if (same) same.notes.push(...notes);
-    else topics.push({ name, why: String(topic.why ?? "").trim().slice(0, 120), notes });
+    else topics.push({ name, why: String(topic.why ?? "").trim(), notes });
   }
   if (!topics.length && count) throw new Error("FAVOURITE_TOPICS_EMPTY");
   // Past the most a plan holds, the topics after the room are left out (2026-11-30: never sent back as FAVOURITE_TOPICS_TOO_MANY); their

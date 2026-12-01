@@ -33,16 +33,16 @@ export const TASK_OP_TYPES: readonly TaskOpType[] = ["due", "defer", "estimate",
  * line's drafts — is marked); `args` are the fields, every one present (unused: "", 0 or []).
  */
 export const ACTIONS = {
-  "task.create": { label: "新建任务", risk: "internal", args: { title: str(240), context: str(500), lineId: str(64), dueDate: day, milestoneId: str(128) } },
-  "note.add": { label: "记一笔", risk: "internal", args: { text: str(1000) } },
+  "task.create": { label: "新建任务", risk: "internal", args: { title: str(240), context: str(4000), lineId: str(64), dueDate: day, milestoneId: str(128) } },
+  "note.add": { label: "记一笔", risk: "internal", args: { text: str(8000) } },
   "task.op": { label: "修改任务", risk: "internal", args: {
-    workOrderId: str(128), type: enumOf(TASK_OP_TYPES), date: day, minutes: { type: "number" }, stepId: str(40), text: str(1000), who: str(60),
+    workOrderId: str(128), type: enumOf(TASK_OP_TYPES), date: day, minutes: { type: "number" }, stepId: str(40), text: str(4000), who: str(60),
     energy: enumOf(["", "low", "medium", "high"]), outcome: enumOf(["", "smooth", "barely", "gaps"]) } },
   "ask.answer": { label: "回答待决事项", risk: "internal", args: { askId: str(200), optionId: str(64),
-    fields: { type: "array", maxItems: 6, items: object({ id: str(64), value: str(500) }) }, note: str(500) } },
+    fields: { type: "array", maxItems: 6, items: object({ id: str(64), value: str(2000) }) }, note: str(2000) } },
   "ask.snooze": { label: "稍后再问", risk: "internal", args: { askId: str(200), until: enumOf(["tomorrow", "week"]) } },
   "undo": { label: "撤销", risk: "internal", args: { opId: str(64) } },
-  "energy.report": { label: "记录精力", risk: "internal", args: { level: enumOf(["low", "medium", "high"]), note: str(300) } },
+  "energy.report": { label: "记录精力", risk: "internal", args: { level: enumOf(["low", "medium", "high"]), note: str(1200) } },
   /** 「昨晚一点睡、八点起」: a night the energy model reads, whatever the phone or the screen says (the person's word wins). */
   "sleep.report": { label: "记录睡眠", risk: "internal", args: { wakeDate: day, sleepTime: str(5), wakeTime: str(5) } },
   /** How a block of today went, as the evening wrap-up asks it (完成 / 做了一部分 / 没做). */
@@ -80,7 +80,7 @@ export const ACTIONS = {
   // shows the numbers and nothing is written until the person confirms them.
   "record.add": { label: "记一笔", risk: "internal", args: { domain: enumOf(["wellness", "wealth"]),
     kind: enumOf(["income", "expense", "workout", "weight", "meal", "metric"]), value: { type: "number" }, unit: str(16), currency: str(8),
-    category: str(40), note: str(200), at: day } },
+    category: str(40), note: str(800), at: day } },
   /**
    * An account balance or a position for the ledger's assets and liabilities (docs/ledger-wealth.md §6): 「招行储蓄现在 52000」「信用卡欠 3200」
    * 「长桥里 AAPL.US 加到 20 股」. A balance when `symbol` is ""; a position (quantity) when it is set. The account is matched by name and
@@ -94,13 +94,13 @@ export const ACTIONS = {
     title: str(120), date: day, weekdays: { type: "array", maxItems: 7, items: { type: "integer", minimum: 0, maximum: 6 } },
     startTime: str(5), endTime: str(5), until: day, minutes: { type: "number" }, lineId: str(64), location: str(300) } },
   /** 「明天上午提醒我取快递」: something to be told at a moment, with no work in it — said in the bell (and on the phone) then. */
-  "reminder.add": { label: "设提醒", risk: "internal", args: { text: str(200), date: day, time: str(5) } },
+  "reminder.add": { label: "设提醒", risk: "internal", args: { text: str(800), date: day, time: str(5) } },
   /**
    * An outing, a trip, an errand, an appointment the assistant can prepare for (itinerary, a list, directions, opening hours): the
    * assistant does it by itself, and a departure reminder lists the checks before leaving. The event itself is a separate `event.create`.
    */
-  "errand.prepare": { label: "交给助手准备", risk: "internal", args: { title: str(120), goal: str(300), location: str(300), date: day, startTime: str(5),
-    prepare: str(300), checklist: { type: "array", maxItems: 8, items: str(60) }, lineId: str(64) } },
+  "errand.prepare": { label: "交给助手准备", risk: "internal", args: { title: str(120), goal: str(1200), location: str(300), date: day, startTime: str(5),
+    prepare: str(1200), checklist: { type: "array", maxItems: 8, items: str(60) }, lineId: str(64) } },
   /** Home and work address, travel time to one place (0 = online), the default travel time, and whether a map may estimate it. */
   "travel.set": { label: "设置通勤", risk: "internal", args: { home: str(200), work: str(200), place: str(200), minutes: { type: "number" },
     defaultMinutes: { type: "number" }, useMap: enumOf(["", "on", "off"]) } },
@@ -112,31 +112,31 @@ export const ACTIONS = {
     // `days` is a string ("1,2,3,4,5,6"; 0 = Sunday): an array here nests past the strict-mode depth limit.
     windows: { type: "array", maxItems: 21, items: object({ days: str(20), start: str(5), end: str(5), energy: enumOf(["low", "medium", "high"]) }) } } },
   "goal.add": { label: "新增长期目标", risk: "internal", args: { lineId: str(64), title: str(60) } },
-  "milestone.draft": { label: "新建里程碑草稿", risk: "internal", args: { lineId: str(64), title: str(200), date: day, target: str(500) } },
+  "milestone.draft": { label: "新建里程碑草稿", risk: "internal", args: { lineId: str(64), title: str(200), date: day, target: str(2000) } },
   // `domain` (docs/domain-lines.md): "" for an ordinary line, else 健康 / 财富 — at most one live line each.
   "line.add": { label: "新增主线", risk: "internal", args: { label: str(12), domain: enumOf(["", "wellness", "wealth"]) } },
-  "profile.tell": { label: "交给访谈", risk: "internal", args: { text: str(2000), lineId: str(64) } },
-  "workflow.request": { label: "建成自动化", risk: "internal", args: { text: str(1000), lineId: str(64), reminder: str(200), time: str(5),
+  "profile.tell": { label: "交给访谈", risk: "internal", args: { text: str(8000), lineId: str(64) } },
+  "workflow.request": { label: "建成自动化", risk: "internal", args: { text: str(4000), lineId: str(64), reminder: str(200), time: str(5),
     weekdays: { type: "array", maxItems: 7, items: { type: "integer", minimum: 0, maximum: 6 } } } },
   // A grown workflow that went wrong or should work differently: the assistant revises its own files (SKILL.md, scripts, manifest), runs
   // them where it has a shell, and the checked revision replaces the version in force (apps/worker/src/workflow-improver.ts).
-  "workflow.fix": { label: "修工作流", risk: "internal", args: { workflowId: str(128), text: str(2000) } },
-  "proposal.decide": { label: "处理任务提案", risk: "commitment", args: { workOrderId: str(128), decision: enumOf(["approve", "reject"]), reason: str(300) } },
+  "workflow.fix": { label: "修工作流", risk: "internal", args: { workflowId: str(128), text: str(8000) } },
+  "proposal.decide": { label: "处理任务提案", risk: "commitment", args: { workOrderId: str(128), decision: enumOf(["approve", "reject"]), reason: str(1200) } },
   "milestones.decide": { label: "处理里程碑草稿", risk: "commitment", args: { milestoneIds: { type: "array", maxItems: 20, items: str(128) },
     decision: enumOf(["approve", "reject"]) } },
-  "agent_result.review": { label: "审阅助手成果", risk: "commitment", args: { taskId: str(128), decision: enumOf(["accepted", "rejected"]), note: str(300) } },
+  "agent_result.review": { label: "审阅助手成果", risk: "commitment", args: { taskId: str(128), decision: enumOf(["accepted", "rejected"]), note: str(1200) } },
   "importance.set": { label: "调整重要性", risk: "internal", args: { milestoneId: str(128), weight: { type: "number" } } },
   // Files dropped into the box (P3): what each one is decides what is proposed.
   "dates.read": { label: "读取文件中的日期", risk: "internal", args: { documentId: str(64), projectId: str(128) } },
   "material.file": { label: "归入项目", risk: "internal", args: { documentId: str(64), projectId: str(128) } },
   "material.attach": { label: "作为任务材料", risk: "internal", args: { documentId: str(64), workOrderId: str(128) } },
-  "evidence.submit": { label: "提交为证据", risk: "commitment", args: { workOrderId: str(128), documentIds: { type: "array", maxItems: 6, items: str(64) }, note: str(300) } },
+  "evidence.submit": { label: "提交为证据", risk: "commitment", args: { workOrderId: str(128), documentIds: { type: "array", maxItems: 6, items: str(64) }, note: str(1200) } },
   // Carried over from the old assistant (2026-10-10): a file it writes for a task, and a milestone template the person asked for.
   "material.save": { label: "保存为任务材料", risk: "internal", args: { workOrderId: str(128), fileName: str(80), content: str(60_000) } },
   "template.add": { label: "新增里程碑模板", risk: "internal", args: { lineId: str(64), kind: enumOf(["deliverable", "threshold", "validation", "recurring_cadence", "decision"]),
     titleHint: str(200), criteria: { type: "array", maxItems: 8, items: object({
-      statement: str(300), required: { type: "boolean" }, evidenceOf: enumOf(["output", "outcome"]), measure: enumOf(["count", "threshold", "artifact", "judgement"]),
-      unit: str(40), number: { type: "number" }, comparator: enumOf(["gte", "lte", ""]), mustExist: str(200), rubric: str(300), failsWhen: str(300) }) } } }
+      statement: str(1200), required: { type: "boolean" }, evidenceOf: enumOf(["output", "outcome"]), measure: enumOf(["count", "threshold", "artifact", "judgement"]),
+      unit: str(40), number: { type: "number" }, comparator: enumOf(["gte", "lte", ""]), mustExist: str(800), rubric: str(1200), failsWhen: str(1200) }) } } }
 } as const satisfies Record<string, { label: string; risk: ActionRisk; args: Record<string, Field> }>;
 
 export type ActionId = keyof typeof ACTIONS;
@@ -219,12 +219,12 @@ export const CONCIERGE_MAX_ACTIONS = 8;
 export const CONCIERGE_MAX_IMAGES = 3;
 
 export const CONCIERGE_SCHEMA = object({
-  reply: str(1500),
+  reply: str(12000),
   confidence: enumOf(["high", "low"]),
   corrects: { type: "boolean" },
   actions: { type: "array", maxItems: CONCIERGE_MAX_ACTIONS, items: { anyOf: ACTION_IDS.map((id) => object({
     action: enumOf([id]), summary: str(200), args: object(ACTIONS[id].args as Record<string, unknown>) })) } },
-  clarify: object({ question: str(300), options: { type: "array", maxItems: 4, items: object({ label: str(60),
+  clarify: object({ question: str(1200), options: { type: "array", maxItems: 4, items: object({ label: str(60),
     actions: { type: "array", maxItems: 8, items: { type: "integer", minimum: 0, maximum: 7 } } }) } })
 });
 
@@ -483,12 +483,12 @@ function normalizeTurn(raw: unknown): ConciergeTurn {
     && typeof (item as { args?: unknown }).args === "object").slice(0, CONCIERGE_MAX_ACTIONS)
     .map((item) => ({ ...item, summary: String(item.summary ?? "").trim().slice(0, 200) }) as ProposedAction);
   const clarify = value.clarify && typeof value.clarify.question === "string" && value.clarify.question.trim()
-    ? { question: value.clarify.question.trim().slice(0, 300), options: (Array.isArray(value.clarify.options) ? value.clarify.options : []).slice(0, 4)
+    ? { question: value.clarify.question.trim(), options: (Array.isArray(value.clarify.options) ? value.clarify.options : []).slice(0, 4)
         .map((option) => ({ label: String(option?.label ?? "").trim().slice(0, 60),
           actions: (Array.isArray(option?.actions) ? option.actions : []).filter((index) => Number.isInteger(index) && index >= 0 && index < actions.length) }))
         .filter((option) => option.label) }
     : { question: "", options: [] };
-  return { reply: String(value.reply ?? "").trim().slice(0, 1500), confidence: value.confidence === "low" ? "low" : "high", actions, clarify,
+  return { reply: String(value.reply ?? "").trim(), confidence: value.confidence === "low" ? "low" : "high", actions, clarify,
     corrects: value.corrects === true };
 }
 
@@ -515,7 +515,7 @@ export function cardActionIndexes(turn: ConciergeTurn): number[] {
 
 /** A flat template criterion as the stored shape, or undefined when its measure lacks what that kind needs. */
 export function templateCriterion(raw: TemplateCriterion, index: number): import("./index").SuccessCriterion | undefined {
-  const base = { id: `c${index + 1}`, statement: raw.statement.trim().slice(0, 300), required: raw.required, evidenceOf: raw.evidenceOf };
+  const base = { id: `c${index + 1}`, statement: raw.statement.trim(), required: raw.required, evidenceOf: raw.evidenceOf };
   switch (raw.measure) {
     case "count": return raw.unit && raw.number > 0 ? { ...base, measure: { kind: "count", unit: raw.unit, atLeast: raw.number } } : undefined;
     case "threshold": return raw.unit && (raw.comparator === "gte" || raw.comparator === "lte")

@@ -64,7 +64,7 @@ export const MAIL_MEET_SHAPE = {
   type: "object", additionalProperties: false, required: ["date", "start", "end", "location", "lineId", "relevance", "personal", "quote", "attend"], properties: {
     date: { type: "string", maxLength: 10 }, start: { type: "string", maxLength: 5 }, end: { type: "string", maxLength: 5 },
     location: { type: "string", maxLength: 120 }, lineId: { type: "string", maxLength: 128 },
-    relevance: { type: "integer", minimum: 0, maximum: 100 }, personal: { type: "boolean" }, quote: { type: "string", maxLength: 300 },
+    relevance: { type: "integer", minimum: 0, maximum: 100 }, personal: { type: "boolean" }, quote: { type: "string", maxLength: 1200 },
     attend: { type: "string", enum: ["", "must", "likely", "optional"] } }
 } as const;
 

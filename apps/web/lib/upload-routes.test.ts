@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CrosslineStore } from "@crossline/db";
-import { RECORDING_VOICEPRINT_CONSENT, uploadRules, type UploadSurface } from "@crossline/core";
+import { checkUpload, RECORDING_VOICEPRINT_CONSENT, uploadProblemText, uploadRules, type UploadSurface } from "@crossline/core";
 vi.mock("server-only", () => ({}));
 vi.mock("./codex-runtime", () => ({ requestCodexSupervisor: vi.fn(async () => ({})), CodexSupervisorRequestError: class extends Error {} }));
 vi.mock("./access-guard", async () => ({ resolveAccessContext: async () => ({ ctx: (await import("./test-support")).TEST_CTX }) }));
@@ -51,7 +51,7 @@ test.each([false, true])("every upload route refuses a send over its total with 
     const body = await response.json() as { message?: string; blocker?: { message?: string } };
     expect(body.message ?? body.blocker?.message, url).toMatch(/MB/);
     // Only a file that becomes a source is sent to the computer's Crossline.
-    expect((body.message ?? body.blocker?.message)?.includes("电脑上的 Crossline"), url).toBe(hosted && ["sources", "conversation", "provide"].includes(surface));
+    expect((body.message ?? body.blocker?.message)?.includes("电脑上的 Crossline"), url).toBe(hosted && ["sources", "conversation", "provide", "capture"].includes(surface));
   }
   expect(formData).not.toHaveBeenCalled();
   expect(arrayBuffer).not.toHaveBeenCalled();
@@ -63,4 +63,33 @@ test("on the hosted site a send of 100 MB goes through to the form; a send over 
   expect((await conversationFiles(sized(101 * 1024 * 1024 + 1))).status).toBe(413);
   // Within the total, the body is read (here there is none, so the form is invalid).
   expect((await conversationFiles(sized(100 * 1024 * 1024))).status).toBe(400);
+});
+
+// The box screens its files as `conversation`; offline-style it keeps the line as a capture and uploads the same files there (2026-11-30).
+// A PDF of 20 MB passed the box and was then refused at the capture's old 10 MB; now both take it, and both refuse one over 25 MB alike.
+test.each([false, true])("a file the input box takes is taken as a capture attachment too, and one it refuses is refused with the same words (hosted: %s)", async (hosted) => {
+  if (hosted) vi.stubEnv("CROSSLINE_PUBLIC_BETA", "1");
+  const { attachmentsRoot } = await import("./attachments");
+  const { tOf } = await import("./locale");
+  const MB = 1024 * 1024;
+  const send = async (captureId: string, megabytes: number) => {
+    store.capture({ id: captureId, ownerId: TEST_CTX.principalId, workspaceId: TEST_CTX.workspaceId, title: "看论文", context: "" }, captureId);
+    const form = new FormData();
+    form.append("file", new File([new Uint8Array(megabytes * MB)], "paper.pdf", { type: "application/pdf" }));
+    try {
+      const response = await captureAttachments(new Request(`http://localhost/api/captures/${captureId}/attachments`, { method: "POST", body: form }),
+        { params: Promise.resolve({ id: captureId }) });
+      return { status: response.status, body: await response.json() as { saved?: number; message?: string } };
+    } finally { rmSync(attachmentsRoot(captureId), { recursive: true, force: true }); }
+  };
+  const box = (megabytes: number) => checkUpload([{ name: "paper.pdf", size: megabytes * MB, type: "application/pdf" }], "conversation", hosted);
+
+  expect(box(20).problems).toEqual([]);
+  expect(await send(`cap-20-${hosted}`, 20)).toEqual({ status: 200, body: { saved: 1 } });
+
+  const refused = box(26).problems;
+  expect(refused).toHaveLength(1);
+  const server = await send(`cap-26-${hosted}`, 26);
+  expect(server.status).toBe(400);
+  expect(server.body.message).toBe(uploadProblemText(refused, tOf(TEST_CTX)));
 });

@@ -325,12 +325,12 @@ const ID = { type: "string", pattern: "^s[0-9]{1,2}$" } as const;
 
 export const ENERGY_ADVICE_REVIEW_SCHEMA = { type: "object", additionalProperties: false, required: ["verdict", "summary", "adjustments", "findings", "sources"], properties: {
   verdict: { type: "string", enum: ["agree", "adjust", "insufficient"] },
-  summary: { type: "string", minLength: 4, maxLength: 120 },
+  summary: { type: "string", minLength: 4, maxLength: 480 },
   adjustments: { type: "array", maxItems: 4, items: { type: "object", additionalProperties: false, required: ["days", "start", "end", "level", "why", "sourceIds"], properties: {
     days: { type: "string", enum: ["workdays", "free", "all"] }, start: CLOCK, end: CLOCK, level: { type: "string", enum: ["high", "medium", "low"] },
-    why: { type: "string", minLength: 4, maxLength: 160 }, sourceIds: { type: "array", minItems: 1, maxItems: 3, items: ID } } } },
+    why: { type: "string", minLength: 4, maxLength: 640 }, sourceIds: { type: "array", minItems: 1, maxItems: 3, items: ID } } } },
   findings: { type: "array", maxItems: 5, items: { type: "object", additionalProperties: false, required: ["claim", "sourceIds"], properties: {
-    claim: { type: "string", minLength: 4, maxLength: 200 }, sourceIds: { type: "array", minItems: 1, maxItems: 3, items: ID } } } },
+    claim: { type: "string", minLength: 4, maxLength: 800 }, sourceIds: { type: "array", minItems: 1, maxItems: 3, items: ID } } } },
   sources: { type: "array", maxItems: 6, items: { type: "object", additionalProperties: false, required: ["id", "url", "title"], properties: {
     id: ID, url: { type: "string", minLength: 12, maxLength: 400 }, title: { type: "string", minLength: 2, maxLength: 200 } } } }
 } } as const;

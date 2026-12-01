@@ -362,7 +362,7 @@ export type FolderLinesAnswer = { folders: Array<{ id: string; lineIds: string[]
 export const FOLDER_LINES_SCHEMA = { type: "object", additionalProperties: false, required: ["folders"], properties: {
   folders: { type: "array", maxItems: 20, items: { type: "object", additionalProperties: false, required: ["id", "lineIds", "why"], properties: {
     id: { type: "string", minLength: 1, maxLength: 40 }, lineIds: { type: "array", maxItems: 8, items: { type: "string", minLength: 1, maxLength: 80 } },
-    why: { type: "string", maxLength: 200 } } } } } } as const;
+    why: { type: "string", maxLength: 800 } } } } } } as const;
 
 /**
  * The model's screening of a folder the person picked in the browser (§四.3.3, folders only: a file given on purpose is always taken). Code
@@ -376,13 +376,13 @@ export type FolderScreenAnswer = { keep: number[]; why: string };
  */
 export const DEVICE_FOLDER_SCREEN_LIMIT = 200;
 export const FOLDER_SCREEN_SCHEMA = { type: "object", additionalProperties: false, required: ["keep", "why"], properties: {
-  keep: { type: "array", maxItems: 1000, items: { type: "integer", minimum: 0 } }, why: { type: "string", maxLength: 300 } } } as const;
+  keep: { type: "array", maxItems: 1000, items: { type: "integer", minimum: 0 } }, why: { type: "string", maxLength: 1200 } } } as const;
 /** Only indexes of files that were offered, each once, in the model's order, up to `limit`. */
 export function validateFolderScreen(value: unknown, offered: number, limit: number): FolderScreenAnswer {
   const answer = value as FolderScreenAnswer | undefined;
   if (!answer || !Array.isArray(answer.keep)) throw new Error("FOLDER_SCREEN_INVALID");
   const keep = [...new Set(answer.keep.filter((index) => Number.isInteger(index) && index >= 0 && index < offered))].slice(0, limit);
-  return { keep, why: String(answer.why ?? "").trim().slice(0, 300) };
+  return { keep, why: String(answer.why ?? "").trim() };
 }
 
 /** Keeps an answer for each folder asked about, with only lines that exist; an unknown folder or line is dropped, not refused. */
@@ -392,5 +392,5 @@ export function validateFolderLines(value: unknown, folderIds: string[], lineIds
   const asked = new Set(folderIds), lines = new Set(lineIds), seen = new Set<string>();
   return { folders: answer.folders.filter((item) => item && asked.has(item.id) && !seen.has(item.id) && Boolean(seen.add(item.id)))
     .map((item) => ({ id: item.id, lineIds: [...new Set((Array.isArray(item.lineIds) ? item.lineIds : []).filter((id) => lines.has(id)))],
-      why: String(item.why ?? "").trim().slice(0, 200) })) };
+      why: String(item.why ?? "").trim() })) };
 }

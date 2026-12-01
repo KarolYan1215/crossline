@@ -41,8 +41,8 @@ export const COMPLETION_FIELD = { type: "object", additionalProperties: false, r
   properties: {
     mode: { type: "string", enum: ["self_evident", "needs_assessment"] },
     reason: { type: "string", enum: ["result_pending", "quality", "exploration", ""] },
-    why: { type: "string", minLength: 1, maxLength: 300 },
-    question: { type: "string", maxLength: 300 },
+    why: { type: "string", minLength: 1, maxLength: 1200 },
+    question: { type: "string", maxLength: 1200 },
     askAfterHours: { type: "number", minimum: 0 }
   } } as const;
 
@@ -52,7 +52,7 @@ const DEFAULT_HOURS: Record<AssessmentReason, number> = { result_pending: 24, qu
 export function readModelCompletion(value: unknown, locale?: Locale): ModelCompletion | undefined {
   const raw = value as Partial<Record<keyof ModelCompletion, unknown>> | undefined;
   if (!raw || typeof raw !== "object" || (raw.mode !== "self_evident" && raw.mode !== "needs_assessment")) return undefined;
-  const text = (field: unknown) => typeof field === "string" ? field.trim().slice(0, 300) : "";
+  const text = (field: unknown) => typeof field === "string" ? field.trim() : "";
   if (raw.mode === "self_evident") return { mode: "self_evident", reason: "", why: text(raw.why) || tFor(locale)("交付即完成"), question: "", askAfterHours: 0 };
   const reason = REASONS.includes(raw.reason as AssessmentReason) ? raw.reason as AssessmentReason : "quality";
   const hours = Number(raw.askAfterHours);
@@ -141,7 +141,7 @@ export type CompletionOutcome = { level: OutcomeLevel; note: string };
 export function readCompletionOutcome(value: unknown): CompletionOutcome | undefined {
   const raw = value as { level?: unknown; note?: unknown } | undefined;
   if (!raw || typeof raw !== "object" || !OUTCOME_LEVELS.some((item) => item.id === raw.level)) return undefined;
-  return { level: raw.level as OutcomeLevel, note: typeof raw.note === "string" ? raw.note.trim().slice(0, 300) : "" };
+  return { level: raw.level as OutcomeLevel, note: typeof raw.note === "string" ? raw.note.trim() : "" };
 }
 
 /**

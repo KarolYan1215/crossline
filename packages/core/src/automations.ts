@@ -85,10 +85,10 @@ export const AUTOMATION_PLAN_SCHEMA = {
       type: { type: "string", enum: ["schedule", "interval", "mail", "watch", "file", "task"] }, time: str(5), days: str(40),
       hours: { type: "integer", minimum: 0, maximum: 168 }, from: str(120), keywords: str(200), url: str(500), event: { type: "string", enum: ["", "accepted", "due_soon"] } } },
     action: { type: "object", additionalProperties: false, required: ["kind", "instructions", "reminder", "category", "outputs"], properties: {
-      kind: { type: "string", enum: ["run", "remind"] }, instructions: str(2000), reminder: str(200), category: str(40), outputs: str(300) } },
+      kind: { type: "string", enum: ["run", "remind"] }, instructions: str(8000), reminder: str(200), category: str(40), outputs: str(300) } },
     steps: { type: "array", minItems: 1, maxItems: 12, items: { type: "object", additionalProperties: false, required: ["title", "by"], properties: {
       title: str(120), by: { type: "string", enum: ["assistant", "person"] } } } },
-    assumptions: str(400), replaces: str(40), enabled: { type: "boolean" }, runNow: { type: "boolean" } }
+    assumptions: str(1600), replaces: str(40), enabled: { type: "boolean" }, runNow: { type: "boolean" } }
 } as const;
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;

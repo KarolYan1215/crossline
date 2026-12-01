@@ -53,7 +53,7 @@ export function validateFileProjects(value: unknown, fileIds: readonly string[],
   const answer = value as FileProjectsAnswer | undefined;
   if (!answer || !Array.isArray(answer.files)) throw new Error("FILE_PROJECTS_INVALID");
   return { files: answer.files.filter((item) => item && fileIds.includes(item.id))
-    .map((item) => ({ id: item.id, projectId: projectIds.includes(item.projectId) ? item.projectId : "", why: String(item.why ?? "").trim().slice(0, 200) })) };
+    .map((item) => ({ id: item.id, projectId: projectIds.includes(item.projectId) ? item.projectId : "", why: String(item.why ?? "").trim() })) };
 }
 
 /** A project an uncertain string leans towards (「课程待确认（可能为 ECE 548）」 → ECE 548): the recommended answer when the person is asked. */

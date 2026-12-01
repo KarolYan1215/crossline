@@ -35,13 +35,15 @@ export type PlanExplanation = {
 };
 
 const shortStr = { type: "string", minLength: 1, maxLength: 500 } as const;
+/** Prose the model writes: bounded far beyond normal use, never to fit a layout (2026-11-30). */
+const proseStr = { type: "string", minLength: 1, maxLength: 2000 } as const;
 const object = (properties: Record<string, unknown>) =>
   ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 
 export const PLAN_EXPLAINER_OUTPUT_SCHEMA = object({
-  summary: shortStr,
-  nextActionReason: shortStr,
-  alternatives: { type: "array", maxItems: 10, items: object({ id: shortStr, reason: shortStr }) },
+  summary: proseStr,
+  nextActionReason: proseStr,
+  alternatives: { type: "array", maxItems: 10, items: object({ id: shortStr, reason: proseStr }) },
   blockers: { type: "array", maxItems: 10, items: object({ code: shortStr, message: shortStr }) }
 });
 

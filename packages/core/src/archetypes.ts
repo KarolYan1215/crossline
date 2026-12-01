@@ -289,10 +289,10 @@ export function validateCuratedArchetypes(value: unknown, context: { existingIds
       proportions: Object.fromEntries((item.proportions as Array<{ role: string; share: number }> ?? [])
         .filter((entry) => roles.includes(entry.role as StepRole) && entry.share > 0).map((entry) => [entry.role, entry.share])),
       quantify: { basis: quantify!.basis!, unit: quantify!.unit!, minutesPerUnit: [Number(quantify!.minutesLow), Number(quantify!.minutesHigh)] },
-      acceptance: String(item.acceptance).trim().slice(0, 200), tickHint: String(item.tickHint).trim().slice(0, 120), agentRoles: agentRolesFor(roles as StepRole[]),
+      acceptance: String(item.acceptance).trim(), tickHint: String(item.tickHint).trim().slice(0, 120), agentRoles: agentRolesFor(roles as StepRole[]),
       ...(item.recurring ? { recurring: true } : {}),
       basedOnTaskIds: (item.basedOnTaskIds as string[]).filter((taskId) => tasks.has(taskId)),
-      sources: sources.map((source) => ({ url: source.url!, title: String(source.title ?? "").slice(0, 200) })), why: String(item.why ?? "").slice(0, 400) });
+      sources: sources.map((source) => ({ url: source.url!, title: String(source.title ?? "").slice(0, 200) })), why: String(item.why ?? "") });
   }
   return { kept, dropped };
 }

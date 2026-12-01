@@ -58,14 +58,14 @@ const object = (properties: Record<string, unknown>) =>
 const strings = (maxItems: number, max = 300) => ({ type: "array", maxItems, items: text(max) }) as const;
 
 export const MANUAL_DESIGN_SCHEMA = object({
-  overview: text(1500),
+  overview: text(6000),
   nodes: { type: "array", minItems: 1, maxItems: 10, items: object({
-    id: text(40), title: text(120), kind: { type: "string", enum: [...NODE_KINDS] }, goal: text(400),
-    steps: { type: "array", minItems: 1, maxItems: 12, items: text(300) }, acceptance: text(400),
-    serves: strings(10, 120), needsResearch: { type: "boolean" }, researchQuestions: strings(4, 300)
+    id: text(40), title: text(120), kind: { type: "string", enum: [...NODE_KINDS] }, goal: text(1600),
+    steps: { type: "array", minItems: 1, maxItems: 12, items: text(1200) }, acceptance: text(1600),
+    serves: strings(10, 120), needsResearch: { type: "boolean" }, researchQuestions: strings(4, 1200)
   }) },
   edges: { type: "array", maxItems: 30, items: object({ from: text(40), to: text(40) }) },
-  assumptions: strings(8),
+  assumptions: strings(8, 1200),
   blockers: { type: "array", maxItems: 6, items: object({ code: text(80), message: text(300) }) }
 });
 
@@ -165,9 +165,9 @@ export const MATERIAL_SEARCH_SCHEMA = object({
   sources: { type: "array", maxItems: 8, items: object({
     id: text(40), url: text(500, 8), title: text(300), publisher: text(200, 0),
     kind: { type: "string", enum: ["paper", "docs", "tutorial", "dataset", "tool", "other"] },
-    openAccess: { type: "string", enum: ["yes", "unknown", "no"] }, licenseNote: text(300, 0), summary: text(800)
+    openAccess: { type: "string", enum: ["yes", "unknown", "no"] }, licenseNote: text(1200, 0), summary: text(3200)
   }) },
-  gaps: strings(6),
+  gaps: strings(6, 1200),
   blockers: { type: "array", maxItems: 4, items: object({ code: text(80), message: text(300) }) }
 });
 
@@ -250,7 +250,7 @@ export type NodeWriteup = { analysis: string; tutorial: string; citations: strin
 
 export const NODE_WRITEUP_SCHEMA = object({
   analysis: text(12_000), tutorial: text(12_000), citations: strings(20, 60),
-  sourceNotes: { type: "array", maxItems: 12, items: object({ sourceId: text(60), note: text(1500) }) },
+  sourceNotes: { type: "array", maxItems: 12, items: object({ sourceId: text(60), note: text(6000) }) },
   blockers: { type: "array", maxItems: 4, items: object({ code: text(80), message: text(300) }) }
 });
 

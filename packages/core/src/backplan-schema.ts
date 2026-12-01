@@ -158,12 +158,12 @@ export function validateBackplan(value: unknown, sources: string[], dateSources 
     // An answer recorded before owners existed: every item was the person's.
     step.owner = isWorkOwner(step.owner) ? step.owner : "person";
     step.prepares = typeof step.prepares === "string" ? step.prepares.trim() : "";
-    step.question = typeof step.question === "string" ? step.question.trim().slice(0, 200) : "";
+    step.question = typeof step.question === "string" ? step.question.trim() : "";
     // The model's readings of the item (2026-11-22). An answer recorded before them has none: ordinary work, nothing for the person to
     // decide, no kind named, not graded. A decision or an access must quote the item's own words.
     const request = step.request as Partial<ModelInfoRequest> | undefined;
     step.request = request && ["none", "ask_person", "look_up"].includes(String(request.kind))
-      ? { kind: request.kind!, who: String(request.who ?? "").trim().slice(0, 60), fact: String(request.fact ?? "").trim().slice(0, 200) } : { ...NO_REQUEST };
+      ? { kind: request.kind!, who: String(request.who ?? "").trim().slice(0, 60), fact: String(request.fact ?? "").trim() } : { ...NO_REQUEST };
     if (step.needsPerson === undefined) step.needsPerson = { ...NO_NEEDS_PERSON };
     const needs = needsPersonProblem(step.needsPerson, [step.title, step.intent, step.sourceQuote, step.evidence, step.rationale]);
     if (needs) throw new Error(`BACKPLAN_NEEDS_PERSON_INVALID: ${step.id} 的 ${needs}`); // i18n-ignore: a repair message to the backplanner

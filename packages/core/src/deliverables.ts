@@ -51,7 +51,7 @@ export function validateDeliverableCheck(value: unknown, docs: ReadonlyArray<{ i
     if (seen.has(raw.doc)) continue;
     seen.add(raw.doc);
     const item: DeliverableJudgement = { doc: raw.doc, task: String(raw.task ?? ""), verdict: raw.verdict, criterion: raw.criterion,
-      quote: String(raw.quote ?? ""), gap: String(raw.gap ?? ""), external: raw.external === true, why: String(raw.why ?? "").slice(0, 400) };
+      quote: String(raw.quote ?? ""), gap: String(raw.gap ?? ""), external: raw.external === true, why: String(raw.why ?? "") };
     // i18n-ignore-start: repair messages to the model
     if (!["deliverable", "evidence", "unrelated"].includes(item.verdict)) problems.push(`${item.doc}: verdict`);
     if (!["pass", "gap", "cannot_read"].includes(item.criterion)) problems.push(`${item.doc}: criterion`);

@@ -57,7 +57,7 @@ export const MILESTONE_PLAN_SCHEMA = {
   type: "object", additionalProperties: false,
   properties: {
     key: text(40, 1), stage: { type: "integer", minimum: 1, maximum: MAX_CHAIN }, deadline: text(10),
-    baseline: text(400), target: text(400), outcome: text(200), derivation: text(600),
+    baseline: text(1600), target: text(1600), outcome: text(800), derivation: text(2400),
     stakeholders: { type: "array", maxItems: 8, items: text(80, 1) },
     sourceFactIds: { type: "array", maxItems: 12, items: text(200, 1) },
     dependsOn: { type: "array", maxItems: 6, items: text(200, 1) },

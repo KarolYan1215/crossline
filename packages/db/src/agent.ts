@@ -238,7 +238,7 @@ export function reviewAgentTask(store: CrosslineStore, workspaceId: string, task
   const ownerId = store.getWorkspaceOwnerId(workspaceId);
   if (!ownerId) return { ok: false, code: "TASK_NOT_FOUND" };
   store.appendEvent({ ownerId, workspaceId, idempotencyKey: `agent:reviewed:${taskId}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`, type: "agent.changed", entityId: taskId,
-    payload: { taskId, decision, note: note.slice(0, 500), category: task.category, ...(options.by ? { by: options.by } : {}), change: "task_reviewed" } });
+    payload: { taskId, decision, note, category: task.category, ...(options.by ? { by: options.by } : {}), change: "task_reviewed" } });
   // A result that failed its own checks, or left originals changed, does not count towards trust even if the person is kind.
   const clean = decision === "accepted" && task.checksPassed && task.inputsModified.length === 0;
   const trust = options.by === "system" ? readCategories(store, workspaceId)[task.category] : recordReview(store, workspaceId, task.category, clean);

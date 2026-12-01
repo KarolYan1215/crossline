@@ -17,7 +17,7 @@ export const UPLOAD_LIMITS: Record<"hosted" | "installed", UploadLimits> = {
   installed: { maxFiles: 20, fileBytes: CHAT_EXPORT_SIZE_LIMIT, sendBytes: 500 * MB }
 };
 
-/** A file kept as an attachment (completion evidence, a capture's files): images, PDF and text, never a recording. */
+/** A file kept as completion evidence: images, PDF and text, never a recording. */
 export const ATTACHMENT_SIZE_LIMIT = 10 * MB;
 
 /**
@@ -26,7 +26,8 @@ export const ATTACHMENT_SIZE_LIMIT = 10 * MB;
  * - `conversation`: the one input box's files (`/api/conversation/files`).
  * - `provide`: a provide step's material (`steps/provide`).
  * - `evidence`: task-completion evidence (`evidence-attachments`) and the confirm page's files (`/api/confirm/[id]`).
- * - `capture`: a capture's attachments (`/api/captures/[id]/attachments`).
+ * - `capture`: a capture's attachments (`/api/captures/[id]/attachments`): the one input box's files when it keeps a line as a capture
+ *   (`captureLine`), so the same per-kind limits as `conversation` (2026-11-30) — a file the box let through is never refused here.
  * - `import`: a list to import, one CSV, text file or screenshot (`/api/import/upload`).
  * - `figure`: the helper's own picture (`/api/portrait/figures/upload`).
  * - `voiceprint`: the recording a voiceprint is made from (`/api/recordings/voiceprint`).
@@ -36,7 +37,7 @@ export const UPLOAD_SURFACES = {
   conversation: { maxFiles: 6, kinds: true },
   provide: { maxFiles: 10, kinds: true },
   evidence: { maxFiles: 5, fileBytes: ATTACHMENT_SIZE_LIMIT },
-  capture: { maxFiles: 10, fileBytes: ATTACHMENT_SIZE_LIMIT },
+  capture: { maxFiles: 10, kinds: true },
   import: { maxFiles: 1, fileBytes: 8 * MB },
   figure: { maxFiles: 1, fileBytes: 8 * MB },
   voiceprint: { maxFiles: 1, fileBytes: 50 * MB }

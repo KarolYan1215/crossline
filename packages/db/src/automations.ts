@@ -11,7 +11,7 @@ export function requestAutomation(store: CrosslineStore, workspaceId: string, te
   thread?: { workflowId: string }): string {
   const id = `areq-${randomUUID().slice(0, 10)}`;
   store.appendEvent({ ownerId: by, workspaceId, idempotencyKey: `automation.requested:${id}`, type: "automation.changed", entityId: id,
-    payload: { text: text.slice(0, 1000), lineId, change: "requested" } });
+    payload: { text, lineId, change: "requested" } });
   // The request opens the conversation it is designed in (the 自动化 page, 2026-11-10): the person's words, and the designer's answer
   // as it comes. A request about a workflow that already has one goes on in that one.
   const at = new Date().toISOString();

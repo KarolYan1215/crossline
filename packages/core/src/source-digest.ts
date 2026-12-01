@@ -35,8 +35,8 @@ export const SOURCE_VERSIONS_SCHEMA = { type: "object", additionalProperties: fa
   pairs: { type: "array", maxItems: 12, items: { type: "object", additionalProperties: false,
     required: ["a", "b", "sameDocument", "latestId", "olderSummary", "differences", "why"], properties: {
       a: { type: "string", minLength: 1, maxLength: 80 }, b: { type: "string", minLength: 1, maxLength: 80 }, sameDocument: { type: "boolean" },
-      latestId: { type: "string", maxLength: 80 }, olderSummary: { type: "string", maxLength: 600 }, differences: { type: "string", maxLength: 1200 },
-      why: { type: "string", maxLength: 200 } } } } } } as const;
+      latestId: { type: "string", maxLength: 80 }, olderSummary: { type: "string", maxLength: 2400 }, differences: { type: "string", maxLength: 4800 },
+      why: { type: "string", maxLength: 800 } } } } } } as const;
 
 /**
  * Keeps only answers about pairs that were asked, with a latest id that is one of the two; a same-document answer without a summary is
@@ -48,7 +48,7 @@ export function validateSourceVersions(value: unknown, asked: Array<{ a: string;
   const open = new Set(asked.map((pair) => versionPairKey(pair.a, pair.b)));
   const pairs = answer.pairs.filter((pair) => pair && open.delete(versionPairKey(String(pair.a), String(pair.b))))
     .map((pair) => ({ a: String(pair.a), b: String(pair.b), sameDocument: pair.sameDocument === true, latestId: String(pair.latestId ?? ""),
-      olderSummary: String(pair.olderSummary ?? "").trim(), differences: String(pair.differences ?? "").trim(), why: String(pair.why ?? "").trim().slice(0, 200) }))
+      olderSummary: String(pair.olderSummary ?? "").trim(), differences: String(pair.differences ?? "").trim(), why: String(pair.why ?? "").trim() }))
     .filter((pair) => !pair.sameDocument || ((pair.latestId === pair.a || pair.latestId === pair.b) && pair.olderSummary));
   return { pairs };
 }
@@ -103,14 +103,14 @@ export function chatHistorySegments(text: string): ChatSegment[] | undefined {
 export type ChatDigestAnswer = { segments: Array<{ id: string; summary: string }> };
 export const CHAT_DIGEST_SCHEMA = { type: "object", additionalProperties: false, required: ["segments"], properties: {
   segments: { type: "array", maxItems: 40, items: { type: "object", additionalProperties: false, required: ["id", "summary"], properties: {
-    id: { type: "string", minLength: 1, maxLength: 20 }, summary: { type: "string", maxLength: 600 } } } } } } as const;
+    id: { type: "string", minLength: 1, maxLength: 20 }, summary: { type: "string", maxLength: 2400 } } } } } } as const;
 /** Only segments that were asked, each once, with a summary; a segment left out is asked again on a later run. */
 export function validateChatDigest(value: unknown, asked: string[]): ChatDigestAnswer {
   const answer = value as ChatDigestAnswer | undefined;
   if (!answer || !Array.isArray(answer.segments)) throw new Error("CHAT_DIGEST_INVALID");
   const open = new Set(asked);
   return { segments: answer.segments.filter((item) => item && String(item.summary ?? "").trim() && open.delete(String(item.id)))
-    .map((item) => ({ id: String(item.id), summary: String(item.summary).trim().slice(0, 600) })) };
+    .map((item) => ({ id: String(item.id), summary: String(item.summary).trim() })) };
 }
 
 /** The note the interview reads in place of an export: one summary per conversation, and how to open the person's own words. */

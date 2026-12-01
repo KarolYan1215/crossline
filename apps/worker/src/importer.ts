@@ -217,7 +217,7 @@ function mergeSuggestion(item: ImportItem, answer: ImportTriage["items"][number]
   const target = named ?? byRule;
   const decision = target ? "merge" : answer.decision === "merge" ? "keep" : answer.decision;
   return { decision, lineId: answer.lineId || target?.identityId || "", project: answer.project, due: answer.due || item.due, duplicateOf: target?.id ?? "",
-    duplicateTitle: target?.title ?? "", why: answer.why.slice(0, 120) };
+    duplicateTitle: target?.title ?? "", why: answer.why };
 }
 
 export type ImportChoice = { key: string; keep: boolean; lineId?: string };

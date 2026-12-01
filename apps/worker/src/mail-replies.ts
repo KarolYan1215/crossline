@@ -114,7 +114,7 @@ export async function draftReplies(deps: ReplyDeps, workspaceId: string, candida
     if (!result.output.needsReply) { notNeeded += 1; continue; }
     const id = `rd-${randomUUID().slice(0, 12)}`;
     const record: MailReplyDraft = { id, accountId: candidate.accountId, uid: candidate.uid, uidValidity: candidate.uidValidity ?? "", messageId: candidate.messageId ?? "",
-      from: candidate.from, fromAddress: candidate.fromAddress, subject: candidate.subject, date: candidate.date, why: (result.output.why || candidate.why).slice(0, 200),
+      from: candidate.from, fromAddress: candidate.fromAddress, subject: candidate.subject, date: candidate.date, why: result.output.why || candidate.why,
       points: result.output.points, replyBy: result.output.replyBy, file: `${id}.md`, createdAt: now.toISOString() };
     const dir = mailDraftsDir(deps.dataDir, workspaceId);
     mkdirSync(dir, { recursive: true });

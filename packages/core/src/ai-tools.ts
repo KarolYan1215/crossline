@@ -83,6 +83,6 @@ export function normalizeAiAssist(value: { tool?: unknown; how?: unknown; minute
   const known = !toolNames || toolNames.some((name) => name.toLowerCase() === tool.toLowerCase());
   if (!tool || !known) return { tool: "", how: "", minutesSaved: 0 };
   const saved = Number(value?.minutesSaved);
-  return { tool, how: typeof value?.how === "string" ? value.how.trim().slice(0, 240) : "",
+  return { tool, how: typeof value?.how === "string" ? value.how.trim() : "",
     minutesSaved: Number.isFinite(saved) && saved > 0 ? Math.min(Math.round(saved), 600, Math.max(p50 * 3, 0)) : 0 };
 }
