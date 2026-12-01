@@ -1,5 +1,5 @@
 import "server-only";
-import { NOTES_SESSION } from "@crossline/db";
+import { NOTES_SESSION, type CrosslineStore } from "@crossline/db";
 import { ACTIONS, type AccessContext } from "@crossline/core";
 import { getStore } from "./crossline";
 import { requestCodexSupervisor } from "./codex-runtime";
@@ -71,9 +71,26 @@ export async function withdrawLine(ctx: AccessContext, messageId: string, now = 
 
   // The items it still offered go with its card: nothing pending is left to carry out.
   store.deleteConversationMessages(ctx.workspaceId, [...ids]);
-  if (store.getConversation(ctx.workspaceId, line.conversationId)?.codexThreadId && !await tellThread(ctx, line.conversationId, line.text, reply?.text ?? ""))
+  const thread = store.getConversation(ctx.workspaceId, line.conversationId)?.codexThreadId;
+  if (thread && !await tellThread(ctx, line.conversationId, line.text, reply?.text ?? "")) {
     store.setConversationThread(ctx.workspaceId, line.conversationId, null);
+    forgetConciergeThread(store, ctx.workspaceId, thread);
+  }
   return { ok: true, text: line.text, undone: labels };
+}
+
+/**
+ * The 小帮手's continuous thread is named in the worker's book (`concierge.threads`, apps/worker/src/concierge.ts) as well as on the
+ * conversation row: a thread that could not be told is dropped from the book too, so no later turn continues it.
+ */
+function forgetConciergeThread(store: CrosslineStore, workspaceId: string, threadId: string): void {
+  try {
+    const book = JSON.parse(store.getSetting(workspaceId, "concierge.threads") ?? "null") as { main?: string | null; named?: Record<string, string> } | null;
+    if (!book) return;
+    if (book.main === threadId) book.main = null;
+    for (const [id, thread] of Object.entries(book.named ?? {})) if (thread === threadId) delete book.named![id];
+    store.setSetting(workspaceId, "concierge.threads", JSON.stringify(book));
+  } catch { /* nothing to forget */ }
 }
 
 /** The worker tells the conversation's thread (`thread/inject_items`); false when it could not (no runtime, the thread gone), and the thread is let go. */

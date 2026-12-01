@@ -163,7 +163,9 @@ export function createPortraitWriter(store: CrosslineStore, workspaceId: string,
     const pattern = ratingPattern(rows);
     const ids = new Set([...points.map((point) => point.id), ...hypotheses.map((item) => item.id)]);
     const safety = sensitiveReplies(conversation).size > 0;
-    const narrativeContext = { version: "crossline.portrait.narrative.v1", replies, documents: documentIndex(documents),
+    // The same material as the report's run (SKILL.md 「你收到什么」): the lines, the confirmed facts, the work history, the cards and the research.
+    const narrativeContext = { version: "crossline.portrait.narrative.v1", lines, facts, replies, documents: documentIndex(documents),
+      ...(workHistory.length ? { workHistory } : {}), ...(cards.length ? { cards } : {}), ...(research.length ? { research } : {}),
       profile: { points: points.map(({ id, section, text, dimension, source }) => ({ id, section, text, ...(dimension ? { dimension } : {}), source })),
         hypotheses: hypotheses.map((item) => ({ id: item.id, dimension: item.dimension, statement: item.statement, status: item.status, level: levelOf(item) })) },
       ...(rows.length ? { ratings: rows } : {}), ...(pattern ? { ratingPattern: pattern } : {}), ...(safety ? { safety: true } : {}),

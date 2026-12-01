@@ -187,7 +187,9 @@ export function Conversation({ variant, placeholder, page, threadId, onSent }: {
     : variant === "task" && page ? fromPage(messages, page)
     : variant === "block" && page ? lastExchange(fromPage(messages, page)) : messages;
   // On a page (Today, the return page) a long reply is held to three lines; the full conversation shows it whole.
-  const item = (message: MessageView) => <MessageItem key={message.id} message={message} onUpdate={update} choices={choices} compact={variant === "inline" || variant === "block"}
+  // An option of the 小帮手's question back (`reply`): its words go as the person's next line.
+  const say = (text: string) => { void submit({ text, files: [], mentions: [], batch: false }); };
+  const item = (message: MessageView) => <MessageItem key={message.id} message={message} onUpdate={update} onSay={say} choices={choices} compact={variant === "inline" || variant === "block"}
     fresh={fresh.has(message.id)} showSteps={variant === "thread" || variant === "panel"}
     {...(withdrawable.has(message.id) ? { onWithdraw: () => void withdraw(message.id) } : {})} />;
   if (variant === "task" || variant === "block") return <div className="conversation" data-variant={variant}>
@@ -233,8 +235,8 @@ function lastExchange(messages: MessageView[]): MessageView[] {
   return index < 0 ? messages.slice(-1) : messages.slice(index);
 }
 
-function MessageItem({ message, onUpdate, choices, compact = false, fresh = false, showSteps = false, onWithdraw }: { message: MessageView; onUpdate: (message: MessageView) => void;
-  choices: CardChoices | null; compact?: boolean; fresh?: boolean; showSteps?: boolean; onWithdraw?: () => void }) {
+function MessageItem({ message, onUpdate, onSay, choices, compact = false, fresh = false, showSteps = false, onWithdraw }: { message: MessageView; onUpdate: (message: MessageView) => void;
+  onSay?: (text: string) => void; choices: CardChoices | null; compact?: boolean; fresh?: boolean; showSteps?: boolean; onWithdraw?: () => void }) {
   const { avatar } = useHelper();
   const t = useT();
   const [receiptGone, setReceiptGone] = useState(false);
@@ -252,7 +254,7 @@ function MessageItem({ message, onUpdate, choices, compact = false, fresh = fals
     {avatar && <HelperFace src={avatar} size="reply" />}
     {(message.working || (showSteps && message.steps?.length)) && <ToolSteps steps={message.steps ?? []} working={Boolean(message.working)} />}
     {message.text && (compact ? <div className="gen"><ClampBlock><Markdown text={message.text} /></ClampBlock></div> : <div className="gen"><Markdown text={message.text} /></div>)}
-    {card && <CardView messageId={message.id} card={card} onUpdate={onUpdate} choices={choices}
+    {card && <CardView messageId={message.id} card={card} onUpdate={onUpdate} choices={choices} {...(onSay ? { onSay } : {})}
       {...(message.opener ? { body: <OpenerCard opener={message.opener} /> } : {})} />}
     {receipt}
   </li>;
@@ -285,8 +287,8 @@ function receiptText(card: Card): string {
  * A turn's card: the actions proposed (执行 carries out every pending one), and the question back when there is one. `body` draws the
  * question instead of its text (the day's opener, as a card). Exported for its test and for the return page.
  */
-export function CardView({ messageId, card, onUpdate, choices, body }: { messageId: string; card: Card; onUpdate: (message: MessageView) => void;
-  choices: CardChoices | null; body?: ReactNode }) {
+export function CardView({ messageId, card, onUpdate, choices, body, onSay }: { messageId: string; card: Card; onUpdate: (message: MessageView) => void;
+  choices: CardChoices | null; body?: ReactNode; onSay?: (text: string) => void }) {
   const t = useT();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -321,6 +323,7 @@ export function CardView({ messageId, card, onUpdate, choices, body }: { message
       await decide({ option: index });
       if (option.kind === "href" && option.href) window.location.assign(option.href);
       if (option.kind === "say") focusBox();
+      if (option.kind === "reply") { if (onSay) onSay(option.label); else focusBox(); }
     }}>{copied === index ? t("已复制") : t(option.label)}</button>;
   const visible = cardActionIndexes({ actions: card.actions, clarify: card.clarify } as ConciergeTurn);
   const chosen = card.clarify.chosen !== undefined ? card.clarify.options[card.clarify.chosen] : undefined;

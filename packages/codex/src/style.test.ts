@@ -51,6 +51,9 @@ test("the interview and the assistant keep their own voice: only the language, n
     expect(own).not.toContain("never chatty");
     expect(styleInstructions("en", [], skill)).toContain("Output language: English");
   }
+  // The portrait's 人生叙事 speaks to the person as 你; the report's other modes keep the dashboard voice (2026-12-01).
+  expect(styleInstructions("zh", [], "crossline:crossline-portrait:narrative")).not.toContain("Do not address the reader as 你/您");
+  expect(styleInstructions("zh", [], "crossline:crossline-portrait:report")).toContain("Do not address the reader as 你/您");
   // A dashboard Skill keeps the dashboard voice.
   expect(styleInstructions("zh", [], "crossline:crossline-task-planner")).toContain("Plain voice");
   expect(styleInstructions("zh", [], "crossline:crossline-task-planner:steps")).toContain("noun phrases");

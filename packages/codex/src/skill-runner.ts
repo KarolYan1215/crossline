@@ -1031,6 +1031,8 @@ export type ContinueTurnOptions<T> = {
   allowWebSearch?: boolean;
   /** As `SkillRunOptions.tier`. */
   tier?: RouteTier;
+  /** As `SkillRunOptions.webResearchTainted`: this turn read someone else's words (mail), so its web searches are reviewed first. */
+  webResearchTainted?: () => boolean;
 };
 
 /**
@@ -1811,7 +1813,7 @@ function continueOnThread<T>(client: CodexRpcBoundary, threadId: string, message
     const egress = newEgress();
     egress.given.push(...urlsIn(message), ...(options.developerNote ? urlsIn(options.developerNote) : []));
     const web = allowWeb && context.provider ? gatedWebTools(context.webTools ?? { specs: [], call: () => "" }, egress) : undefined;
-    const researched = defaults.webResearch ? mergedTools(defaults.tools, webResearchTool(client, egress, { cwd: options.cwd, locale: options.locale, signal: options.signal })) : defaults.tools;
+    const researched = defaults.webResearch ? mergedTools(defaults.tools, webResearchTool(client, egress, { cwd: options.cwd, locale: options.locale, signal: options.signal, webResearchTainted: options.webResearchTainted })) : defaults.tools;
     const tools = web && context.webTools ? mergedTools(researched, web) : researched;
     const webGuard = allowWeb && !context.provider ? await hostedSearchGuard(options.skillName) : undefined;
     const unregister = tools ? registerAgentThread(client, threadId, toolAnswerer(tools)) : undefined;

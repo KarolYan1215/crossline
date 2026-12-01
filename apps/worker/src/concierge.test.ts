@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { ConciergePack } from "@crossline/core";
 import { CrosslineStore } from "@crossline/db";
-import { CONCIERGE_SKILL, createConcierge, tellWithdrawn } from "./concierge";
+import { CONCIERGE_SKILL, CONCIERGE_THREADS_SETTING, CONCIERGE_THREAD_VERSION, createConcierge, tellWithdrawn, threadFor } from "./concierge";
 import { fakeRuntime } from "./testing/fake-runtime";
 
 const pack = (over: Partial<ConciergePack> = {}): ConciergePack => ({
@@ -12,8 +12,11 @@ const pack = (over: Partial<ConciergePack> = {}): ConciergePack => ({
   proposals: [], milestones: [], asks: [], plan: [], capacity: [], ops: [{ id: "op-1", label: "不等了：测量数据", at: "2026-10-09T19:59:00Z" }],
   agentResults: [], materials: [], projects: [], facts: [], preferences: [], energy: null, forecast: [], ...over
 });
-const answer = (actions: unknown[], reply = "") => JSON.stringify({ reply, confidence: "high", actions, clarify: { question: "", options: [] } });
-const due = { action: "task.op", summary: "作业 2 截止改为 10/16", args: { workOrderId: "wo-hw2", type: "due", date: "2026-10-16", minutes: 0, stepId: "", text: "", who: "", energy: "" } };
+const due = { action: "task.op", summary: "作业 2 截止改为 10/16", args: { workOrderId: "wo-hw2", type: "due", date: "2026-10-16" } };
+/** A tool call the model makes during a turn, and the text the tool answered. */
+type Ask = (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>;
+const call = async (ask: Ask, tool: string, args: Record<string, unknown>) =>
+  String(((await ask("item/tool/call", { callId: `c-${tool}`, tool, arguments: args })).contentItems as Array<{ text: string }>)[0]?.text);
 
 const setup = () => {
   const store = new CrosslineStore(":memory:");
@@ -21,64 +24,118 @@ const setup = () => {
   return { store, conversation };
 };
 
-test("the model looks a task up through a tool and proposes the change by the id it found; the tools are declared at thread start", async () => {
+test("the model looks a task up, then acts through `act`: the change is collected as done at once, the reply stays prose; the tools are declared at thread start", async () => {
   const { store, conversation } = setup();
-  const lookups: string[] = [];
-  const fake = fakeRuntime([answer([due])], CONCIERGE_SKILL, { script: async ({ ask }) => {
-    const result = await ask("item/tool/call", { callId: "c1", tool: "find_tasks", arguments: { query: "作业 2" } });
-    lookups.push(String(((result.contentItems as Array<{ text: string }>)[0])?.text));
+  const answers: string[] = [];
+  const fake = fakeRuntime(["好，作业 2 的截止改到 10/16 了，可以撤销。"], CONCIERGE_SKILL, { script: async ({ ask }) => {
+    answers.push(await call(ask, "find_tasks", { query: "作业 2" }));
+    answers.push(await call(ask, "act", due));
   } });
-  const turn = createConcierge(store, "w", "C:\repo", () => fake.rpc);
+  const turn = createConcierge(store, "w", "C:\\repo", () => fake.rpc);
   const outcome = await turn({ conversationId: conversation.id, text: "作业2截止改到下周五", mentions: [], snapshot: "", pack: pack(), history: [] });
-  expect(outcome).toMatchObject({ state: "replied", turn: { actions: [{ action: "task.op", args: { workOrderId: "wo-hw2" } }] } });
-  expect(lookups[0]).toContain("wo-hw2");
-  expect((fake.threadStarts()[0]!.dynamicTools as Array<{ name: string }>).map((tool) => tool.name)).toContain("read_material");
-  expect(store.getConversation("w", conversation.id)?.codexThreadId).toBe("thread-1");
+  expect(outcome).toMatchObject({ state: "replied", turn: { reply: "好，作业 2 的截止改到 10/16 了，可以撤销。", direct: [0],
+    actions: [{ action: "task.op", args: { workOrderId: "wo-hw2", type: "due", date: "2026-10-16", minutes: 0, stepId: "" } }] } });
+  expect(answers[0]).toContain("wo-hw2");
+  expect(answers[1]).toContain("立即执行");
+  const names = (fake.threadStarts()[0]!.dynamicTools as Array<{ name: string }>).map((tool) => tool.name);
+  expect(names).toEqual(expect.arrayContaining(["read_material", "act", "propose", "ask_person", "settings_overview", "mail_search"]));
 });
 
-test("「撤销刚刚的不等了」 comes back as an undo of the recent operation, and an id the model made up is sent back for repair", async () => {
+test("an id the model made up is answered at once and fixed in the same turn; only the fixed action is kept", async () => {
   const { store, conversation } = setup();
+  const answers: string[] = [];
   const undo = (opId: string) => ({ action: "undo", summary: "撤销「不等了」", args: { opId } });
-  const fake = fakeRuntime([answer([undo("op-made-up")]), answer([undo("op-1")])], CONCIERGE_SKILL);
-  const outcome = await createConcierge(store, "w", "C:\repo", () => fake.rpc)({ conversationId: conversation.id, text: "撤销刚刚的不等了", mentions: [],
+  const fake = fakeRuntime(["撤销了。"], CONCIERGE_SKILL, { script: async ({ ask }) => {
+    answers.push(await call(ask, "act", undo("op-made-up")));
+    answers.push(await call(ask, "act", undo("op-1")));
+  } });
+  const outcome = await createConcierge(store, "w", "C:\\repo", () => fake.rpc)({ conversationId: conversation.id, text: "撤销刚刚的不等了", mentions: [],
     snapshot: "", pack: pack(), history: [] });
-  expect(outcome).toMatchObject({ state: "replied", turn: { actions: [{ action: "undo", args: { opId: "op-1" } }] } });
-  expect(fake.prompts()[1]).toContain("op-made-up");
+  expect(answers[0]).toContain("没有记下");
+  expect(outcome).toMatchObject({ state: "replied", turn: { actions: [{ action: "undo", args: { opId: "op-1" } }], direct: [0] } });
 });
 
-test("a follow-up continues the day's thread; a thread the runtime forgot is reopened with today's messages", async () => {
+test("what waits on a button stays a card: `propose`, and `act` on an action the system keeps for the person's press (给 Crossline 的话)", async () => {
   const { store, conversation } = setup();
-  store.setConversationThread("w", conversation.id, "thread-gone");
-  const fake = fakeRuntime([answer([], "好的")], CONCIERGE_SKILL, { lostThreads: ["thread-gone"] });
-  const outcome = await createConcierge(store, "w", "C:\repo", () => fake.rpc)({ conversationId: conversation.id, text: "这周还有多少时间？", mentions: [],
+  const answers: string[] = [];
+  const fake = fakeRuntime(["两项等你确认。"], CONCIERGE_SKILL, { script: async ({ ask }) => {
+    answers.push(await call(ask, "propose", due));
+    answers.push(await call(ask, "act", { action: "instructions.set", summary: "回答先给结论", args: { text: "回答先给结论" } }));
+    answers.push(await call(ask, "act", { action: "task.op", summary: "x", args: { workOrderId: "wo-hw2", type: "nope" } }));
+  } });
+  const outcome = await createConcierge(store, "w", "C:\\repo", () => fake.rpc)({ conversationId: conversation.id, text: "截止改到 16 号，另外以后先给结论", mentions: [],
+    snapshot: "", pack: pack(), history: [] });
+  expect(answers[0]).toContain("卡片");
+  expect(answers[1]).toContain("按按钮");
+  expect(answers[2]).toContain("type");
+  expect(outcome).toMatchObject({ state: "replied", turn: { direct: [], actions: [{ action: "task.op" }, { action: "instructions.set" }] } });
+});
+
+test("`ask_person` becomes the turn's question with its options; `corrects_previous` marks the turn a correction", async () => {
+  const { store, conversation } = setup();
+  const fake = fakeRuntime(["你指哪一个？"], CONCIERGE_SKILL, { script: async ({ ask }) => {
+    await call(ask, "ask_person", { question: "改哪个作业的截止？", options: ["作业 2", "作业 3"] });
+    await call(ask, "corrects_previous", {});
+  } });
+  const outcome = await createConcierge(store, "w", "C:\\repo", () => fake.rpc)({ conversationId: conversation.id, text: "不对，是另一个作业", mentions: [],
+    snapshot: "", pack: pack(), history: [] });
+  expect(outcome).toMatchObject({ state: "replied", turn: { corrects: true, actions: [],
+    clarify: { question: "改哪个作业的截止？", options: [{ label: "作业 2", actions: [] }, { label: "作业 3", actions: [] }] } } });
+});
+
+test("mail: without a mailbox the tool says so; with one it searches and reads the person's own mail", async () => {
+  const answers: string[] = [];
+  const script = async ({ ask }: { ask: Ask }) => {
+    answers.push(await call(ask, "mail_search", { text: "seminar", from: "", sinceDays: 30 }));
+    answers.push(await call(ask, "mail_read", { id: "m1" }));
+  };
+  const first = setup();
+  const none = fakeRuntime(["没有邮箱。"], CONCIERGE_SKILL, { script });
+  await createConcierge(first.store, "w", "C:\\repo", () => none.rpc)({ conversationId: first.conversation.id, text: "seminar 几点", mentions: [], snapshot: "", pack: pack(), history: [] });
+  expect(answers[0]).toContain("没有接入邮箱");
+  answers.length = 0;
+  const searched: unknown[] = [];
+  const mail = { search: async (query: { text?: string; from?: string; sinceDays?: number; limit?: number }) => { searched.push(query);
+      return [{ id: "m1", from: "a@b.edu", subject: "Seminar", date: "2026-10-08", snippet: "4pm" }]; },
+    read: async (id: string) => id === "m1" ? { id, from: "a@b.edu", to: "me", subject: "Seminar", date: "2026-10-08", text: "Seminar at 4pm in room 101" } : undefined };
+  const other = setup();
+  const withMail = fakeRuntime(["下午 4 点。"], CONCIERGE_SKILL, { script });
+  await createConcierge(other.store, "w", "C:\\repo", () => withMail.rpc, { mail: () => mail })({ conversationId: other.conversation.id, text: "seminar 几点",
+    mentions: [], snapshot: "", pack: pack(), history: [] });
+  expect(searched).toEqual([{ text: "seminar", sinceDays: 30, limit: 15 }]);
+  expect(answers[0]).toContain("Seminar");
+  expect(answers[1]).toContain("room 101");
+});
+
+test("one continuous thread: the next day's conversation continues the same thread; a thread the runtime forgot is reopened with recent messages", async () => {
+  const { store, conversation } = setup();
+  const fake = fakeRuntime(["一", "二"], CONCIERGE_SKILL);
+  const run = createConcierge(store, "w", "C:\\repo", () => fake.rpc);
+  await run({ conversationId: conversation.id, text: "早", mentions: [], snapshot: "", pack: pack(), history: [] });
+  const tomorrow = store.conversationFor("w", "2026-10-10");
+  const next = await run({ conversationId: tomorrow.id, text: "今天呢", mentions: [], snapshot: "", pack: pack(), history: [] });
+  expect(next).toMatchObject({ state: "replied", turn: { reply: "二" } });
+  expect(fake.threadStarts()).toHaveLength(1);
+  expect(threadFor(store, "w", tomorrow)).toBe("thread-1");
+
+  const lost = setup();
+  lost.store.setSetting("w", CONCIERGE_THREADS_SETTING, JSON.stringify({ version: CONCIERGE_THREAD_VERSION, main: "thread-gone", named: {} }));
+  const gone = fakeRuntime(["好的"], CONCIERGE_SKILL, { lostThreads: ["thread-gone"] });
+  const outcome = await createConcierge(lost.store, "w", "C:\\repo", () => gone.rpc)({ conversationId: lost.conversation.id, text: "这周还有多少时间？", mentions: [],
     snapshot: "", pack: pack(), history: [{ role: "person", text: "早上好" }] });
   expect(outcome).toMatchObject({ state: "replied", turn: { reply: "好的" } });
-  expect(fake.prompts().at(-1)).toContain("早上好");
-  expect(store.getConversation("w", conversation.id)?.codexThreadId).toBe("thread-1");
+  expect(gone.prompts().at(-1)).toContain("早上好");
+  expect(threadFor(lost.store, "w", lost.conversation)).toBe("thread-1");
+  expect(lost.store.getConversation("w", lost.conversation.id)?.codexThreadId).toBe("thread-1");
 });
 
-test("the Skill describes exactly the registry: every action it names exists, and every action is described (the router once named two the schema lacked)", async () => {
+test("the Skill stays short and names every tool the turn is given; every action has its field notes for `action_help`", async () => {
   const { readFileSync } = await import("node:fs");
-  const { ACTION_IDS } = await import("@crossline/core");
+  const { ACTION_IDS, CONCIERGE_TOOL_SPECS, ACTION_DOCS } = await import("@crossline/core");
   const skill = readFileSync(new URL("../../../skills/marketplace/plugins/crossline/skills/crossline-concierge/SKILL.md", import.meta.url), "utf8");
-  const registry = skill.slice(skill.indexOf("## The registry"), skill.indexOf("## Language"));
-  const described = [...registry.matchAll(/^- `([a-z_.]+)` —/gm)].map((match) => match[1]!);
-  expect(described.sort()).toEqual([...ACTION_IDS].sort());
-});
-
-test("a second look runs on the same thread and the stronger model; a correction keeps every later turn on it", async () => {
-  const { store, conversation } = setup();
-  const fake = fakeRuntime([answer([due]), answer([], "复核后无改动")], CONCIERGE_SKILL);
-  const run = createConcierge(store, "w", "C:\repo", () => fake.rpc);
-  await run({ conversationId: conversation.id, text: "作业2截止改到下周五", mentions: [], snapshot: "", pack: pack(), history: [] });
-  const reviewed = await run({ conversationId: conversation.id, text: "", mentions: [], snapshot: "", pack: pack(), history: [], review: true });
-  expect(reviewed).toMatchObject({ state: "replied", turn: { reply: "复核后无改动" } });
-  expect(fake.prompts()[1]).toContain("review");
-  expect(fake.threadStarts()).toHaveLength(1);
-  const fresh = setup();
-  const none = await createConcierge(fresh.store, "w", "C:\repo", () => fake.rpc)({ conversationId: fresh.conversation.id, text: "", mentions: [], snapshot: "",
-    pack: pack(), history: [], review: true });
-  expect(none).toMatchObject({ state: "blocked", code: "CONCIERGE_REVIEW_NO_THREAD" });
+  expect(Buffer.byteLength(skill, "utf8")).toBeLessThan(10_240);
+  for (const spec of CONCIERGE_TOOL_SPECS) expect(skill).toContain(`\`${spec.name}\``);
+  expect(Object.keys(ACTION_DOCS).sort()).toEqual([...ACTION_IDS].sort());
 });
 
 test("an attached screenshot stored as .img reaches the runtime as a copy named by its real format; a non-image is left out", async () => {
@@ -98,13 +155,13 @@ test("an attached screenshot stored as .img reaches the runtime as a copy named 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("每一次查询都写进回答消息的 steps（小帮手的工具调用行），复核的查询标为 review", async () => {
+test("每一次查询都写进回答消息的 steps（小帮手的工具调用行）", async () => {
   const { store, conversation } = setup();
   store.appendConversationMessage({ id: "reply-1", workspaceId: "w", conversationId: conversation.id, role: "assistant", text: "", payload: { working: true, steps: [] } });
-  const fake = fakeRuntime([answer([due])], CONCIERGE_SKILL, { script: async ({ ask }) => {
+  const fake = fakeRuntime(["改好了。"], CONCIERGE_SKILL, { script: async ({ ask }) => {
     await ask("item/tool/call", { callId: "c1", tool: "find_tasks", arguments: { query: "作业 2" } });
   } });
-  await createConcierge(store, "w", "C:\repo", () => fake.rpc)({ conversationId: conversation.id, replyId: "reply-1", text: "作业2截止改到下周五", mentions: [],
+  await createConcierge(store, "w", "C:\\repo", () => fake.rpc)({ conversationId: conversation.id, replyId: "reply-1", text: "作业2截止改到下周五", mentions: [],
     snapshot: "", pack: pack(), history: [] });
   const steps = store.getConversationMessage("w", "reply-1")!.payload.steps as Array<{ tool: string; args: string; result: string }>;
   expect(steps).toHaveLength(1);
@@ -115,8 +172,8 @@ test("每一次查询都写进回答消息的 steps（小帮手的工具调用�
 
 test("a kept thread gets the whole snapshot once, then only what changed, under its list's heading (2026-11-29)", async () => {
   const { store, conversation } = setup();
-  const fake = fakeRuntime([answer([], "一"), answer([], "二")], CONCIERGE_SKILL);
-  const run = createConcierge(store, "w", "C:\repo", () => fake.rpc);
+  const fake = fakeRuntime(["一", "二"], CONCIERGE_SKILL);
+  const run = createConcierge(store, "w", "C:\\repo", () => fake.rpc);
   const snapshot = (now: string, tasks: string[]) => [`现在：${now}`, "每周可用时段：周一至周五 9–17", "打开的任务（id | 标题 | 截止）：", ...tasks].join("\n");
   await run({ conversationId: conversation.id, text: "早", mentions: [], snapshot: snapshot("09:00", ["- wo-1 | 作业 1 | 10-12"]), pack: pack(), history: [] });
   expect(fake.prompts()[0]).toContain("每周可用时段：周一至周五 9–17");
@@ -133,8 +190,8 @@ test("a kept thread gets the whole snapshot once, then only what changed, under 
 test("「给 Crossline 的话」: a continued thread is told a version it has not seen, once, wrapped as preferences", async () => {
   const { setInstructions } = await import("@crossline/db");
   const { store, conversation } = setup();
-  const fake = fakeRuntime([answer([], "一"), answer([], "二"), answer([], "三")], CONCIERGE_SKILL);
-  const run = createConcierge(store, "w", "C:\repo", () => fake.rpc);
+  const fake = fakeRuntime(["一", "二", "三"], CONCIERGE_SKILL);
+  const run = createConcierge(store, "w", "C:\\repo", () => fake.rpc);
   const ask = (text: string) => run({ conversationId: conversation.id, text, mentions: [], snapshot: "", pack: pack(), history: [] });
   await ask("早");
   setInstructions(store, { workspaceId: "w", ownerId: "p", text: "回答先给结论", by: "person" });
@@ -148,8 +205,8 @@ test("「给 Crossline 的话」: a continued thread is told a version it has no
 
 test("a withdrawn exchange is told to the conversation's own thread with thread/inject_items, and the next turn goes on that thread", async () => {
   const { store, conversation } = setup();
-  const fake = fakeRuntime([answer([], "一"), answer([], "二")], CONCIERGE_SKILL);
-  const run = createConcierge(store, "w", "C:\repo", () => fake.rpc);
+  const fake = fakeRuntime(["一", "二"], CONCIERGE_SKILL);
+  const run = createConcierge(store, "w", "C:\\repo", () => fake.rpc);
   const ask = (text: string) => run({ conversationId: conversation.id, text, mentions: [], snapshot: "", pack: pack(), history: [] });
   await ask("把作业 2 归档");
   const thread = store.getConversation("w", conversation.id)!.codexThreadId!;
@@ -163,7 +220,7 @@ test("a withdrawn exchange is told to the conversation's own thread with thread/
   expect(fake.prompts().at(-1)).toContain("当作从没发生过");
 
   // A runtime that cannot take the note (it is tried again after loading the thread from disk), or none at all: the web lets the thread go.
-  const refusing = fakeRuntime([answer([])], CONCIERGE_SKILL, { injectFails: true });
+  const refusing = fakeRuntime(["好"], CONCIERGE_SKILL, { injectFails: true });
   expect(await tellWithdrawn(store, "w", refusing.rpc, { conversationId: conversation.id, said: "x", replied: "" })).toEqual({ told: false });
   expect(refusing.resumes()).toEqual([thread]);
   expect(await tellWithdrawn(store, "w", undefined, { conversationId: conversation.id, said: "x", replied: "" })).toEqual({ told: false });

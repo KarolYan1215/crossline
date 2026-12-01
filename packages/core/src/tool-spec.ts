@@ -60,7 +60,14 @@ export const TOOL_SPEC: Readonly<Record<string, ToolSpec>> = {
   find_system_part: concierge("private"),
   get_instructions: concierge("private"),
   list_settings: concierge("private"),
-  ledger_query: concierge("private")
+  ledger_query: concierge("private"),
+  settings_overview: concierge("private"),
+  action_help: concierge("none"),
+  // What the 小帮手 does (2026-12-01): collected during the run and carried out by the web after it, on the person's ledger only.
+  act: { reads: "none", effect: "ledger_write", surface: "concierge" },
+  propose: { reads: "none", effect: "ledger_write", surface: "concierge" },
+  ask_person: { reads: "none", effect: "ledger_write", surface: "concierge" },
+  corrects_previous: { reads: "none", effect: "ledger_write", surface: "concierge" }
 };
 
 const UNLISTED: ToolSpec = { reads: "untrusted", effect: "outbound", surface: "runtime" };

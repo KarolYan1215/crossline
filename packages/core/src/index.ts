@@ -518,6 +518,7 @@ export * from "./asks";
 export * from "./archetypes";
 export * from "./steps";
 export * from "./concierge";
+export * from "./concierge-actions-doc";
 export * from "./setting-catalog";
 export * from "./interview-settings";
 export * from "./nudges";

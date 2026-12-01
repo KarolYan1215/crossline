@@ -3,7 +3,7 @@
  *
  * The side bar (2026-11-10, the owner's restructure): the working views — what to do now (今日), what the lines are working towards
  * (主线), the money (记账本, beside the lines it serves) and the work itself (任务) — with 待确认 under them; under 「节奏与回顾」 the
- * one page 「计划与复盘」 (tabs 本周承诺 / 计划 / 收工 / 周复盘) and the portrait; under 「Agent」 what the agents made (Agent 产出) and
+ * one page 「计划与复盘」 (tabs 本周承诺 / 计划 / 收工 / 周复盘), the portrait and the interview beside it; under 「Agent」 what the agents made (Agent 产出) and
  * what runs by itself (自动化); importing and the settings at the foot.
  */
 // `label` is also the id a page passes as `active`: it stays the Chinese key and is translated where it is shown (docs/i18n.md).
@@ -37,7 +37,9 @@ export const DECIDE_ITEM = { label: "待确认", href: "/approvals", badge: true
 /** 「计划与复盘」 opens on its 计划 tab; each tab keeps its own address (`PLAN_TABS` in plan-tabs.tsx). */
 export const RHYTHM_ITEMS = [
   { label: "计划与复盘", href: "/plan", badge: false },
-  { label: "画像", href: "/portrait", badge: false }
+  { label: "画像", href: "/portrait", badge: false },
+  // The interview, beside the portrait it writes (2026-12-01, the owner): details and changes can be added there at any time.
+  { label: "访谈", href: "/onboarding", badge: false }
 ] as const;
 
 export const AGENT_ITEMS = [
@@ -61,4 +63,4 @@ export const PHONE_TABS = [
   DECIDE_ITEM
 ] as const;
 
-export const PHONE_MORE = [RHYTHM_ITEMS[0], { label: "记账本", href: "/ledger", badge: false }, RHYTHM_ITEMS[1], ...AGENT_ITEMS, ...FOOT_ITEMS] as const;
+export const PHONE_MORE = [RHYTHM_ITEMS[0], { label: "记账本", href: "/ledger", badge: false }, RHYTHM_ITEMS[1], RHYTHM_ITEMS[2], ...AGENT_ITEMS, ...FOOT_ITEMS] as const;

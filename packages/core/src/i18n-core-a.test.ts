@@ -8,7 +8,7 @@ import { dayCapacity, predictEnergy } from "./energy-model";
 import { ruleMilestoneRisks } from "./milestone-risk";
 import { nudgeCandidates, type NudgeInput } from "./nudges";
 import { agentAskProgress, classifyAgentFailure, resultNeedsPerson } from "./agent-failure";
-import { actionLabel, keepUsable } from "./concierge";
+import { actionLabel } from "./concierge";
 import { capabilityGap, unavailableOnThirdParty } from "./provider-conformance";
 import { folderPathProblem } from "./source-folders";
 import { timeOrderProblem } from "./artifact-plan";
@@ -90,10 +90,6 @@ describe("core text in English", () => {
   test("the input box's cards and the model connection's limits", () => {
     expect(actionLabel({ action: "note.add", summary: "", args: { text: "x" } }, "en")).toBe("Add a note");
     expect(actionLabel({ action: "note.add", summary: "", args: { text: "x" } })).toBe("记一笔");
-    const refs = { tasks: new Map(), asks: new Map(), ops: new Set<string>(), lines: new Set<string>(), milestones: new Set<string>(), draftMilestones: new Set<string>(),
-      proposals: new Set<string>(), agentResults: new Set<string>() };
-    const kept = keepUsable({ reply: "Done.", confidence: "high", actions: [{ action: "undo", summary: "", args: { opId: "missing" } }], clarify: { question: "", options: [] } }, refs, "en");
-    expect(kept?.reply).toBe("Done. 1 item could not be matched to anything and is not listed.");
     expect(capabilityGap("crossline-research:diligence", undefined, "en")).toBe("Web research needs web search, which this model connection lacks. It needs a ChatGPT sign-in or an OpenAI API key.");
     expect(unavailableOnThirdParty({ webSearch: false, image: false }, "en")).toMatch(/^On this server, Web fact-checking and Portrait figure work only/);
     expect(unavailableOnThirdParty({ webSearch: false, image: false })).toMatch(/^联网查证和画像插图在这台服务器上/);

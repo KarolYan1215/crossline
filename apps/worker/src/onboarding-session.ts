@@ -271,6 +271,10 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
 
     const now = new Date().toISOString();
     let session = store.getOnboardingSession(workspaceId, sessionId);
+    // A reply after the person ended the interview (2026-12-01, the owner's complaint 10): schedule details and changes may be added at any
+    // time, here or through the 小帮手 (`profile.tell`). It is a round like any other — the same extraction reads it — but the interview stays
+    // ended, and the dialogue is told so (`finished`) and answers in fact mode.
+    const finishedBefore = session?.state === "complete";
     // A new main interview runs the profile module first (flow v2, docs/profile-and-agent-kit.md §四); one that has had a round keeps its
     // flow, and a line's own interview has none.
     const lineInterview = sessionId.startsWith("line-");
@@ -421,7 +425,7 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     // What the app did to the last round and which replies the ledger lags behind: sent with every turn, only when there is something.
     const lastRound = coverage.lastRound;
     const notRecorded = unrecordedSince(sessionId, coverage.heardAt);
-    const roundNotes = () => ({ ...(lastRound && (lastRound.removed.length || lastRound.added.length) ? { lastRound } : {}),
+    const roundNotes = () => ({ ...(finishedBefore ? { finished: true } : {}), ...(lastRound && (lastRound.removed.length || lastRound.added.length) ? { lastRound } : {}),
       ...(unrecorded.length ? { unrecorded } : {}), ...(notRecorded.length ? { notRecorded } : {}) });
     const ids = { lines: identities().map((item) => item.id), projects: store.listProjects(workspaceId).map((project) => project.id) };
     // The research threads as of now (onboarding-research.ts): the dialogue leaves a topic alone until its thread has a conclusion.
@@ -947,8 +951,8 @@ export function createOnboardingSessionRunner(store: CrosslineStore, workspaceId
     const { pendingTurn: _ended, ...kept } = current.coverage as Announced & Record<string, unknown>;
     store.saveOnboardingSession({
       ...current, ...(threadId ? { codexThreadId: threadId } : {}),
-      state: output.nextAction === "ready_for_milestones" ? "complete" : "active",
-      coverage: { ...kept, coverage: output.coverage, ...(output.stage ? { stage: output.stage } : {}), ...(progress ? { progress } : {}),
+      state: finishedBefore || output.nextAction === "ready_for_milestones" ? "complete" : "active",
+      coverage: { ...kept, ...(!finishedBefore && output.nextAction === "ready_for_milestones" ? { finishedThrough: roundSeq } : {}), coverage: output.coverage, ...(output.stage ? { stage: output.stage } : {}), ...(progress ? { progress } : {}),
         announcedSources: [...announcedNow, ...sentIds, ...openedNew.map(([ref]) => ref)], heardAt, ...(week.length ? { calendarSent: weekSent } : {}), lastRound: edits,
         ...(cardMode ? { cardTools: cardMode } : {}), ...(startMetRound !== null ? { startMetRound } : {}),
         ...(hidden.size ? { redacted: [...hidden] } : {}), ...(lessonAsked ? { lesson: "asked" as const } : lesson !== "unasked" ? { lesson } : {}),
@@ -1082,7 +1086,9 @@ export function finishInterview(store: CrosslineStore, workspaceId: string, cwd:
     complete: Promise.resolve() };
   const now = new Date().toISOString();
   markFinishing(store, workspaceId, sessionId);
-  store.saveOnboardingSession({ ...session, state: "complete", updatedAt: now });
+  // `finishedThrough`: the last message before the end, so the page folds the conversation up to it and shows later additions open.
+  const finishedThrough = store.listOnboardingMessages(workspaceId, sessionId).at(-1)?.seq;
+  store.saveOnboardingSession({ ...session, state: "complete", ...(finishedThrough !== undefined ? { coverage: { ...session.coverage, finishedThrough } } : {}), updatedAt: now });
   store.appendEvent({ ownerId: store.getWorkspaceOwnerId(workspaceId) ?? "", workspaceId, idempotencyKey: `onboarding:finish:${sessionId}:${now}`,
     type: "onboarding.changed", entityId: sessionId, payload: { change: "finish_requested" } });
   const extractor = createOnboardingExtractor(store, workspaceId, cwd, getClient);

@@ -23,8 +23,8 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const t = tOf(ctx);
   // The calendar step opens the guide for the sign-in address's provider; only the guess goes to the page, not the address.
   const email = await (async () => { try { return (await getAuth().api.getSession({ headers: await headers() }))?.user.email; } catch { return undefined; } })();
-  // No view of the frame is this page: the side bar marks none (it used to mark 设置).
-  return <AppShell className="ob-page" focus={focus} corner={false}>
+  // The side bar's 访谈 entry (2026-12-01); `active` names the view in the frame's own table, not shown text.
+  return <AppShell active={"访谈"} className="ob-page" focus={focus} corner={false}>
     <h1 className="sr-only">{t("访谈")}</h1>
     <OnboardingWorkspace line={valid} calendarGuide={guessSubscriptionGuide(email)} />
   </AppShell>;
