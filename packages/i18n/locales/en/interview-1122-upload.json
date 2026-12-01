@@ -1,6 +1,4 @@
 {
-  "{{count}} 个可读文件，访谈时按需读取，已读入 {{imported}} 个_one": "{{count}} readable file, read when the interview needs it; {{imported}} read in so far",
-  "{{count}} 个可读文件，访谈时按需读取，已读入 {{imported}} 个_other": "{{count}} readable files, read when the interview needs them; {{imported}} read in so far",
   "文件夹完整路径，如 D:\\资料": "Full folder path, e.g. D:\\Documents",
   "选中就上传；密钥和私人证件单据不会上传，其余由模型挑出值得读的": "Uploads as soon as you choose; keys and private papers are not uploaded, and the model picks what is worth reading from the rest",
   "撤销没有成功：文件已经清理。": "Undo failed: the file has already been cleared.",

@@ -1,0 +1,7 @@
+{
+  "按网络位置，约到城市": "from the network, to about the city",
+  "浏览器和网络都没有给出位置": "Neither the browser nor the network gave a location",
+  "本地版的提醒由这台电脑右下角的托盘通知发出，点通知回到 Crossline 窗口；手机推送请在托管版里开启。": "The local edition's reminders come as tray notifications in the corner of this computer's screen; clicking one brings back the Crossline window. Turn on phone push in the hosted edition.",
+  "还有 {{count}} 个排队读入_one": "{{count}} more queued to read",
+  "还有 {{count}} 个排队读入_other": "{{count}} more queued to read"
+}

@@ -4,14 +4,16 @@ import { lstat, open, readdir, readFile, realpath, stat } from "node:fs/promises
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  DEVICE_FOLDER_SCREEN_LIMIT, FOLDER_MAX_ENTRIES, chatHistoryName, FOLDER_MAX_FILES, RECORDING_SETTLE_MS, SOURCE_FOLDERS_SETTING, cleanFolderNames, cleanFolderRules, credentialName, credentialText, excludedByRules, folderFileAction, folderGroup, folderLabel,
+  FOLDER_MAX_ENTRIES, FOLDER_MAX_FILES, RECORDING_SETTLE_MS, SOURCE_FOLDERS_SETTING, cleanFolderNames, cleanFolderRules, credentialName, credentialText, excludedByRules, folderFileAction, folderGroup, folderLabel,
   folderPathProblem, LOCAL_ONLY_MASK, PDK_TERMS_SETTING, pdkHit, readPdkTerms, readSourceFolders, redactSecrets, sensitiveName, sensitiveText, skipFolderDirectory,
-  sourceFolderIndexSetting, sourceKindFor, type FolderIndexEntry, type SourceFolder, type SourceKind, tFor, type Locale
+  sourceFolderIndexSetting, sourceFolderTreeSetting, sourceKindFor, type FolderIndexEntry, type SourceFolder, type SourceKind, tFor, type Locale
 } from "@crossline/core";
 import type { CrosslineStore, StoredSourceDocument } from "@crossline/db";
 import { ownerOf } from "./owner";
 import { privacyOf } from "./git-commits";
 import { localeOf } from "./locale";
+import { dirOf, dirtyDirs, readFolderTree, rollUpTree, rulesDigest } from "./folder-tree";
+import type { FolderChanges } from "./folder-watch";
 
 /** 「内容含身份证号」: what a file's opening was found to hold, said in the workspace's language (the label is core's). */
 const contains = (what: string, locale: Locale | undefined) => { const t = tFor(locale); return t("内容含{{what}}", { what: t(what) }); };
@@ -19,8 +21,10 @@ const contains = (what: string, locale: Locale | undefined) => { const t = tFor(
 /**
  * Authorized folders (docs/onboarding-v3.md 「文件夹授权」; the rules are in `packages/core/src/source-folders.ts`). The worker walks a
  * folder, copies each readable file into the app's own `sources/` (by content hash, like an upload, so the reading never depends on the
- * original staying put) and has it read; a file it cannot read is recorded by name. On every tick it walks again and reads only what is
- * new or changed — the index keeps size and modification time per relative path.
+ * original staying put) and has it read; a file it cannot read is recorded by name. Everything readable is read in advance (the owner's
+ * decision of 2026-12-01 replaced D3's 「list now, read when the interview asks」), newest first, in passes with a time budget; afterwards
+ * only what changed is read again — the live watcher (folder-watch.ts) names the paths, and after a restart the per-directory roll-up
+ * (folder-tree.ts) skips every subtree that did not change. The index keeps size and modification time per relative path.
  *
  * What is not read (decided 2026-10-15): what the person excluded (kept with the authorization), files that look like private papers by
  * name or by the IDs in their opening text unless the person includes them, second copies of one content, and past `FOLDER_MAX_FILES`
@@ -46,8 +50,8 @@ export type FolderScan = {
 type Rules = { exclude?: string[]; include?: string[]; names?: string[] };
 
 const EXTENSION: Record<SourceKind, string> = { pdf: "pdf", docx: "docx", image: "img", audio: "audio", text: "txt" };
-/** New or changed files read per folder per tick; the rest wait for the next one, so a large folder never holds the tick. */
-const READ_PER_PASS = 40;
+/** How long one pass reads one folder; what is left waits for the next pass, which the caller runs soon after (a background queue). */
+export const READ_BUDGET_MS = 20_000;
 const slash = (relative: string) => relative.replace(/\\/g, "/");
 const included = (relative: string, rules: Rules) => (rules.include ?? []).some((item) => item.toLowerCase() === slash(relative).toLowerCase());
 /** Read in full (`read`) or recorded by name (`name_only`), as opposed to left out. */
@@ -63,7 +67,7 @@ export const localOnlyFile = (folder: SourceFolder, relative: string, terms: rea
 /** A folder's name as it may be shown to a model or sent: masked when the folder is local only or its path hits a PDK term. */
 export const shownFolderLabel = (folder: SourceFolder, terms: readonly string[]) => folder.localOnly || pdkHit(folder.path, terms) ? LOCAL_ONLY_MASK : folder.label;
 /** A masked entry's document: its name is `[仅本地]` and the extension. */
-const maskedDocument = (fileName: string) => (fileName.split("/").pop() ?? "").startsWith(LOCAL_ONLY_MASK);
+export const maskedDocument = (fileName: string) => (fileName.split("/").pop() ?? "").startsWith(LOCAL_ONLY_MASK);
 
 /**
  * Walks a folder without following links (a junction can loop or lead anywhere), skipping what `skipFolderDirectory` names and what the
@@ -71,14 +75,17 @@ const maskedDocument = (fileName: string) => (fileName.split("/").pop() ?? "").s
  * bytes become one stored row when read, and versions of one document are the model's call after reading (source-versions.ts) — the old
  * rule that kept the copy with the shortest name is gone (2026-11-22).
  */
-export async function scanFolder(root: string, rules: Rules = {}, options: { peekText?: boolean; audio?: boolean; locale?: Locale } = {}): Promise<FolderScan> {
+export async function scanFolder(root: string, rules: Rules = {}, options: { peekText?: boolean; audio?: boolean; locale?: Locale;
+  /** Walk only these directories (relative, `/`): `deep` with everything under them, else their own files. Default: the whole folder. */
+  start?: Array<{ dir: string; deep: boolean }>; maxFiles?: number } = {}): Promise<FolderScan> {
+  const maxFiles = options.maxFiles ?? FOLDER_MAX_FILES;
   const audio = { audio: Boolean(options.audio), locale: options.locale };
   const files: ScannedFile[] = [];
   const credentials: FolderScan["credentials"] = [];
   let entries = 0, skippedDirectories = 0, truncated = false;
-  const queue = [""];
+  const queue = (options.start ?? [{ dir: "", deep: true }]).map((item) => ({ dir: item.dir.split("/").join(path.sep), deep: item.deep }));
   walk: while (queue.length) {
-    const relativeDir = queue.shift()!;
+    const { dir: relativeDir, deep } = queue.shift()!;
     let listing;
     try { listing = await readdir(path.join(root, relativeDir), { withFileTypes: true }); } catch { continue; }
     for (const entry of listing) {
@@ -87,7 +94,7 @@ export async function scanFolder(root: string, rules: Rules = {}, options: { pee
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         if (skipFolderDirectory(entry.name)) skippedDirectories += 1;
-        else if (!excludedByRules(`${slash(relative)}/`, rules.exclude)) queue.push(relative);
+        else if (deep && !excludedByRules(`${slash(relative)}/`, rules.exclude)) queue.push({ dir: relative, deep: true });
         continue;
       }
       if (!entry.isFile() || excludedByRules(relative, rules.exclude)) continue;
@@ -113,10 +120,10 @@ export async function scanFolder(root: string, rules: Rules = {}, options: { pee
     if (hit) file.sensitive = contains(hit, options.locale);
   }
   const readable = files.filter((file) => file.action.action === "read" && !file.sensitive).sort((a, b) => b.mtimeMs - a.mtimeMs);
-  for (const file of readable.slice(FOLDER_MAX_FILES)) file.capped = true;
-  const toRead = readable.slice(0, FOLDER_MAX_FILES);
+  for (const file of readable.slice(maxFiles)) file.capped = true;
+  const toRead = readable.slice(0, maxFiles);
   return { files, read: toRead.length, nameOnly: files.filter((file) => file.action.action === "name_only" && !file.sensitive).length,
-    bytes: toRead.reduce((sum, file) => sum + file.size, 0), skippedDirectories, over: Math.max(0, readable.length - FOLDER_MAX_FILES),
+    bytes: toRead.reduce((sum, file) => sum + file.size, 0), skippedDirectories, over: Math.max(0, readable.length - maxFiles),
     truncated, credentials };
 }
 
@@ -131,7 +138,7 @@ const list = (store: CrosslineStore, workspaceId: string) => readSourceFolders(s
 const save = (store: CrosslineStore, workspaceId: string, folders: SourceFolder[]) => store.setSetting(workspaceId, SOURCE_FOLDERS_SETTING, JSON.stringify(folders));
 const update = (store: CrosslineStore, workspaceId: string, id: string, patch: Partial<SourceFolder>) =>
   save(store, workspaceId, list(store, workspaceId).map((folder) => folder.id === id ? { ...folder, ...patch } : folder));
-const readIndex = (store: CrosslineStore, workspaceId: string, id: string): Record<string, FolderIndexEntry> => {
+export const readIndex = (store: CrosslineStore, workspaceId: string, id: string): Record<string, FolderIndexEntry> => {
   try { return JSON.parse(store.getSetting(workspaceId, sourceFolderIndexSetting(id)) ?? "{}") as Record<string, FolderIndexEntry>; } catch { return {}; }
 };
 
@@ -143,8 +150,11 @@ export type FolderDeps = {
    * kept, so a file whose text holds an ID is never stored.
    */
   readText: (bytes: Uint8Array, kind: StoredSourceDocument["kind"], locale?: Locale, fileName?: string) => Promise<{ status: StoredSourceDocument["extractionStatus"]; text: string; note?: string }>;
-  /** This computer's own folders (the machine owner, not the hosted server or a linked device): listed, and read when the interview asks. */
-  onDemand?: boolean;
+  /** The live watcher's plan for each folder (folder-watch.ts); without it every pass walks the whole folder. */
+  changes?: FolderChanges;
+  /** How long one pass reads one folder (`READ_BUDGET_MS`), and the clock it is measured on (tests). */
+  budgetMs?: number;
+  clock?: () => number;
   /** 录音自动转写 is on: recordings are queued for transcription (`recordings.ts`) instead of being left alone. */
   audio?: boolean;
   now?: () => number;
@@ -258,6 +268,7 @@ export function removeFolder(store: CrosslineStore, workspaceId: string, id: str
   const purged = options.purge && options.dataDir ? dropDocuments(store, workspaceId, folder, Object.values(readIndex(store, workspaceId, id)), [], options.dataDir, "revoked") : 0;
   save(store, workspaceId, before.filter((item) => item.id !== id));
   store.deleteSetting(workspaceId, sourceFolderIndexSetting(id));
+  store.deleteSetting(workspaceId, sourceFolderTreeSetting(id));
   store.appendEvent({ ownerId: ownerOf(store, workspaceId), workspaceId, idempotencyKey: `sources.folder_revoked:${id}:${randomUUID()}`,
     type: "person.decided", entityId: id, payload: { folderId: id, label: folder.label, purged, subject: "sources", decision: "folder_revoked" } });
   return { removed: true, purged };
@@ -284,8 +295,13 @@ export async function setFolderRules(store: CrosslineStore, workspaceId: string,
 }
 
 /**
- * Reads what is new or changed in one folder (at most `READ_PER_PASS` per call) and records what it saw; first removes what an exclusion
- * or a suspected private paper now leaves out. A file whose content is the same as one already stored becomes that document.
+ * Brings one folder's index up to date and reads what is new or changed, newest first, for at most `READ_BUDGET_MS`; first removes what an
+ * exclusion or a suspected private paper now leaves out. A file whose content is the same as one already stored becomes that document.
+ *
+ * What is compared depends on `deps.changes` (folder-watch.ts): `paths` — only those paths and their directories are looked at, no walk;
+ * `idle` — nothing changed and nothing waits, nothing is done; `full` (or no watcher) — the whole folder is walked and only directories
+ * whose roll-up moved are compared with the index. The roll-up is saved only once nothing waits, so the files a pass had no time for are
+ * found again by the next one.
  */
 export async function syncFolder(store: CrosslineStore, workspaceId: string, folder: SourceFolder, deps: FolderDeps): Promise<{ read: number; waiting: number; removed: number }> {
   const locale = localeOf(store, workspaceId);
@@ -294,19 +310,55 @@ export async function syncFolder(store: CrosslineStore, workspaceId: string, fol
   if (!exists) { update(store, workspaceId, folder.id, { lastScanAt: new Date().toISOString(), lastError: t("找不到这个文件夹了（移动、改名或拔掉了磁盘？）") }); return { read: 0, waiting: 0, removed: 0 }; }
   const saved = list(store, workspaceId).find((item) => item.id === folder.id) ?? folder;
   const rules = { ...saved, names: personNames(store, workspaceId, saved.names) };
-  const scan = await scanFolder(folder.path, rules, { audio: Boolean(deps.audio), locale });
-  const index = readIndex(store, workspaceId, folder.id);
-  const present = new Map(scan.files.map((file) => [file.relative, file]));
   const terms = pdkTermsOf(store, workspaceId);
+  const salt = JSON.stringify([rules.exclude ?? [], rules.include ?? [], rules.names ?? [], Boolean(saved.localOnly), terms, Boolean(deps.audio)]);
+  const before = readFolderTree(store.getSetting(workspaceId, sourceFolderTreeSetting(folder.id)));
+  let plan = deps.changes?.plan(folder.id) ?? { mode: "full" as const };
+  // Rules changed since the last walk (no file event says so): everything is looked at again under the new ones.
+  if (plan.mode !== "full" && before?.rules !== rulesDigest(salt)) plan = { mode: "full" };
+  if (plan.mode === "idle") return { read: 0, waiting: 0, removed: 0 };
+  const index = readIndex(store, workspaceId, folder.id);
+
+  // What this pass looks at: a set of directories (`own` files only, or `deep` with everything below) plus paths that are gone.
+  let inScope: (relative: string) => boolean = () => true;
+  let start: Array<{ dir: string; deep: boolean }> | undefined;
+  if (plan.mode === "paths") {
+    const own = new Set<string>(), deep = new Set<string>();
+    for (const raw of plan.paths) {
+      const relative = cleanRelative(raw);
+      if (!relative || relative.split("/").some(skipFolderDirectory)) continue;
+      const info = await lstat(path.join(folder.path, relative)).catch(() => undefined);
+      // A directory that appeared or was renamed in: everything under it. A file, or a path that is gone: its directory's own files,
+      // and (gone) any entry under it, in case it was a directory.
+      if (info?.isDirectory()) deep.add(relative);
+      else { own.add(dirOf(relative)); if (!info) deep.add(relative); }
+    }
+    const under = (relative: string) => [...deep].some((dir) => relative === dir || relative.startsWith(`${dir}/`));
+    inScope = (relative) => { const slashed = slash(relative); return own.has(dirOf(slashed)) || under(slashed); };
+    // A gone path is only a scope for removal: nothing is there to walk.
+    const walkable = await Promise.all([...deep].map(async (dir) => (await lstat(path.join(folder.path, dir)).catch(() => undefined))?.isDirectory() ? dir : undefined));
+    start = [...[...own].map((dir) => ({ dir, deep: false })), ...walkable.filter((dir): dir is string => dir !== undefined).map((dir) => ({ dir, deep: true }))];
+  }
+  const scan = await scanFolder(folder.path, rules, { audio: Boolean(deps.audio), locale, ...(start ? { start } : {}) });
+  // Old on-demand entries (D3 listed or screened them without reading) make every directory dirty once, so they are read in now.
+  const legacy = Object.values(index).some((entry) => (entry.listed || entry.screened) && !entry.documentId);
+  const tree = plan.mode === "full" ? rollUpTree(scan.files, salt) : undefined;
+  if (tree && !legacy) {
+    const dirty = dirtyDirs(before?.dirs, tree);
+    inScope = (relative) => { const dir = dirOf(slash(relative)); return dirty.has(dir) || !tree[dir]; };
+  }
+  const present = new Map(scan.files.map((file) => [file.relative, file]));
   const privateFile = (relative: string) => localOnlyFile(saved, relative, terms);
   let masked: Set<string> | undefined;
   const isMasked = (documentId: string) => Boolean(documentId) && (masked ??= new Set(store.listSourceDocuments(workspaceId)
     .filter((doc) => maskedDocument(doc.fileName)).map((doc) => doc.id))).has(documentId);
-  // Left out now (excluded, a credential, or a private paper not ticked back): what was read from it goes. Gone from disk: the entry goes,
-  // the document stays. An entry that does not match the file's 「仅本地」 state goes too — content read before the folder was marked, a
-  // queued recording, or a masked entry after the mark was taken off — so the file is handled again the way it now should be.
+  // Left out now (excluded, a credential, or a private paper not ticked back): what was read from it goes. Gone from disk (deleted, or
+  // renamed — the new name is read as a new file, by its content the same document): the entry goes, the document stays. An entry that
+  // does not match the file's 「仅本地」 state goes too — content read before the folder was marked, a queued recording, or a masked entry
+  // after the mark was taken off — so the file is handled again the way it now should be.
   const dropped: FolderIndexEntry[] = [];
   for (const [relative, entry] of Object.entries(index)) {
+    if (!inScope(relative)) continue;
     const file = present.get(relative);
     const leftOut = excludedByRules(relative, rules.exclude) || Boolean(file?.sensitive) || Boolean(credentialName(relative))
       || Boolean(!included(relative, rules) && (sensitiveName(relative, rules.names) || entry.flagged)) || privateFile(relative) !== isMasked(entry.documentId);
@@ -318,54 +370,55 @@ export async function syncFolder(store: CrosslineStore, workspaceId: string, fol
 
   // New or changed recordings join the queue once they have settled (a file still being written or synced is left for the next pass).
   const now = deps.now?.() ?? Date.now();
+  let unsettled = 0;
   for (const file of scan.files) {
-    if (file.action.action !== "audio" || file.sensitive || privateFile(file.relative)) continue;
+    if (file.action.action !== "audio" || file.sensitive || privateFile(file.relative) || !inScope(file.relative)) continue;
     const known = index[file.relative];
     if (known?.audio && known.size === file.size && known.mtimeMs === file.mtimeMs) continue;
-    if (now - file.mtimeMs < RECORDING_SETTLE_MS) continue;
+    if (now - file.mtimeMs < RECORDING_SETTLE_MS) { unsettled += 1; continue; }
     index[file.relative] = { size: file.size, mtimeMs: file.mtimeMs, documentId: "", audio: "queued" };
   }
 
-  const changed = scan.files.filter((file) => {
+  const toRead = scan.files.filter((file) => {
     // A recording in a 「仅本地」 place is recorded like any of its files: masked, never transcribed.
-    if (!kept(file) || (file.action.action === "audio" && !privateFile(file.relative))) return false;
+    if (!kept(file) || (file.action.action === "audio" && !privateFile(file.relative)) || !inScope(file.relative)) return false;
     const known = index[file.relative];
-    return !known || known.size !== file.size || known.mtimeMs !== file.mtimeMs || Boolean(known.sensitive && !known.hard && included(file.relative, rules));
-  });
-  // On the person's own computer an authorized folder is not imported (D3, 2026-11-22): what was there when it was authorized is only
-  // listed, and the interview opens a file when it needs it (`readFolderFile`). What the person writes there afterwards is read as before —
-  // it is new work, which the deliverable check compares with their tasks — and so is anything already read that changed.
-  const authorizedAt = Date.parse(saved.addedAt);
-  // AI conversations (D14) are the exception: a folder of Codex, Claude Code or ChatGPT exports is given to be read and digested segment
-  // by segment (chat-digest.ts), which only works on what was read; listing them would leave the history unused (docs/plans/desktop-local-1122.md).
-  const listOnly = (file: ScannedFile) => Boolean(deps.onDemand) && !privateFile(file.relative) && !chatHistoryName(file.relative) && !index[file.relative]?.documentId
-    && !(Number.isFinite(authorizedAt) && file.mtimeMs >= authorizedAt);
-  for (const file of changed.filter(listOnly)) index[file.relative] = { size: file.size, mtimeMs: file.mtimeMs, documentId: "", listed: true };
-  const toRead = changed.filter((file) => !listOnly(file));
+    return !known || Boolean((known.listed || known.screened) && !known.documentId) || known.size !== file.size || known.mtimeMs !== file.mtimeMs
+      || Boolean(known.sensitive && !known.hard && included(file.relative, rules));
+  }).sort((a, b) => b.mtimeMs - a.mtimeMs);
   const reading = readingContext(store, workspaceId, index);
-  let done = 0;
-  for (const file of toRead.slice(0, READ_PER_PASS)) {
+  const clock = deps.clock ?? Date.now;
+  const until = clock() + (deps.budgetMs ?? READ_BUDGET_MS);
+  let done = 0, tried = 0;
+  for (const file of toRead) {
+    if (tried > 0 && clock() >= until) break;
+    tried += 1;
     const entry = privateFile(file.relative) ? localOnlyEntry(store, workspaceId, saved, file, terms, reading)
       : await importFolderFile(store, workspaceId, folder, file, rules, deps, reading);
     if (!entry) continue;
     index[file.relative] = entry;
     done += 1;
   }
+  const waiting = toRead.length - tried;
   store.setSetting(workspaceId, sourceFolderIndexSetting(folder.id), JSON.stringify(index));
-  const autoExcluded = [
-    ...scan.credentials.map((file) => ({ ...file, hard: true as const })),
-    ...Object.entries(index).filter(([, entry]) => entry.sensitive && entry.hard).map(([relative, entry]) => ({ relative: slash(relative), reason: entry.sensitive!, hard: true as const })),
-    ...scan.files.filter((file) => file.sensitive).map((file) => ({ relative: slash(file.relative), reason: file.sensitive! })),
-    ...Object.entries(index).filter(([, entry]) => entry.sensitive && !entry.hard).map(([relative, entry]) => ({ relative: slash(relative), reason: entry.sensitive! }))
-  ].slice(0, 300);
-  const { lastError: _cleared, onDemand: _mode, imported: _count, ...rest } = list(store, workspaceId).find((item) => item.id === folder.id) ?? folder;
+  // The roll-up is what the next start compares against: saved only when this walk left nothing for later.
+  if (tree && waiting === 0 && unsettled === 0) store.setSetting(workspaceId, sourceFolderTreeSetting(folder.id), JSON.stringify({ rules: rulesDigest(salt), dirs: tree }));
+  deps.changes?.done(folder.id, { full: plan.mode === "full", waiting: waiting + unsettled });
+  const { lastError: _cleared, onDemand: _mode, imported: _count, waiting: _waiting, ...rest } = list(store, workspaceId).find((item) => item.id === folder.id) ?? folder;
   // Copies of one content are one stored row: the entries beyond the first that point at a document already pointed at.
   const documents = Object.values(index).map((entry) => entry.documentId).filter(Boolean);
   const imported = new Set(documents).size;
+  // A pass over a few changed paths does not know the whole folder's counts: those stay as the last walk left them.
+  const counts = plan.mode === "full" ? { files: scan.read, nameOnly: scan.nameOnly, bytes: scan.bytes, capped: scan.over > 0 || scan.truncated, over: scan.over,
+    autoExcluded: [
+      ...scan.credentials.map((file) => ({ ...file, hard: true as const })),
+      ...Object.entries(index).filter(([, entry]) => entry.sensitive && entry.hard).map(([relative, entry]) => ({ relative: slash(relative), reason: entry.sensitive!, hard: true as const })),
+      ...scan.files.filter((file) => file.sensitive).map((file) => ({ relative: slash(file.relative), reason: file.sensitive! })),
+      ...Object.entries(index).filter(([, entry]) => entry.sensitive && !entry.hard).map(([relative, entry]) => ({ relative: slash(relative), reason: entry.sensitive! }))
+    ].slice(0, 300) } : {};
   save(store, workspaceId, list(store, workspaceId).map((item) => item.id === folder.id
-    ? { ...rest, lastScanAt: new Date().toISOString(), files: scan.read, nameOnly: scan.nameOnly, bytes: scan.bytes, capped: scan.over > 0 || scan.truncated,
-      over: scan.over, duplicates: documents.length - imported, autoExcluded, ...(deps.onDemand ? { onDemand: true as const, imported } : {}) } : item));
-  return { read: done, waiting: Math.max(0, toRead.length - done), removed };
+    ? { ...rest, lastScanAt: new Date().toISOString(), ...counts, duplicates: documents.length - imported, imported, ...(waiting ? { waiting } : {}) } : item));
+  return { read: done, waiting, removed };
 }
 
 type ReadingContext = { owner: string; bySha: Map<string, StoredSourceDocument>; createdHere: Set<string> };
@@ -470,18 +523,18 @@ export function folderDocuments(store: CrosslineStore, workspaceId: string): Map
 let folderReading: { deps: FolderDeps; allowed: (workspaceId: string) => boolean } | undefined;
 export function configureFolderReading(value: typeof folderReading): void { folderReading = value; }
 export function folderReaderFor(workspaceId: string): FolderDeps | undefined {
-  return folderReading?.allowed(workspaceId) ? { ...folderReading.deps, onDemand: true } : undefined;
+  return folderReading?.allowed(workspaceId) ? folderReading.deps : undefined;
 }
 
 /** A relative path the model gave, made safe: forward slashes, no drive, no leading slash, no `..`; undefined when it is none of these. */
-function cleanRelative(raw: string): string | undefined {
+export function cleanRelative(raw: string): string | undefined {
   const relative = raw.replace(/\\/g, "/").replace(/^\.\/+/, "").replace(/\/+$/, "");
   if (/^[A-Za-z]:/.test(relative) || relative.startsWith("/") || relative.split("/").some((part) => part === "..")) return undefined;
   return relative;
 }
 
 /** The real path of `relative` inside the folder, or undefined when it leads outside it (`..`, a link, a junction). */
-async function inside(folder: SourceFolder, relative: string): Promise<string | undefined> {
+export async function inside(folder: SourceFolder, relative: string): Promise<string | undefined> {
   const root = await realpath(folder.path).catch(() => undefined);
   if (!root) return undefined;
   const full = path.resolve(root, relative);
@@ -494,7 +547,7 @@ async function inside(folder: SourceFolder, relative: string): Promise<string | 
 }
 
 /** Why a file of a folder is not shown to a model, or undefined: the same rules the walk obeys (D15: a folder's private papers are skipped). */
-function leftOutOf(folder: SourceFolder, relative: string, names: string[], locale: Locale | undefined, terms: readonly string[]): string | undefined {
+export function leftOutOf(folder: SourceFolder, relative: string, names: string[], locale: Locale | undefined, terms: readonly string[]): string | undefined {
   const t = tFor(locale);
   if (localOnlyFile(folder, relative, terms)) return t("这是仅本地的文件夹或文件，内容不读。");
   if (relative.split("/").slice(0, -1).some(skipFolderDirectory) || excludedByRules(relative, folder.exclude)) return t("这个位置已被排除。");
@@ -609,42 +662,4 @@ export async function folderFileBytes(store: CrosslineStore, workspaceId: string
   const known = readIndex(store, workspaceId, folder.id)[Object.keys(readIndex(store, workspaceId, folder.id)).find((item) => slash(item) === relative) ?? ""];
   if (known?.sensitive || known?.hard) return { ok: false, message: t("这个文件的内容含{{what}}，不读。", { what: known.sensitive ?? "" }) };
   return { ok: true, name: path.basename(real), size: info.size, data: await readFile(real) };
-}
-
-/** A listed file as the screening sees it: the relative path with `/`, its size and its modification time. */
-export type ListedFile = { path: string; size: number; modified: number };
-/**
- * The site's answer for one folder's listed files: the paths it keeps, `"unavailable"` when it had no model answer (no model, quota), or
- * undefined when it could not be reached (the files stay listed and are offered again on the next pass).
- */
-export type ScreenListed = (folder: string, files: ListedFile[]) => Promise<string[] | "unavailable" | undefined>;
-
-/**
- * A linked device's folders (D3, docs/plans/2026-11-22-interview-and-import-redesign.md §四.4): its site cannot open a file later, so what
- * an authorized folder held when it was authorized is only listed (`syncFolder` with `onDemand`), the list — names, sizes and dates, never
- * content — is screened by the site's model, and only the files it keeps are read in, through `readFolderFile` with every check the walk
- * makes (inside the folder, nothing excluded, no credential, no private paper; keys in the text refuse the file). Without a model answer
- * the most recently changed files are kept, as the page does for a folder picked in the browser. The rest are marked `screened` and not
- * offered again. Answers how many files were read in.
- */
-export async function importScreenedFiles(store: CrosslineStore, workspaceId: string, deps: FolderDeps, screen: ScreenListed): Promise<number> {
-  let read = 0;
-  const terms = pdkTermsOf(store, workspaceId);
-  for (const folder of list(store, workspaceId)) {
-    // 「仅本地」 names never go to the site's model, not even as a list.
-    const files = Object.entries(readIndex(store, workspaceId, folder.id))
-      .filter(([relative, entry]) => entry.listed && !entry.screened && !entry.documentId && !localOnlyFile(folder, relative, terms))
-      .map(([relative, entry]) => ({ path: slash(relative), size: entry.size, modified: entry.mtimeMs })).sort((a, b) => b.modified - a.modified);
-    if (!files.length) continue;
-    const answer = await screen(folder.label, files).catch(() => undefined);
-    if (!answer) continue;
-    const offered = new Set(files.map((file) => file.path));
-    const keep = (answer === "unavailable" ? files.map((file) => file.path) : answer.filter((item) => offered.has(item))).slice(0, DEVICE_FOLDER_SCREEN_LIMIT);
-    for (const relative of keep) if ((await readFolderFile(store, workspaceId, deps, folder.id, relative)).ok) read += 1;
-    // Read the index again: the reads above wrote it. What was offered and is still only listed was left out by the screening.
-    const index = readIndex(store, workspaceId, folder.id);
-    for (const [relative, entry] of Object.entries(index)) if (entry.listed && !entry.documentId && offered.has(slash(relative))) index[relative] = { ...entry, screened: true };
-    store.setSetting(workspaceId, sourceFolderIndexSetting(folder.id), JSON.stringify(index));
-  }
-  return read;
 }

@@ -11,13 +11,33 @@ import type { PersonPlace } from "./opportunity-watch";
  */
 export const DEVICE_LOCATION_CONSENT = "location.device.consent";
 export const DEVICE_LOCATION_SETTING = "location.device";
-export type DeviceLocation = { lat: number; lon: number; at: string; city?: string | undefined; country?: string | undefined };
+export type DeviceLocation = { lat: number; lon: number; at: string; city?: string | undefined; country?: string | undefined;
+  /** `ip`: the local edition's fallback when the browser and Windows gave no position — the network's city, not the device's (2026-12-01). */
+  source?: "device" | "ip" | undefined; region?: string | undefined };
 /** Two decimals: about 1.1 km of latitude. */
 export const roundCoord = (value: number): number => Math.round(value * 100) / 100;
 export function deviceReading(lat: unknown, lon: unknown, at: string): DeviceLocation | undefined {
   const a = Number(lat), b = Number(lon);
   if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180) return undefined;
   return { lat: roundCoord(a), lon: roundCoord(b), at };
+}
+/**
+ * The IP fallback (the owner's decision of 2026-12-01): on the local edition, when the browser and Windows give no position (location
+ * services off, a timeout), the worker asks one keyless HTTPS service where this computer's network address is. Only the city, region,
+ * country and a point rounded like a device reading are kept; never the address itself, the provider, the postal code or the zone.
+ */
+export const IP_GEO_HOST = "ipapi.co";
+export const IP_GEO_URL = `https://${IP_GEO_HOST}/json/`;
+export type IpLocation = { lat: number; lon: number; city: string; region: string; country: string };
+export function ipLocationFrom(body: unknown): IpLocation | undefined {
+  if (!body || typeof body !== "object") return undefined;
+  const row = body as Record<string, unknown>;
+  if (row.error === true || row.reserved === true) return undefined;
+  const lat = Number(row.latitude), lon = Number(row.longitude);
+  const text = (value: unknown) => typeof value === "string" ? value.trim().slice(0, 80) : "";
+  const city = text(row.city);
+  if (!city || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return undefined;
+  return { lat: roundCoord(lat), lon: roundCoord(lon), city, region: text(row.region), country: text(row.country_name) || text(row.country) };
 }
 export function readDeviceLocation(raw: string | null | undefined): DeviceLocation | undefined {
   try {

@@ -15,6 +15,10 @@ const deviceName = (t: Translate) => /iPhone/.test(navigator.userAgent) ? "iPhon
 /** Why this device cannot take notifications, in words, or undefined when it can. */
 export function pushBlocker(t: Translate = same): string | undefined {
   const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+  // The local edition (loopback, never https): its reminders come as this computer's tray notifications (2026-12-01); a phone is pushed
+  // from the hosted app.
+  if (location.protocol !== "https:" && ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname))
+    return t("本地版的提醒由这台电脑右下角的托盘通知发出，点通知回到 Crossline 窗口；手机推送请在托管版里开启。");
   if (location.protocol !== "https:") return t("要用 https 地址打开这一页，才能开启推送。");
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
     return /iPhone|iPad/.test(navigator.userAgent) && !standalone

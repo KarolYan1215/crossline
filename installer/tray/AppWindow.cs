@@ -175,10 +175,17 @@ namespace Crossline
             catch (System.ComponentModel.Win32Exception) { }
         }
 
+        /// <summary>
+        /// What the app's own pages may use, and nothing for any other origin. Geolocation (the owner's decision of 2026-12-01) is still
+        /// asked only by the 设备位置 card after the person turned its consent on and pressed the button; the server keeps two decimals.
+        /// </summary>
         void OnPermission(object sender, CoreWebView2PermissionRequestedEventArgs e)
         {
+            // permissions:begin
             var allowed = IsOwnOrigin(e.Uri) && (e.PermissionKind == CoreWebView2PermissionKind.Microphone || e.PermissionKind == CoreWebView2PermissionKind.Camera
-                || e.PermissionKind == CoreWebView2PermissionKind.Notifications || e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead);
+                || e.PermissionKind == CoreWebView2PermissionKind.Notifications || e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead
+                || e.PermissionKind == CoreWebView2PermissionKind.Geolocation);
+            // permissions:end
             e.State = allowed ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
         }
 

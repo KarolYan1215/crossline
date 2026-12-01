@@ -12,6 +12,12 @@ import { useEffect, useState } from "react";
  */
 export const DESKTOP_OPS = ["info", "pickFolder", "openFolder", "notify"] as const;
 export type DesktopOp = (typeof DESKTOP_OPS)[number];
+/**
+ * What the window lets this app's own pages use (`OnPermission` in `installer/tray/AppWindow.cs`; every other origin gets nothing):
+ * voice input, the camera sampler, notifications, pasting, and since 2026-12-01 the device location (still behind its own consent and the
+ * person's press; the server keeps two decimals). The test reads the C# and fails when the two differ.
+ */
+export const DESKTOP_PERMISSIONS = ["Microphone", "Camera", "Notifications", "ClipboardRead", "Geolocation"] as const;
 
 type WebViewHost = {
   postMessage: (message: unknown) => void;

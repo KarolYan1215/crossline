@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { SOURCE_FOLDERS_SETTING, folderPathProblem, readSourceFolders } from "@crossline/core";
 import { CrosslineStore } from "@crossline/db";
 import { fileURLToPath } from "node:url";
-import { addFolder, configureFolderReading, folderDocuments, folderReaderFor, importScreenedFiles, listFolderEntries, previewFolder, readFolderFile, removeFolder, scanFolder, setFolderLines, setFolderRules, syncFolder } from "./source-folders";
+import { addFolder, configureFolderReading, folderDocuments, folderReaderFor, listFolderEntries, previewFolder, readFolderFile, removeFolder, scanFolder, setFolderLines, setFolderRules, syncFolder } from "./source-folders";
 import { createFolderClassifier } from "./folder-classifier";
 import { fakeRuntime } from "./testing/fake-runtime";
 
@@ -105,6 +105,7 @@ const addCourse = async (rules?: { exclude?: string[]; include?: string[]; names
   if (added.state !== "added") throw new Error("not added");
   return added.folder;
 };
+const first = () => readSourceFolders(store.getSetting(workspaceId, SOURCE_FOLDERS_SETTING))[0]!;
 const names = () => store.listSourceDocuments(workspaceId).map((doc) => doc.fileName).sort();
 
 test("private papers are left out by name, shown apart in the preview, and read only once ticked back", async () => {
@@ -167,69 +168,74 @@ test("copies of one content are stored once, whichever name came first; no name 
   expect(readSourceFolders(store.getSetting(workspaceId, SOURCE_FOLDERS_SETTING))[0]).toMatchObject({ duplicates: 2 });
 });
 
-test("on this computer a folder is listed, not imported; what is written there after authorizing is read as it arrives", async () => {
-  const old = new Date(Date.UTC(2026, 0, 1));
-  for (const file of ["syllabus.md", "week1/notes.txt", "week1/slides.pptx"]) utimesSync(path.join(root, "course", file), old, old);
-  const folder = await addCourse();
-  const outcome = await syncFolder(store, workspaceId, folder, { ...deps(), onDemand: true });
-  expect(outcome.read).toBe(0);
-  expect(store.listSourceDocuments(workspaceId)).toEqual([]);
-  expect(extracted).toEqual([]);
-  const index = JSON.parse(store.getSetting(workspaceId, `sources.folder.index:${folder.id}`)!) as Record<string, { documentId: string; listed?: true }>;
-  expect(Object.values(index).every((entry) => entry.listed && entry.documentId === "")).toBe(true);
-  expect(readSourceFolders(store.getSetting(workspaceId, SOURCE_FOLDERS_SETTING))[0]).toMatchObject({ onDemand: true, imported: 0, files: 2 });
-  // New work: written after the folder was authorized, so it is read (the deliverable check needs it).
-  put("week2/report.md", "my week 2 report");
-  await syncFolder(store, workspaceId, folder, { ...deps(), onDemand: true });
-  expect(names()).toEqual(["course/week2/report.md"]);
-});
-
-// D14 on this computer (docs/plans/desktop-local-1122.md): AI conversations in an authorized folder are read even when the rest is listed.
-test("on this computer AI conversation logs in an authorized folder are read, not only listed", async () => {
-  const old = new Date(Date.UTC(2026, 0, 1));
-  put("codex/rollout-2026-01-01T00-00-00-abc.jsonl", `${JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "plan my thesis" }] } })}
-`);
-  for (const file of ["syllabus.md", "week1/notes.txt", "week1/slides.pptx", "codex/rollout-2026-01-01T00-00-00-abc.jsonl"]) utimesSync(path.join(root, "course", file), old, old);
-  const folder = await addCourse();
-  const outcome = await syncFolder(store, workspaceId, folder, { ...deps(), onDemand: true });
-  expect(outcome.read).toBe(1);
-  expect(names()).toEqual(["course/codex/rollout-2026-01-01T00-00-00-abc.jsonl"]);
-});
-
-// D3 on a linked device (R2-B, 2026-11-22): the site cannot open a file later, so the list is screened there first and only what it keeps is read.
-test("a linked device sends only the list to be screened, reads in what the screening keeps, and never offers the rest again", async () => {
-  const old = new Date(Date.UTC(2026, 0, 1));
-  put("drafts/key.md", "OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx");
-  for (const file of ["syllabus.md", "week1/notes.txt", "week1/slides.pptx", "drafts/key.md"]) utimesSync(path.join(root, "course", file), old, old);
-  const folder = await addCourse();
-  await syncFolder(store, workspaceId, folder, { ...deps(), onDemand: true });
-  const offered: Array<Array<{ path: string; size: number; modified: number }>> = [];
-  // Unreachable: nothing is read, nothing is marked, and the list is offered again on the next pass.
-  expect(await importScreenedFiles(store, workspaceId, { ...deps(), onDemand: true }, async () => undefined)).toBe(0);
-  expect(store.listSourceDocuments(workspaceId)).toEqual([]);
-  // The screening keeps the syllabus and the key file (as a model might): the key is still refused by code; a path never offered is ignored.
-  const read = await importScreenedFiles(store, workspaceId, { ...deps(), onDemand: true }, async (_folder, files) => {
-    offered.push(files);
-    return ["syllabus.md", "drafts/key.md", "../outside.md"];
-  });
-  expect(read).toBe(1);
-  expect(names()).toEqual(["course/syllabus.md"]);
-  // Only names, sizes and dates were offered, never content; the credential's name was offered (its content is what gives it away).
-  expect(offered[0]!.map((file) => file.path).sort()).toEqual(["drafts/key.md", "syllabus.md", "week1/notes.txt", "week1/slides.pptx"]);
-  expect(JSON.stringify(offered)).not.toContain("ECE 548");
-  // Not offered again.
-  expect(await importScreenedFiles(store, workspaceId, { ...deps(), onDemand: true }, async () => { throw new Error("asked again"); })).toBe(0);
-});
-
-test("without a model answer a linked device keeps the most recently changed listed files", async () => {
+// Everything an authorized folder holds is read in (the owner's decision of 2026-12-01; D3's list-then-screen is gone).
+test("everything is read, newest first; a pass that runs out of time leaves the rest waiting for the next one", async () => {
   const old = new Date(Date.UTC(2026, 0, 1)), older = new Date(Date.UTC(2025, 0, 1));
   utimesSync(path.join(root, "course", "syllabus.md"), old, old);
   utimesSync(path.join(root, "course", "week1/notes.txt"), older, older);
   utimesSync(path.join(root, "course", "week1/slides.pptx"), older, older);
   const folder = await addCourse();
-  await syncFolder(store, workspaceId, folder, { ...deps(), onDemand: true });
-  expect(await importScreenedFiles(store, workspaceId, { ...deps(), onDemand: true }, async () => "unavailable")).toBe(2);
-  expect(names()).toEqual(["course/syllabus.md", "course/week1/notes.txt"]);
+  // A clock that is always past the budget: one file a pass, the newest.
+  let tick = 0;
+  const slow = { ...deps(), budgetMs: 1, clock: () => (tick += 10) };
+  expect(await syncFolder(store, workspaceId, folder, slow)).toEqual({ read: 1, waiting: 2, removed: 0 });
+  expect(names()).toEqual(["course/syllabus.md"]);
+  expect(first()).toMatchObject({ waiting: 2, imported: 1 });
+  // No roll-up is saved while files wait, so the next walk finds them again.
+  expect(store.getSetting(workspaceId, `sources.folder.tree:${folder.id}`)).toBeFalsy();
+  await syncFolder(store, workspaceId, folder, slow);
+  expect(await syncFolder(store, workspaceId, folder, slow)).toEqual({ read: 1, waiting: 0, removed: 0 });
+  expect(names()).toEqual(["course/syllabus.md", "course/week1/notes.txt", "course/week1/slides.pptx"]);
+  expect(first().waiting).toBeUndefined();
+  expect(store.getSetting(workspaceId, `sources.folder.tree:${folder.id}`)).toBeTruthy();
+});
+
+test("files an older version only listed (D3) are read in now", async () => {
+  const folder = await addCourse();
+  store.setSetting(workspaceId, `sources.folder.index:${folder.id}`, JSON.stringify({
+    "syllabus.md": { size: 1, mtimeMs: 1, documentId: "", listed: true },
+    "week1/notes.txt": { size: 1, mtimeMs: 1, documentId: "", screened: true } }));
+  expect((await syncFolder(store, workspaceId, folder, deps())).read).toBe(3);
+  const index = JSON.parse(store.getSetting(workspaceId, `sources.folder.index:${folder.id}`)!) as Record<string, { documentId: string; listed?: true }>;
+  expect(Object.values(index).every((entry) => entry.documentId && !entry.listed)).toBe(true);
+});
+
+test("after a restart only directories whose roll-up moved are compared with the index; changed rules compare all", async () => {
+  const folder = await addCourse();
+  await syncFolder(store, workspaceId, folder, deps());
+  // Take a file in an unchanged directory out of the index: a walk that skips clean directories does not notice.
+  const key = `sources.folder.index:${folder.id}`;
+  const index = JSON.parse(store.getSetting(workspaceId, key)!) as Record<string, unknown>;
+  delete index[path.join("week1", "notes.txt")];
+  store.setSetting(workspaceId, key, JSON.stringify(index));
+  put("week2/new.md", "new while the worker was off");
+  extracted.length = 0;
+  expect((await syncFolder(store, workspaceId, folder, deps())).read).toBe(1);
+  expect(extracted).toEqual(["new while the worker was off"]);
+  // Changed rules make every directory dirty, even with a watcher that saw nothing: the untracked file is found again.
+  const idle = { plan: () => ({ mode: "idle" as const }), done: () => {} };
+  expect(await setFolderRules(store, workspaceId, folder.id, { exclude: ["week2"] }, { ...deps(), changes: idle })).toMatchObject({ saved: true, read: 1 });
+  expect(Object.keys(JSON.parse(store.getSetting(workspaceId, key)!) as object)).toContain(path.join("week1", "notes.txt"));
+});
+
+test("the watcher's paths: a deleted file loses its entry, a renamed directory is read under its new name as the same documents", async () => {
+  const folder = await addCourse();
+  await syncFolder(store, workspaceId, folder, deps());
+  const outcomes: boolean[] = [];
+  const changes = (paths: string[]) => ({
+    plan: () => paths.length ? { mode: "paths" as const, paths } : { mode: "idle" as const },
+    done: (_id: string, outcome: { full: boolean }) => { outcomes.push(outcome.full); }
+  });
+  rmSync(path.join(root, "course", "syllabus.md"));
+  renameSync(path.join(root, "course", "week1"), path.join(root, "course", "lectures"));
+  await syncFolder(store, workspaceId, folder, { ...deps(), changes: changes(["syllabus.md", "week1", "lectures"]) });
+  const index = JSON.parse(store.getSetting(workspaceId, `sources.folder.index:${folder.id}`)!) as Record<string, { documentId: string }>;
+  expect(Object.keys(index).map((key) => key.replace(/\\/g, "/")).sort()).toEqual(["lectures/notes.txt", "lectures/slides.pptx"]);
+  expect(outcomes).toEqual([false]);
+  // Same content: still one stored document for the notes.
+  expect(store.listSourceDocuments(workspaceId).filter((doc) => doc.fileName.includes("notes.txt"))).toHaveLength(1);
+  // Nothing changed: nothing is looked at.
+  expect(await syncFolder(store, workspaceId, folder, { ...deps(), changes: changes([]) })).toEqual({ read: 0, waiting: 0, removed: 0 });
 });
 
 test("the interview opens a folder's file on demand: inside the folder only, never a credential, an excluded path or a private paper", async () => {
@@ -239,7 +245,7 @@ test("the interview opens a folder's file on demand: inside the folder only, nev
   put("tax/W-2 2023.md", "wages");
   put("drafts/key.md", "OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx");
   const folder = await addCourse({ exclude: ["week1"] });
-  await syncFolder(store, workspaceId, folder, { ...deps(), onDemand: true });
+  await syncFolder(store, workspaceId, folder, deps());
   const reader = folderReaderFor(workspaceId)!;
   expect(folderReaderFor("someone-else")).toBeUndefined();
   const top = await listFolderEntries(store, workspaceId, folder.id);
@@ -259,22 +265,23 @@ test("the interview opens a folder's file on demand: inside the folder only, nev
     expect(await readFolderFile(store, workspaceId, reader, folder.id, refused)).toMatchObject({ ok: false });
   }
   expect(await readFolderFile(store, workspaceId, reader, folder.id, "drafts/key.md")).toMatchObject({ ok: false });
-  expect(names()).toEqual(["course/notes/plan.md"]);
+  // Everything else the folder holds was read in when it was authorized; the refused paths never were.
+  expect(names()).toEqual(["course/notes/plan.md", "course/syllabus.md"]);
   configureFolderReading(undefined);
 });
 
 test("past the limit the most recently changed files are read, and the rest are counted", async () => {
-  for (let index = 0; index < 1002; index += 1) {
+  for (let index = 0; index < 12; index += 1) {
     const file = put(`bulk/n${index}.txt`, `note ${index}`);
     const at = new Date(Date.UTC(2026, 0, 1) + index * 60_000);
     utimesSync(file, at, at);
   }
-  const scan = await scanFolder(path.join(root, "course"));
-  expect(scan.over).toBe(4); // 1002 + syllabus + notes, 1000 read
+  const scan = await scanFolder(path.join(root, "course"), {}, { maxFiles: 10 });
+  expect(scan.over).toBe(4); // 12 + syllabus + notes, 10 read
   expect(scan.files.filter((file) => file.capped).map((file) => file.relative.replace(/\\/g, "/")).sort()).toEqual(["bulk/n0.txt", "bulk/n1.txt", "bulk/n2.txt", "bulk/n3.txt"]);
   // Leaving the subfolder out brings it under the limit.
-  expect((await scanFolder(path.join(root, "course"), { exclude: ["bulk"] })).over).toBe(0);
-}, 180_000);  // writes 1002 real files: 90 s in a loaded full run on Windows (2026-10-20), where every file is scanned on write
+  expect((await scanFolder(path.join(root, "course"), { exclude: ["bulk"] }, { maxFiles: 10 })).over).toBe(0);
+});
 
 test("revoking keeps what was read by default; purging deletes what this folder brought in, never an upload, and is recorded", async () => {
   put("shared.md", "uploaded too");

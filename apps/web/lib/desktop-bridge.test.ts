@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { DESKTOP_OPS, DesktopBridgeError, desktopShell } from "./desktop-bridge";
+import { DESKTOP_OPS, DESKTOP_PERMISSIONS, DesktopBridgeError, desktopShell } from "./desktop-bridge";
 
 /** A stand-in for WebView2's `window.chrome.webview` that answers each request with `answer`. */
 function fakeWindow(answer: (message: { id: string; op: string; args: Record<string, unknown> }) => object | undefined) {
@@ -73,5 +73,21 @@ describe("the tray answers exactly the listed requests", () => {
     // Requests are taken only from this app's own pages.
     expect(source).toMatch(/WebMessageReceived/);
     expect(source).toMatch(/IsOwnOrigin\(e\.Source\)/);
+  });
+});
+
+describe("the window grants the app's own pages exactly the listed permissions", () => {
+  it("allows DESKTOP_PERMISSIONS on the own origin only and denies the rest", () => {
+    const tray = path.resolve(import.meta.dirname, "../../../installer/tray");
+    const source = readdirSync(tray).filter((file) => file.endsWith(".cs")).map((file) => readFileSync(path.join(tray, file), "utf8")).join("\n");
+    const start = source.indexOf("// permissions:begin"), end = source.indexOf("// permissions:end");
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const block = source.slice(start, end);
+    const granted = [...block.matchAll(/CoreWebView2PermissionKind\.([A-Za-z]+)/g)].map((match) => match[1]).sort();
+    expect(granted).toEqual([...DESKTOP_PERMISSIONS].sort());
+    // Every grant hangs on the page being this app's own; anything else is denied.
+    expect(block).toMatch(/var allowed = IsOwnOrigin\(e\.Uri\) && \(/);
+    expect(source).toMatch(/e\.State = allowed \? CoreWebView2PermissionState\.Allow : CoreWebView2PermissionState\.Deny;/);
   });
 });

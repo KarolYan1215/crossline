@@ -4,7 +4,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { enterUsageWorkspace } from "@crossline/codex";
-import { tFor, spendAllows } from "@crossline/core";
+import { SOURCE_FOLDERS_SETTING, readSourceFolders, tFor, spendAllows } from "@crossline/core";
 import { createCalendarClassifier, unfiledCalendarEvents } from "../calendar-classifier";
 import { createTimeDraftPass } from "../time-drafts";
 import { sayToPerson } from "../workflow-smith";
@@ -16,8 +16,9 @@ import { createChatDigester } from "../chat-digest";
 import { WHISPER_MODEL } from "../transcribe";
 import { recordingPass, recordingsOn, transcribeConcurrency } from "../recordings";
 import { createRecordingDigester, transcriptsAwaitingDigest } from "../recording-digest";
-import { importScreenedFiles, syncFolders } from "../source-folders";
-import { createFolderClassifier, createFolderScreener, screenListedWith } from "../folder-classifier";
+import { syncFolders } from "../source-folders";
+import { createFolderWatch, type FolderWatch } from "../folder-watch";
+import { createFolderClassifier } from "../folder-classifier";
 import { ownerOf } from "../owner";
 import { accountClient, analysisStore, calendarZone, codexSupervisor, dataDir, folderDepsFor, lastIdle, machineOwner, paused, repoRoot, spendFor, transcriber } from "../index";
 
@@ -55,27 +56,34 @@ const readingFolders = new Set<string>();
 // A folder added while a pass runs would wait for the next tick (up to fifteen minutes) while its card says 「正在读取」 — four folders
 // authorized at once read only the first (2026-10-15) — so a call during a pass runs one more pass after it.
 const rereadFolders = new Set<string>();
+// One watcher set per workspace (folder-watch.ts, 2026-12-01): a change in an authorized folder runs a pass over just the changed paths a
+// few seconds later; a pass that left files waiting (its time budget ran out) runs again ten seconds later until the folder is all read.
+const folderWatches = new Map<string, FolderWatch>();
+const WAITING_AGAIN_MS = 10_000;
 export async function folderPass(workspaceId: string, checkedAt: string): Promise<void> {
   if (readingFolders.has(workspaceId)) { rereadFolders.add(workspaceId); return; }
   if (paused(workspaceId, "intake") || !machineOwner(workspaceId)) return;
   readingFolders.add(workspaceId);
+  let waiting = 0;
   try {
-    const outcomes = await syncFolders(analysisStore, workspaceId, folderDepsFor(workspaceId)).catch(() => []);
+    let watch = folderWatches.get(workspaceId);
+    if (!watch) { watch = createFolderWatch(() => { void folderPass(workspaceId, new Date().toISOString()).catch(() => undefined); }); folderWatches.set(workspaceId, watch); }
+    watch.sync(readSourceFolders(analysisStore.getSetting(workspaceId, SOURCE_FOLDERS_SETTING)));
+    const outcomes = await syncFolders(analysisStore, workspaceId, { ...folderDepsFor(workspaceId), changes: watch.changes }).catch(() => []);
     const read = outcomes.reduce((sum, item) => sum + item.read, 0);
+    waiting = outcomes.reduce((sum, item) => sum + (item.waiting ?? 0), 0);
     if (read) console.info(JSON.stringify({ type: "sources.folders_read", checkedAt, workspaceId, outcomes }));
     // Recordings the pass just queued start now, in the background: a long one takes far longer than a tick.
     startRecordings(workspaceId);
     void digestPass(workspaceId).catch(() => undefined);
     if (!codexSupervisor || !spendAllows(await spendFor(workspaceId), "intake")) return;
     enterUsageWorkspace(workspaceId);
-    const screen = screenListedWith(createFolderScreener(analysisStore, workspaceId, repoRoot, () => accountClient(workspaceId)));
-    const screened = await importScreenedFiles(analysisStore, workspaceId, folderDepsFor(workspaceId), screen).catch(() => 0);
-    if (screened) console.info(JSON.stringify({ type: "sources.folders_screened", checkedAt, workspaceId, read: screened }));
     const filed = await createFolderClassifier(analysisStore, workspaceId, repoRoot, () => accountClient(workspaceId))().catch(() => undefined);
     if (filed && "filed" in filed && filed.filed) console.info(JSON.stringify({ type: "sources.folder_lines_filed", checkedAt, workspaceId, ...filed }));
   } finally {
     readingFolders.delete(workspaceId);
     if (rereadFolders.delete(workspaceId)) void folderPass(workspaceId, new Date().toISOString()).catch(() => undefined);
+    else if (waiting > 0) setTimeout(() => { void folderPass(workspaceId, new Date().toISOString()).catch(() => undefined); }, WAITING_AGAIN_MS).unref?.();
   }
 }
 
