@@ -90,3 +90,17 @@ test("a successful run records how much of the window it was allowed to use", as
     expect(event.payload).toMatchObject({ proposals: 4, mode: "normal", headroomPercent: 75 });
   } finally { store.close(); }
 });
+
+test("a night skipped as unchanged keeps its context hash on the same event", async () => {
+  const store = new CrosslineStore(":memory:");
+  try {
+    const at = localNight(1, 30);
+    const run = createNightlyFlywheel({
+      store, workspaceId: "w",
+      readCost: async () => healthy(Math.floor(at.getTime() / 1000)),
+      expand: async () => ({ proposals: 0, contextHash: "abc", unchanged: true as const })
+    });
+    await run(new Date(at.getTime() + 6 * 60_000));
+    expect(store.listEvents("w").at(-1)!.payload).toMatchObject({ job: "flywheel.nightly", state: "done", proposals: 0, contextHash: "abc", unchanged: true });
+  } finally { store.close(); }
+});

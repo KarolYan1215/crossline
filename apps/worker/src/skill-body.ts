@@ -25,10 +25,11 @@ export function withSkillBody(skill: string, mode?: string): { skillBody?: strin
   return body ? { skillBody: body } : {};
 }
 
-/** One mode's section of a merged Skill's body, or undefined when it has none. */
+/** One mode's section of a merged Skill's body (`mode:`, or research's `purpose:`), or undefined when it has none. */
 export function modeSection(body: string, mode: string): string | undefined {
-  const start = body.indexOf(`## \`mode: "${mode}"\``);
-  if (start < 0) return undefined;
-  const next = body.indexOf("\n## `mode: ", start + 1);
+  const field = ["mode", "purpose"].find((name) => body.includes(`## \`${name}: "${mode}"\``));
+  if (!field) return undefined;
+  const start = body.indexOf(`## \`${field}: "${mode}"\``);
+  const next = body.indexOf(`\n## \`${field}: `, start + 1);
   return body.slice(start, next < 0 ? undefined : next).trim();
 }

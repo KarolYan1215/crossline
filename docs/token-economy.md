@@ -210,14 +210,17 @@ fork 是否真把命中率提上来，要等额度恢复后在临时实例上实
 | 警告复核 | 重排过的计划不再调模型，直接记「保留当前版本」 | 每个重排后仍有警告的计划省一次 mid 运行 |
 | 机会监视 | 节拍由模型按事定（`everyDays` 1–60 + `cadenceReason`，每次读完由 `next` 改），没有理由的旧监视至少一周一次；`web_search` 搜回的网址集合和上次一样时不再打开网页、不再重读，并告诉下次阅读（`lastResultsSame`）以便拉长节拍；事情结束（`concluded`）就永不再跑 | 迁移来的「每天」监视 → 至多每周，或模型给的间隔；一年一度、窗口没开的事 30–60 天一次 |
 
-**没做的，和原因。**
-- 交付物核对（#3）、夜间飞轮（#7）、教程调研（#5）：要改「什么时候算稳定」「什么时候算没变」的判断，影响本人看到核对和飞轮的时间，留给本人决定（下面的建议）。
-- `web_search` 在调模型之前就判断「没变」需要一个代码层的搜索；仓库里有博查 / Tavily 的替身（`connectors/src/web-search.ts`），但把监视的查询直接发给它就绕过了 `webQueryProblem` 对查询的私密检查（docs/plans/harness-1125.md §10），是新的外发路径，这次不开。现在能省的是模型之后的那部分（重开网页、重读），和下次的节拍。
-- 小帮手（`concierge.ts`）属于另一组改动，这里只记建议。
+**第二批（本人 2026-12-01 「同意」，已上）。**
 
-**建议（未实施）。**
-1. 交付物核对：草稿 mtime 稳定 ≥2 小时再判，按 `folderId:相对路径` 记判过的版本，加 `cacheGroup`。
-2. 夜间飞轮：上下文哈希没变且上次运行不到 7 天就跳过。
-3. 教程调研、需求核对：加 `cacheGroup`；需求核对可以试 low 档（先用 `scripts/pass-k.ts` 量）。
-4. 小帮手：复核（`concierge.ts` review / corrected）现在和主回复同档（`ONE_TIER_BELOW` 在 `model-policy.ts` 里落成同一个 mid），要么复核用 top、要么去掉复核这一轮；两条都比现在的「同档再跑一遍」省或更有用。
-5. 监视的搜索：如果本人同意让监视查询经同一私密检查后发给博查 / Tavily，可以在调模型之前比网址集合，没变就整次不跑模型。
+| 运行 | 改动 | 估计（改前 → 改后） |
+|---|---|---|
+| 交付物核对 | 草稿改完放着满 2 小时才判（`STABLE_MS`，`newFolderFiles`）；文件夹索引每个路径只记最新版本，所以中间存的版本永远不判；`withSkillBody(…, "deliverable")` + `cacheGroup: deliverable:<workspace>` | 一个下午存十次的草稿：十次 → 一次；Skill 进缓存 |
+| 夜间飞轮 | 上下文（批准的里程碑、最近完成的任务）的哈希和上次真搜过的那晚一样，且那晚不到 7 天（`FLYWHEEL_UNCHANGED_DAYS`），当晚不搜；哈希和 `unchanged` 记在同一条 `job.ran` 上 | 计划不动的一周：7 晚 top 档带网页 → 1 晚 |
+| 教程调研 | 设计（`crossline-task-planner` 只发 `manual` 一节）、资料检索（`crossline-research` 只发 `purpose: "material"` 一节，`modeSection` 认 `purpose:`）、需求核对（同一节）各加缓存组 `manual-design:` / `material-search:` / `need-check:<workspace>` | 每次在输入之后的 Skill：设计 49 KB → 0，检索与需求核对 34 KB → 0 |
+| 机会监视的搜索 | 配了博查 / Tavily（`webSearchFromEnv`）时，`web_search` 目标先用它搜一次：只发查询本身，且先过 `webQueryProblem`（本人的身份信息、私人原文、两条以上个人细节、未知网址都不发；读不到私密清单就什么都不发）；网址集合和模型上次搜时一样，就整次不调模型（`preSearchDigest`，`<watch>\|presearch:<query>`）。没配就和以前一样 | 节拍内没变化的搜索：一次 mid 带网页 → 一次搜索 API 调用 |
+
+博查 / Tavily 收到的只有监视的查询词，这是本人 2026-12-01 同意的新外发路径（CLAUDE.md 安全边界）。
+
+**没做的。**
+- 需求核对试 low 档：没量过（`scripts/pass-k.ts`），不改档位。
+- 小帮手（`concierge.ts`）属于另一组改动，只记建议：复核（review / corrected）现在和主回复同档（`ONE_TIER_BELOW` 在 `model-policy.ts` 里落成同一个 mid），要么复核用 top、要么去掉复核这一轮。

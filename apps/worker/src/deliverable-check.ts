@@ -4,6 +4,7 @@ import { runCodexSkill, type CodexRpcBoundary } from "@crossline/codex";
 import type { CrosslineStore, StoredSourceDocument, StoredWorkOrder } from "@crossline/db";
 import { buildLedgerBrief } from "./ledger-brief";
 import { ownerOf } from "./owner";
+import { withSkillBody } from "./skill-body";
 
 /**
  * The system's acceptance, the worker's half (docs/plans/attention-ledger-1120.md §7.2, batch 5, 2026-11-21): new files in the person's
@@ -22,11 +23,17 @@ const MAX_TASKS = 40;
 const TEXT_CHARS = 6000;
 /** A file changed this soon after the folder was authorized belongs to the first reading. */
 const SETTLE_MS = 10 * 60_000;
+/**
+ * A draft is judged once it has rested this long (the owner, 2026-12-01: token cuts). Each save is a new document, so a draft saved ten
+ * times in an afternoon was judged ten times; now only the version left unchanged for two hours is, and the folder index holds only a
+ * path's latest version, so the earlier ones are never judged.
+ */
+export const STABLE_MS = 2 * 3_600_000;
 
 type NewFile = { doc: StoredSourceDocument; folderId: string; relative: string; mtimeMs: number };
 
-/** New files of the authorized folders not judged yet, oldest change first. */
-export function newFolderFiles(store: CrosslineStore, workspaceId: string): NewFile[] {
+/** New files of the authorized folders not judged yet and unchanged for `STABLE_MS`, oldest change first. */
+export function newFolderFiles(store: CrosslineStore, workspaceId: string, now = new Date()): NewFile[] {
   const judged = new Set(store.listEvents(workspaceId, { type: "deliverable.changed", change: "judged" }).map((event) => event.entityId));
   const docs = new Map(store.listSourceDocuments(workspaceId).map((doc) => [doc.id, doc]));
   const out: NewFile[] = [];
@@ -37,7 +44,7 @@ export function newFolderFiles(store: CrosslineStore, workspaceId: string): NewF
     for (const [relative, entry] of Object.entries(index)) {
       const doc = entry.documentId ? docs.get(entry.documentId) : undefined;
       if (!doc || judged.has(doc.id) || doc.extractionStatus !== "done" || !doc.extractedText.trim()) continue;
-      if (!Number.isFinite(authorized) || entry.mtimeMs < authorized + SETTLE_MS) continue;
+      if (!Number.isFinite(authorized) || entry.mtimeMs < authorized + SETTLE_MS || entry.mtimeMs > now.getTime() - STABLE_MS) continue;
       out.push({ doc, folderId: folder.id, relative: relative.replace(/\\/g, "/"), mtimeMs: entry.mtimeMs });
     }
   }
@@ -61,7 +68,7 @@ function candidateTasks(store: CrosslineStore, workspaceId: string, now: Date, p
 }
 
 export async function deliverableCheckPass(store: CrosslineStore, workspaceId: string, client: CodexRpcBoundary, cwd: string, now = new Date()): Promise<number> {
-  const files = newFolderFiles(store, workspaceId).slice(0, DOCS_PER_PASS);
+  const files = newFolderFiles(store, workspaceId, now).slice(0, DOCS_PER_PASS);
   if (!files.length) return 0;
   const results = resultFolders(store, workspaceId);
   // A result folder is matched against its project; the others against everything. One run per such group.
@@ -93,6 +100,8 @@ export async function deliverableCheckPass(store: CrosslineStore, workspaceId: s
       developerInstructions: "Judge each new file in `files` against the tasks as the crossline-evidence-judge:deliverable Skill describes and return only the "
         + "requested JSON: one item per file. Quote the file verbatim. When unsure whether a file is a task's deliverable, it is evidence, not a deliverable.",
       outputSchema: DELIVERABLE_CHECK_SCHEMA as unknown as Record<string, unknown>, prepareInput: () => input, stableKeys: ["ledger"],
+      // Only the `deliverable` section, before the input, one cache group per workspace (2026-12-01: token cuts).
+      ...withSkillBody("crossline-evidence-judge", "deliverable"), cacheGroup: `deliverable:${workspaceId}`,
       validateOutput: (output) => validateDeliverableCheck(output, docs, tasks.map((order) => order.id)), onAudit: () => {}, timeoutMs: 30 * 60_000 });
     if (!result.ok) continue;
     const byId = new Map(group.map((file) => [file.doc.id, file]));

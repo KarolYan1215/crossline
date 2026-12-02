@@ -4,6 +4,7 @@ import { needStatesOf, recordNeedCheck, type CrosslineStore } from "@crossline/d
 import { defaultSafeGetDeps } from "./safe-fetch";
 import { MATERIAL_RESEARCHER_SKILL, keepSources, type ManualbookDeps } from "./manualbook";
 import { ownerOf } from "./owner";
+import { withSkillBody } from "./skill-body";
 
 /**
  * The second of three places material is looked for before the person is asked (decided 2026-10-22, the owner: 「先检查目前已有文件和文件夹中
@@ -53,6 +54,8 @@ export function createNeedChecker(store: CrosslineStore, workspaceId: string, cw
       localFiles: [], constraints: [] };
     const found = await runCodexSkill<MaterialSearch>(client, context, { skillName: MATERIAL_RESEARCHER_SKILL, cwd, developerInstructions: SEARCH_INSTRUCTIONS,
       outputSchema: MATERIAL_SEARCH_SCHEMA, allowWebSearch: true, stableKeys: ["version", "task"], prepareInput: () => context,
+      // The research Skill's `material` section only, before the input, one cache group per workspace (2026-12-01: token cuts).
+      ...withSkillBody("crossline-research", "material"), cacheGroup: `need-check:${workspaceId}`,
       validateOutput: (output) => validateMaterialSearch(output), onAudit: () => {}, timeoutMs: 30 * 60_000 });
     // A run that failed for the runtime's sake says nothing about the web: tried again on a later pass.
     if (!found.ok && /^(SKILL_|CODEX_)/.test(found.blocker.code)) return "skipped";

@@ -32,7 +32,7 @@ test("the expansion Skill is the only one granted web search, and findings are s
       blockers: []
     };
     const expand = createFlywheelExpander(store, "w", "C:\repo", () => ({}) as never);
-    expect(await expand()).toBe(1);
+    expect((await expand()).proposals).toBe(1);
     expect(skillCalls.at(-1)).toMatchObject({ webResearch: true, skillName: "crossline:crossline-cross-line-planner:flywheel" });
 
     const event = store.listEvents("w").at(-1)!;
@@ -60,7 +60,7 @@ test("with no approved milestones there is nothing to expand, and nothing is spe
   const store = new CrosslineStore(":memory:");
   try {
     const before = skillCalls.length;
-    expect(await createFlywheelExpander(store, "w", "C:\repo", () => ({}) as never)()).toBe(0);
+    expect((await createFlywheelExpander(store, "w", "C:\repo", () => ({}) as never)()).proposals).toBe(0);
     expect(skillCalls.length).toBe(before);
   } finally { store.close(); }
 });
@@ -89,7 +89,7 @@ test("proposed relations land as candidates carrying their claim, falsifier and 
   const store = seedPair();
   try {
     (globalThis as { __flywheelOutput?: unknown }).__flywheelOutput = { findings: [], relations: [proposal], blockers: [] };
-    expect(await createFlywheelExpander(store, "w", "C:\repo", () => ({}) as never)()).toBe(1);
+    expect((await createFlywheelExpander(store, "w", "C:\repo", () => ({}) as never)()).proposals).toBe(1);
     const stored = store.listMilestoneRelations("w");
     expect(stored).toHaveLength(1);
     // A candidate, never an approved one: the nightly job proposes, the weekly review decides.
@@ -121,7 +121,7 @@ test("a nightly re-proposal never un-approves a decision or resurrects a refuted
       fromMilestoneId: "m1", toMilestoneId: "m2", kind: "reuses", status: "approved",
       evidence: [{ uri: "https://example.org/old", source: "Old", observedAt: "2026-09-01" }] });
     (globalThis as { __flywheelOutput?: unknown }).__flywheelOutput = { findings: [], relations: [proposal], blockers: [] };
-    expect(await createFlywheelExpander(store, "w", "C:\repo", () => ({}) as never)()).toBe(0);
+    expect((await createFlywheelExpander(store, "w", "C:\repo", () => ({}) as never)()).proposals).toBe(0);
     // Silently downgrading it to `candidate` would quietly undo the user's approval every night.
     expect(store.listMilestoneRelations("w")[0]).toMatchObject({ status: "approved" });
     expect(store.listEvents("w").some((event) => (event.type === "milestone_relation.changed" && (event.payload as { change?: string }).change === "proposed"))).toBe(false);
@@ -141,5 +141,38 @@ test("counterexamples recorded against a relation survive a re-proposal", async 
     // Counterexamples belong to the gate and the user; a fresh proposal must not wipe the record that
     // this relation has already failed once — that record is what sinks it in the ranking.
     expect(store.listMilestoneRelations("w")[0]?.counterexample).toEqual([{ note: "上次复用失败", observedAt: "2026-09-10" }]);
+  } finally { store.close(); }
+});
+
+test("a night with the same context as a night searched within a week searches nothing", async () => {
+  const store = seed();
+  try {
+    (globalThis as { __flywheelOutput?: unknown }).__flywheelOutput = { findings: [], relations: [], blockers: [] };
+    const now = new Date();
+    const expand = createFlywheelExpander(store, "w", "C:\repo", () => ({}) as never, () => now);
+    const first = await expand();
+    expect(first.unchanged).toBeUndefined();
+    // What nightly.ts writes for a night that searched.
+    store.appendEvent({ ownerId: "local-owner", workspaceId: "w", idempotencyKey: "n1", type: "job.ran", entityId: "flywheel",
+      payload: { proposals: 0, contextHash: first.contextHash, job: "flywheel.nightly", state: "done" } });
+    const calls = skillCalls.length;
+    expect(await expand()).toEqual({ proposals: 0, contextHash: first.contextHash, unchanged: true });
+    expect(skillCalls.length).toBe(calls);
+    // A changed milestone searches again.
+    store.saveMilestone({ id: "m2", ownerId: "local-owner", workspaceId: "w", identityId: "research", projectId: "p", title: "投稿", version: 1, status: "approved" });
+    expect((await expand()).unchanged).toBeUndefined();
+    expect(skillCalls.length).toBe(calls + 1);
+  } finally { store.close(); }
+});
+
+test("the same context searches again once the last searched night is a week old", async () => {
+  const store = seed();
+  try {
+    (globalThis as { __flywheelOutput?: unknown }).__flywheelOutput = { findings: [], relations: [], blockers: [] };
+    const expand = createFlywheelExpander(store, "w", "C:\repo", () => ({}) as never, () => new Date(Date.now() + 8 * 86_400_000));
+    const first = await expand();
+    store.appendEvent({ ownerId: "local-owner", workspaceId: "w", idempotencyKey: "n1", type: "job.ran", entityId: "flywheel",
+      payload: { proposals: 0, contextHash: first.contextHash, job: "flywheel.nightly", state: "done" } });
+    expect((await expand()).unchanged).toBeUndefined();
   } finally { store.close(); }
 });

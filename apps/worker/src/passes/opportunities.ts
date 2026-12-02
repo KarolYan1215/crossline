@@ -1,12 +1,14 @@
 // Split out of index.ts (move only). The worker's singletons (store, supervisor, services) stay in index.ts, which runs the
 // side effects in order; this module reads them from `../index` only inside functions, after index.ts has set them up.
 import { enterUsageWorkspace } from "@crossline/codex";
+import { webSearchFromEnv } from "@crossline/connectors";
 import { isPaused, opportunityCosts, retireQuietWatches, settleOpportunityOutcomes } from "@crossline/db";
 import { spendAllows } from "@crossline/core";
 import { deriveWatches, opportunityAgentOn, runWatch, todayFor, watchesDeriveDue, watchesToRun } from "../opportunities";
 import { opportunityScoutDue, startScout } from "../opportunity-scout";
 import { discoveryFeasibility, timeSpacePass } from "../time-space";
-import { accountClient, agentService, analysisStore, codexSupervisor, paused, repoRoot, spendFor } from "../index";
+import { accountClient, agentService, analysisStore, codexSupervisor, paused, repoRoot, secrets, spendFor } from "../index";
+import { privateGuardFor } from "../private-guard";
 
 /**
  * The opportunity agent (docs/opportunity-agent.md §17), on the machine owner's workspace and accounts that paired their own computer as a node. Every tick, without a model: outcomes the
@@ -34,7 +36,10 @@ export async function opportunityPass(workspaceId: string, checkedAt: string): P
     enterUsageWorkspace(workspaceId);
     // Each find is judged in time and space before it is kept (§17.6): what cannot be reached never reaches the person.
     const feasibility = discoveryFeasibility({ client: () => spendAllows(spend, "core") ? accountClient(workspaceId) : undefined, cwd: repoRoot });
-    const deps = { client: () => accountClient(workspaceId), cwd: repoRoot, feasibility };
+    // A search API, where one is configured, asked first for a search target's pages (the owner's consent of 2026-12-01, `preSearch`).
+    const backend = webSearchFromEnv();
+    const deps = { client: () => accountClient(workspaceId), cwd: repoRoot, feasibility,
+      ...(backend ? { preSearch: { backend, guard: () => privateGuardFor(analysisStore, secrets, workspaceId) } } : {}) };
     if (spendAllows(spend, "core")) {
       for (const lineId of lines.slice(0, 1)) {
         const outcome = await deriveWatches(analysisStore, workspaceId, lineId, deps).catch((error: unknown) => ({ blocked: error instanceof Error ? error.message : "FAILED" }));

@@ -11,8 +11,11 @@ export type NightlyDeps = {
   store: CrosslineStore;
   workspaceId: string;
   readCost: () => Promise<CostSignal>;
-  /** Runs the expansion. Returns how many proposals it produced, for the ledger. */
-  expand: (budget: { headroomPercent: number; mode: string }) => Promise<number>;
+  /**
+   * Runs the expansion. Returns how many proposals it produced, for the ledger, and the context's hash and whether the night was skipped
+   * as unchanged (flywheel.ts `FlywheelOutcome`), kept on the same `job.ran` event for the next night to compare with.
+   */
+  expand: (budget: { headroomPercent: number; mode: string }) => Promise<number | { proposals: number; contextHash?: string; unchanged?: true }>;
 };
 
 /**
@@ -73,12 +76,13 @@ export function createNightlyFlywheel(deps: NightlyDeps, options: {
     // Claim the night before spending, so a crash mid-run cannot turn into a second run.
     deps.store.setSetting(deps.workspaceId, NIGHTLY_LAST_RUN, localDay);
     try {
-      const proposals = await deps.expand({ headroomPercent: decision.headroomPercent, mode: decision.mode });
+      const outcome = await deps.expand({ headroomPercent: decision.headroomPercent, mode: decision.mode });
+      const { proposals, ...night } = typeof outcome === "number" ? { proposals: outcome } : outcome;
       deps.store.appendEvent({
         ownerId: ownerOf(deps.store, deps.workspaceId), workspaceId: deps.workspaceId,
         idempotencyKey: `flywheel:nightly:${localDay}:ran`,
         type: "job.ran", entityId: "flywheel",
-        payload: { proposals, headroomPercent: decision.headroomPercent, mode: decision.mode, job: "flywheel.nightly", state: "done" }
+        payload: { proposals, ...night, headroomPercent: decision.headroomPercent, mode: decision.mode, job: "flywheel.nightly", state: "done" }
       });
     } catch (error) {
       deps.store.appendEvent({
