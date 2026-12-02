@@ -25,6 +25,7 @@ import { ownerOf } from "./owner";
 import { startingWithin } from "./schedule-window";
 import { planningContext } from "./step-planner";
 import { ASK_PERSON_INSTRUCTIONS, createAskTool } from "./ask-tool";
+import { withSkillBody } from "./skill-body";
 
 // Short summaries of each scenario; each Skill carries the detail.
 const DESIGN_INSTRUCTIONS = "Design the tutorial for one task as a short flow of the steps the person learns from (planned steps are only those), left to right; a researcher then searches "
@@ -218,6 +219,8 @@ export function createManualbookBuilder(store: CrosslineStore, workspaceId: stri
     let designBrowsed = false;
     const designed = await runCodexSkill<ManualDesign>(client, context, {
       skillName: MANUAL_DESIGNER_SKILL, cwd, developerInstructions: DESIGN_INSTRUCTIONS, outputSchema: MANUAL_DESIGN_SCHEMA,
+      // Only the `manual` section, before the input, and one cache group per workspace (the owner, 2026-12-01: token cuts).
+      ...withSkillBody("crossline-task-planner", "manual"), cacheGroup: `manual-design:${workspaceId}`,
       // ask_person (ask-tool.ts): the designer reads the person's own files and facts; once it has read pages through `web_research` (on by
       // default), its questions are marked untrusted (review of 2026-11-25).
       onWebResearch: () => { designBrowsed = true; },
@@ -263,6 +266,7 @@ export function createManualbookBuilder(store: CrosslineStore, workspaceId: stri
           localFiles: context.localFiles, constraints: context.constraints, ...(context.setting?.length ? { setting: context.setting } : {}) };
         const found = await runCodexSkill<MaterialSearch>(client, searchContext, {
           skillName: MATERIAL_RESEARCHER_SKILL, cwd, developerInstructions: SEARCH_INSTRUCTIONS, outputSchema: MATERIAL_SEARCH_SCHEMA, webResearch: true,
+          ...withSkillBody("crossline-research", "material"), cacheGroup: `material-search:${workspaceId}`,
           stableKeys: ["version", "setting", "constraints", "localFiles", "task"],
           prepareInput: () => searchContext, validateOutput: (output) => validateMaterialSearch(output), onAudit: () => {}, timeoutMs: 60 * 60_000
         });

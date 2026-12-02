@@ -8,8 +8,9 @@ import {
   parseTopicPlan, type Classified, type LineBrief, type RawClassification,
   type Feasibility, type NeedSource, type Opportunity, type OpportunityFit, type ReadItem, type ReadingAnswer, type StoredWatch, type WatchTarget, type WatchesAnswer,
   type WatchesContext,
-  ruleFired,
+  ruleFired, webQueryProblem, type PrivateGuard,
 } from "@crossline/core";
+import type { WebSearchBackend } from "@crossline/connectors";
 import { runCodexSkill, webResearchBlocker, withUsagePurpose, type CodexRpcBoundary } from "@crossline/codex";
 import {
   doneTitles, exploreThisWeek, noteWatchRun, opportunityCosts, readWatchList, readWatchTuning, recordOpportunityOutcome,
@@ -89,6 +90,12 @@ export type Clients = {
   feasibility?: FeasibilityFn;
   /** Weighted tokens spent under `purpose` since `sinceIso`; the ledger's `model_usage` by default. */
   costSince?: (store: CrosslineStore, workspaceId: string, purpose: string, sinceIso: string) => number;
+  /**
+   * A search API asked before a `web_search` target's model run (Bocha / Tavily, `webSearchFromEnv`; the owner's consent of 2026-12-01):
+   * the watch's query alone, only after `webQueryProblem` passes it against the person's guard (a guard that cannot be read sends
+   * nothing). The same URL set as last time skips the model run (`preSearchDigest`). Absent: every search goes to the model, as before.
+   */
+  preSearch?: { backend: WebSearchBackend; guard: () => Promise<PrivateGuard | undefined> };
 };
 
 export const zoneOf = (store: CrosslineStore, workspaceId: string): string => {
@@ -456,12 +463,17 @@ export async function runWatch(store: CrosslineStore, workspaceId: string, watch
     }
     for (const search of searches.slice(0, SEARCHES_PER_RUN)) {
       if (blocked) break;
-      modelCalls += 1;
       const searchKey = `${watch.id}|search:${search.query}`;
+      // The search API's pages for the query, before any model (2026-12-01): the same set as when the model last searched it, nothing to read.
+      const preKey = `${watch.id}|presearch:${search.query}`;
+      const pre = await preSearchDigest(deps, search.query);
+      if (pre && seen[searchKey] && seen[preKey] === pre) { searchesSame ??= true; continue; }
+      modelCalls += 1;
       const result = await searchWeb(store, workspaceId, watch, search.query, deps, now, http, seen[searchKey], lastResultsSame);
       if ("blocked" in result) { blocked = result.blocked; break; }
       nexts.push(...result.next);
       seen[searchKey] = result.digest;
+      if (pre) seen[preKey] = pre;
       searchesSame = (searchesSame ?? true) && result.same;
       for (const { item } of result.items) {
         if (!unseen(item.url)) continue;
@@ -542,6 +554,21 @@ function pageTitle(claimed: string, html: string, text: string): string {
   const heading = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1] ?? /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
   const own = heading ? htmlToText(heading).trim() : "";
   return own || claimed;
+}
+
+/**
+ * The hash of the URL set the search API returns for `query`, or undefined: no API, the query refused by `webQueryProblem` (an identifier,
+ * a private passage, two personal details, an unknown address), the guard unreadable, the API failing or finding nothing. Undefined runs
+ * the model's search as before; only the query leaves, never the person's facts or the watch's other fields.
+ */
+async function preSearchDigest(deps: Clients, query: string): Promise<string | undefined> {
+  if (!deps.preSearch) return undefined;
+  try {
+    const guard = await deps.preSearch.guard();
+    if (webQueryProblem(query, { guard, knownUrls: [] })) return undefined;
+    const hits = await deps.preSearch.backend.search(query, { count: 8 });
+    return hits.length ? hash([...new Set(hits.map((hit) => hit.url))].sort().join("\n")) : undefined;
+  } catch { return undefined; }
 }
 
 /** A search: the reader searches the open web; each page it names is opened here and its quotes checked against what it says. */

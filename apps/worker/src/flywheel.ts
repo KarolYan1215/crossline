@@ -2,6 +2,7 @@ import { FLYWHEEL_OUTPUT_SCHEMA, keepFlywheelExpansion, validateFlywheelExpansio
   from "@crossline/core";
 import { runCodexSkill, webResearchBlocker, type CodexRpcBoundary } from "@crossline/codex";
 import type { CrosslineStore } from "@crossline/db";
+import { createHash } from "node:crypto";
 
 import { ownerOf } from "./owner";
 export const FLYWHEEL_SKILL = "crossline:crossline-cross-line-planner:flywheel";
@@ -29,20 +30,44 @@ export function buildFlywheelContext(store: CrosslineStore, workspaceId: string)
 }
 
 /**
+ * A night whose context is the same as the last searched night's, within this many days, searches nothing (the owner, 2026-12-01: token
+ * cuts). The same milestones and the same finished work searched again a night later mostly find the same pages; a week on, the web has
+ * moved, so it searches anyway.
+ */
+export const FLYWHEEL_UNCHANGED_DAYS = 7;
+
+/** What a night produced, for its `job.ran` event: the context's hash is what the next night compares with. */
+export type FlywheelOutcome = { proposals: number; contextHash: string; unchanged?: true };
+
+export const flywheelContextHash = (context: FlywheelContext): string => createHash("sha256").update(JSON.stringify(context)).digest("hex").slice(0, 32);
+
+/** The last night that searched (not one skipped as unchanged): its context hash and when. */
+function lastSearched(store: CrosslineStore, workspaceId: string): { hash: string; at: number } | undefined {
+  const event = store.listEvents(workspaceId, { type: "job.ran", job: "flywheel.nightly" }).reverse().find((item) => {
+    const payload = item.payload as { state?: string; contextHash?: string; unchanged?: boolean };
+    return payload.state === "done" && payload.contextHash && !payload.unchanged;
+  });
+  return event ? { hash: (event.payload as { contextHash: string }).contextHash, at: Date.parse(event.createdAt) } : undefined;
+}
+
+/**
  * Runs the nightly expansion and stores whatever it found as evidence rows against their milestone.
  *
  * Findings are stored, never acted on: they are reading material for the morning, and anything that
  * would change the plan still goes through the same approval the rest of the system uses.
  */
 export function createFlywheelExpander(store: CrosslineStore, workspaceId: string, cwd: string,
-  getClient: () => CodexRpcBoundary | undefined) {
-  return async function expand(): Promise<number> {
+  getClient: () => CodexRpcBoundary | undefined, now: () => Date = () => new Date()) {
+  return async function expand(): Promise<FlywheelOutcome> {
     const client = getClient();
     if (!client) throw new Error("CODEX_SUPERVISOR_UNAVAILABLE");
     const missing = webResearchBlocker();
     if (missing) throw new Error(missing.code);
     const context = buildFlywheelContext(store, workspaceId);
-    if (!context.openMilestones.length) return 0;
+    const contextHash = flywheelContextHash(context);
+    if (!context.openMilestones.length) return { proposals: 0, contextHash };
+    const last = lastSearched(store, workspaceId);
+    if (last?.hash === contextHash && now().getTime() - last.at < FLYWHEEL_UNCHANGED_DAYS * 86_400_000) return { proposals: 0, contextHash, unchanged: true };
 
     const result = await runCodexSkill<FlywheelExpansion>(client, context, {
       skillName: FLYWHEEL_SKILL,
@@ -101,6 +126,6 @@ export function createFlywheelExpander(store: CrosslineStore, workspaceId: strin
       });
       proposed += 1;
     }
-    return result.output.findings.length + proposed;
+    return { proposals: result.output.findings.length + proposed, contextHash };
   };
 }

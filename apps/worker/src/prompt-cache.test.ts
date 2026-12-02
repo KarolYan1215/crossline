@@ -27,9 +27,9 @@ import { withSkillBody } from "./skill-body";
 type Captured = { skill: string; developer: string; parts: string[]; mentioned: boolean };
 /** Skills whose text goes in the developer instructions, told apart by that text. */
 const BODIED = ["crossline-onboarding-extract", "crossline-capture-digest", "crossline-task-planner", "crossline-goal-backplanner", "crossline-inbox-triage",
-  "crossline-automation-stripper"];
+  "crossline-automation-stripper", "crossline-research"];
 /** A merged Skill sends only its mode's section (2026-12-01): matched by any of its sections as well as by its whole text. */
-const MODES = ["steps", "backplan", "mail"];
+const MODES = ["steps", "backplan", "mail", "manual", "material"];
 const bodiedSkill = (developer: string) => BODIED.find((name) => [undefined, ...MODES]
   .some((mode) => { const body = withSkillBody(name, mode).skillBody; return body !== undefined && developer.includes(body); }));
 
@@ -166,6 +166,11 @@ test("the tutorial's designer, researcher and writer: the person's and the line'
   await build("wo2").catch(() => undefined);
   expectShared(MANUAL_DESIGNER_SKILL, runs, ["version", "setting", "profile", "constraints", "person", "localFiles"]);
   expectShared(MATERIAL_RESEARCHER_SKILL, runs, ["version", "setting", "constraints", "localFiles", "task"]);
+  // The researcher's text is only its `purpose: "material"` section, in the instructions (2026-12-01).
+  const material = withSkillBody("crossline-research", "material").skillBody!;
+  expect(material.startsWith('## `purpose: "material"`')).toBe(true);
+  expect(material).not.toContain('## `purpose: "needs"`');
+  expect(runs.find((run) => run.skill === "crossline:crossline-research")!.developer).toContain(material);
   // The task and its files are shared by every step of one tutorial (a fresh thread after a lost one), not by another task's.
   expectShared(MATERIAL_WRITER_SKILL, runs, ["version", "profile", "person", "aiTools", "task", "inputs", "sources"], 4);
 });

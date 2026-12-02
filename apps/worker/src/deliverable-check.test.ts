@@ -34,7 +34,13 @@ const pass = { doc: "new", task: "hw4", verdict: "deliverable", criterion: "pass
 const unrelated = { doc: "note", task: "", verdict: "unrelated", criterion: "cannot_read", quote: "", gap: "", external: false, why: "购物清单" };
 
 test("only files changed after the folder was authorized wait, oldest change first", () => {
-  expect(newFolderFiles(store, ws).map((file) => [file.doc.id, file.relative])).toEqual([["note", "grocery.txt"], ["new", "ECE555/hw4_final.txt"]]);
+  expect(newFolderFiles(store, ws, NOW).map((file) => [file.doc.id, file.relative])).toEqual([["note", "grocery.txt"], ["new", "ECE555/hw4_final.txt"]]);
+});
+
+test("a draft is judged only after it has rested two hours", () => {
+  // hw4_final.txt was saved 2026-11-20T10:00Z: an hour later it is still being written, three hours later it waits.
+  expect(newFolderFiles(store, ws, new Date("2026-11-20T11:00:00.000Z")).map((file) => file.doc.id)).toEqual(["note"]);
+  expect(newFolderFiles(store, ws, new Date("2026-11-20T12:30:00.000Z")).map((file) => file.doc.id)).toEqual(["note", "new"]);
 });
 
 test("each new file is judged once; an offline task is never a candidate; the file is filed under its task's project", async () => {
@@ -47,7 +53,7 @@ test("each new file is judged once; an offline task is never a candidate; the fi
   expect(judged.map((event) => event.entityId).sort()).toEqual(["new", "note"]);
   expect(judged.find((event) => event.entityId === "new")!.payload).toMatchObject({ task: "hw4", verdict: "deliverable", criterion: "pass", fileName: "ECE555/hw4_final.txt" });
   expect(store.listSourceDocuments(ws).find((doc) => doc.id === "new")!.projectId).toBe("ece555");
-  expect(newFolderFiles(store, ws)).toEqual([]);
+  expect(newFolderFiles(store, ws, NOW)).toEqual([]);
 });
 
 test("a quote not in the file is sent back, and the repaired answer is kept", async () => {

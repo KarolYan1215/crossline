@@ -270,3 +270,29 @@ test("a search that brings back the pages it did last run opens none again; each
   expect(readWatchList(store, ws)[0]).toMatchObject({ state: "concluded", conclusion: { by: "deadline", text: "截止已过，无待办" } });
   expect(watchesToRun(store, ws, new Date("2027-01-01T00:00:00Z"))).toEqual([]);
 });
+
+test("the search API's pages decide before any model whether a search target has anything new; a query carrying the person is never sent (2026-12-01)", async () => {
+  store.setSetting(ws, RUNTIME_OWNER_SETTING, "1");
+  const reading = JSON.stringify({ items: [], blocked: "", next: { days: 7, reason: "每周看一次", stage: "", ended: "", conclusion: "" } });
+  const runtime = fakeRuntime([reading, reading], OPPORTUNITY_READER);
+  let hits = ["https://a.example.org/1", "https://b.example.org/2"];
+  const sent: string[] = [];
+  const backend = { id: "test", search: async (query: string) => { sent.push(query); return hits.map((url) => ({ title: url, url, snippet: "" })); } };
+  const guard = async () => ({ terms: ["张三"], passages: [] }) as never;
+  const searching = watch({ tools: ["web_search"], targets: [{ tool: "web_search", query: "summer research internship" }] });
+  saveWatchList(store, ws, [searching]);
+  const deps = { client: () => runtime.rpc, cwd: ".", http: routes({}), now: () => NOW, costSince: () => 0, webBlocker: () => undefined, preSearch: { backend, guard } };
+  // First time: the model searches (nothing to compare with).
+  expect(await runWatch(store, ws, searching, deps)).toMatchObject({ modelCalls: 1 });
+  // The same pages from the API: no model run.
+  expect(await runWatch(store, ws, readWatchList(store, ws)[0]!, deps)).toMatchObject({ modelCalls: 0 });
+  // A new page: the model searches again.
+  hits = [...hits, "https://c.example.org/3"];
+  expect(await runWatch(store, ws, readWatchList(store, ws)[0]!, deps)).toMatchObject({ modelCalls: 1 });
+  expect(sent).toEqual(["summer research internship", "summer research internship", "summer research internship"]);
+  // A query with the person's name never reaches the API; the model's own (guarded) search runs as before.
+  const named = watch({ id: "need:research:named", tools: ["web_search"], targets: [{ tool: "web_search", query: "张三 summer internship" }] });
+  const before = sent.length;
+  await runWatch(store, ws, named, { ...deps, client: () => fakeRuntime([reading], OPPORTUNITY_READER).rpc });
+  expect(sent.length).toBe(before);
+});

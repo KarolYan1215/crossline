@@ -196,7 +196,7 @@ installUndiciAssertionGuard();
 installRuleTelemetry(dataDir);
 export const analysisStore = new CrosslineStore(path.join(dataDir, "crossline.db"));
 // Keys and links that are credentials (a model provider's key, a calendar's private link): DPAPI files, never the ledger.
-const secrets = createDpapiSecretStore(dataDir);
+export const secrets = createDpapiSecretStore(dataDir);
 /**
  * Linking or unlinking this computer as a device (docs/device-mode.md) changes what the whole worker is, so the worker leaves and the
  * keeper loop (`keep-running.ps1`) starts it again in the other mode a few seconds later. The lock goes first, or the new process would
