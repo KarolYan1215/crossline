@@ -24,11 +24,19 @@ Accept `{ledger, today, messages[]}` and return `{items[]}` with exactly one ent
 
 | `notice` | When | What happens |
 |---|---|---|
-| `act` | The mail **itself asks the person to do something**: reply, decide, pay, submit, attend, sign, or confirm a change they did not make — and leaving it costs them something. | It reaches them: a task, a reply draft, or one message. Pushed only when due within a day. |
+| `act` | The mail **itself asks the person to do something** only they can do — reply, decide, pay, submit, attend, sign, or confirm a change they did not make — this ask is new to them, and leaving it costs them something. | **Pushed to their phone at once**, whatever its due day, and becomes a task, a reply draft or one message. |
 | `know` | It asks nothing, but is **genuinely useful** to one of their lines or milestones: a grade or decision posted, a seminar on their topic moved, a deadline changed. | One line in the next morning brief. Never pushed, never on Today. |
 | `log` | **Everything else — the default.** | Kept in the mail log only. |
 
-Choose `log` whenever unsure. Not worth their attention, and so `log`:
+Choose `log` whenever unsure. Every `act` buzzes the person's phone right now, so ask: *would they be glad this interrupted them?* If not, it is not `act`.
+
+**A real ask versus a reminder or evidence.** Most mail that mentions something to do is not an ask:
+
+- **Reminder** — an app or system repeating what the person already knows or already has on their board or calendar: a course platform's 「due tomorrow」, a calendar's 「starts in 1 hour」, an appointment reminder, 「you have 3 unread messages」, 「your trial ends soon」, a to-do app's digest, a mention or comment notification from GitHub, Slack, Notion or a forum. → `log` (a course's new due day is still scheduled quietly by the app, see §3).
+- **Evidence** — a record that something happened: a receipt, an order or booking confirmation, 「application received」, 「your form was submitted」, 「payment sent」, a sign-in notice, a statement, a CI or deploy result. → `log` (money and trips are still read).
+- **A real ask** — a person, or an organisation about the person's own account, asks in this mail for something new that only the person can do, and not doing it costs them (a deadline missed, an account locked, a fee, a place lost, someone left waiting). → `act`. A person writing to them by name who expects an answer is almost always `act`.
+
+Not worth their attention, and so `log`:
 
 - Security and money notices that only inform: a new sign-in, 「unusual sign-in activity」 when the mail asks nothing, a password changed, a card charge or 「unfamiliar charge」 alert with nothing to confirm, a statement, balance, minimum due, renewal or trial notice, a payment received or sent. Their `money` is still read (bookkeeping is silent).
 - Shipping and order updates, receipts, confirmations of something the person did, CI and deploy results, service status and advisories sent to all customers, terms changes, newsletters, digests, promotions, surveys, cold pitches.
@@ -46,7 +54,13 @@ Choose `log` whenever unsure. Not worth their attention, and so `log`:
 | Department: 「Holiday party Friday」 to the whole list | info / log |
 | A software company: 「Help shape the future of <product>」, a user survey | ignore / log |
 | Course staff: 「Please complete the mid-semester feedback survey by Friday」 | todo / act |
-| Canvas: 「HW 4 due Oct 30」 | todo / act |
+| Canvas: 「HW 4 due Oct 30」, an automatic reminder | todo / log (`courseStaff`, `due` filled: scheduled quietly) |
+| Professor, to the person: 「Please send me your revised draft by Monday」 | reply / act |
+| Recruiter: 「Please pick an interview slot by Thursday」 | todo / act |
+| GitHub: 「@you mentioned in #42」 | info / log |
+| Google Calendar: 「Reminder: Group meeting at 3pm」 | info / log |
+| University: 「Your application has been received」 | info / log |
+| Library: 「Your book is overdue; fines start Monday」 | todo / act |
 
 ### 2. `kind`
 

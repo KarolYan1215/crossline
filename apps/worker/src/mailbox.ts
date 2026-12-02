@@ -11,7 +11,7 @@ import {
 import { runCodexSkill, type CodexRpcBoundary } from "@crossline/codex";
 import { mailRepliesView, recordMoneyEvidence, voidByEvidence, type CrosslineStore } from "@crossline/db";
 import type { MailLookup } from "./agent-tools";
-import { draftReplies, followUpReplies, localDay, quietReason, replyKey, zoneOf, type ReplyCandidate } from "./mail-replies";
+import { draftReplies, followUpReplies, quietReason, replyKey, type ReplyCandidate } from "./mail-replies";
 import { readSentMail, type SentMessage } from "./gates/sent-mail";
 import { identityLines } from "./lines";
 import { briefIds, buildLedgerBrief } from "./ledger-brief";
@@ -260,8 +260,17 @@ export async function triageMail(deps: MailDeps & { client: CodexRpcBoundary | u
   };
   const milestoneTitles = new Map(ledger.milestones.map((item) => [item.id, item.title]));
   const knownTitles = new Map([...ledger.openTasks, ...ledger.doneTasks, ...ledger.time].map((item) => [item.id, item.title]));
-  // The person's own day: whether a mail that asks them to act is due within a day (`mailHome`).
-  const localToday = localDay(zoneOf(deps.store, workspaceId), today);
+  // A mail that asks the person to act, said once in the model's words and pushed at once (the owner, 2026-12-01: 「要我处理的当场推送」),
+  // listed without a push in the quiet hours. 「这类不用告诉我」 is kept as the person's standing word about this sender, which every later
+  // sorting reads (`ledger.preferences`).
+  const tell = (message: (typeof keyed)[number], item: MailTriage["items"][number], said: string) => {
+    const now = deps.now?.() ?? new Date();
+    sayToPerson(deps.store, workspaceId, t("邮件：{{title}}。{{why}}{{noted}}（{{from}}）",
+      { title: item.title.trim().slice(0, 120), why: item.why.trim() ? `${item.why.trim().replace(/[。.]$/, "")}。` : "", noted: said, from: senderName(message.from) }),
+      MAIL_CHECK_NUDGE_KIND, `mail-check:${mailKey(message)}`, [{ label: t("这类不用告诉我"), kind: "mute" }], now,
+      { listOnly: Boolean(quietReason(deps.store, workspaceId, now)),
+        card: { mailMute: { sender: (message.fromAddress || senderName(message.from)).toLowerCase().slice(0, 120), name: senderName(message.from), subject: message.subject.slice(0, 80) } } });
+  };
   for (const item of result.output.items) {
     const message = keyed.find((entry) => entry.key === item.uid);
     if (!message) continue;
@@ -284,9 +293,9 @@ export async function triageMail(deps: MailDeps & { client: CodexRpcBoundary | u
         title: t("与里程碑无关，未列入：{{title}}", { title: item.title.trim() }).slice(0, 140), at, key, notice: "log" });
       continue;
     }
-    // How much of the person's attention it gets (the owner, 2026-12-01: 「默认只记录」): only a mail that asks them to act reaches them
-    // now; a useful one is one line in the next morning brief; the rest is kept in this log only. A course's due day is still scheduled.
-    const route = mailHome(item, localToday);
+    // How much of the person's attention it gets (the owner, 2026-12-01: 「默认只记录」): only a mail that asks them to act reaches them,
+    // at once; a useful one is one line in the next morning brief; the rest is kept in this log only. A course's due day is still scheduled.
+    const route = mailHome(item);
     if (route.home === "log" || route.home === "brief") {
       log.push({ accountId: message.accountId, uid: message.uid, from: message.from, subject: message.subject, date: message.date, kind,
         title: (item.title.trim() || item.why).slice(0, 140), at, key, notice: route.home === "brief" ? "know" : "log" });
@@ -298,18 +307,11 @@ export async function triageMail(deps: MailDeps & { client: CodexRpcBoundary | u
       log.push({ accountId: message.accountId, uid: message.uid, from: message.from, subject: message.subject, date: message.date, kind: "needs_reply", title: item.why.slice(0, 140), at, key, notice });
       continue;
     }
-    // A mail whose own text asks the person to check or confirm something (the Skill's `reminder` with `act`): said once, in the model's
-    // words, never planned as a task; pushed only when due within a day and out of the quiet hours. 「这类不用告诉我」 is kept as the
-    // person's standing word about this sender, which every later sorting reads (`ledger.preferences`).
+    // A mail whose own text asks the person to check or confirm something (the Skill's `reminder` with `act`): said and pushed, never
+    // planned as a task.
     if (route.home === "nudge") {
-      const title = item.title.trim().slice(0, 120);
-      const now = deps.now?.() ?? new Date();
-      sayToPerson(deps.store, workspaceId, t("邮件：{{title}}。{{why}}{{noted}}（{{from}}）",
-        { title, why: item.why.trim() ? `${item.why.trim().replace(/[。.]$/, "")}。` : "", noted: money.said, from: senderName(message.from) }),
-        MAIL_CHECK_NUDGE_KIND, `mail-check:${mailKey(message)}`, [{ label: t("这类不用告诉我"), kind: "mute" }], now,
-        { listOnly: !route.urgent || Boolean(quietReason(deps.store, workspaceId, now)),
-          card: { mailMute: { sender: (message.fromAddress || senderName(message.from)).toLowerCase().slice(0, 120), name: senderName(message.from), subject: message.subject.slice(0, 80) } } });
-      log.push({ accountId: message.accountId, uid: message.uid, from: message.from, subject: message.subject, date: message.date, kind, title: title.slice(0, 140), at, key, notice });
+      tell(message, item, money.said);
+      log.push({ accountId: message.accountId, uid: message.uid, from: message.from, subject: message.subject, date: message.date, kind, title: item.title.trim().slice(0, 140), at, key, notice });
       continue;
     }
     // Something to go to is asked about (「要去吗」), never planned or written to a calendar by itself (the owner, 2026-11-10): a personal
@@ -349,6 +351,8 @@ export async function triageMail(deps: MailDeps & { client: CodexRpcBoundary | u
       `mail:capture:${mailKey(message)}`, undefined, { run: "mail-triage", by: "mail_triage", tainted: true, sources: ["mail"] });
       captured += 1;
     } else if (kind === "todo" || kind === "date") kind = "info";
+    // Asked of the person in this mail: planned as above and also said now, pushed (a course's due day alone is scheduled silently).
+    if (route.home === "capture" && route.urgent) tell(message, item, money.said);
     // A payment mail is a record only when code finds what the model read in the mail itself (`book`): the model sorts, it never supplies a number.
     if (kind === "transaction" && !money.counted) kind = "info";
     // An opportunity in the mail (docs/opportunity-agent.md §6) is read with the next run of an active watch, on the machine owner's

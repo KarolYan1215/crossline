@@ -47,9 +47,11 @@ export type MailLogEntry = { accountId: string; uid: number; from: string; subje
 /**
  * How much of the person's attention a mail is worth (the owner's decision of 2026-12-01: 「大部分异常登录、陌生扣款也不要报告；只报告要我做事的，
  * 或真有用的信息；默认只记录」). The model judges it per mail; code only maps it to a home (`mailHome`):
- * - `act`: the mail itself asks the person to do something (reply, decide, pay, submit, attend, confirm a change they did not make).
+ * - `act`: a person or organisation asks the person, in this mail, to do something only they can do (reply, decide, pay, submit, attend,
+ *   confirm a change they did not make) and leaving it costs them — pushed at once (2026-12-01, 「要我处理的当场推送」).
  * - `know`: nothing to do, but genuinely useful to the person's own lines and milestones — one line in the next morning brief, never pushed.
- * - `log`: everything else, the default — kept in the mail log only (ordinary login, charge, statement and renewal notices among them).
+ * - `log`: everything else, the default — kept in the mail log only: an app's automatic reminder of something already known, receipts and
+ *   confirmations (evidence), ordinary login, charge, statement and renewal notices, everything miscellaneous.
  */
 export type MailNotice = "act" | "know" | "log";
 export const MAIL_NOTICES: readonly MailNotice[] = ["act", "know", "log"];
@@ -234,27 +236,26 @@ export const noticeOf = (item: Pick<MailTriage["items"][number], "kind" | "notic
   item.notice ?? (["todo", "date", "reply", "reminder"].includes(item.kind) ? "act" : "log");
 
 /**
- * Where a sorted mail goes (2026-12-01). `capture`: a line in the inbox, planned like anything typed (its own schedule reminds; nothing is
- * said now). `draft`: a reply draft and one message. `nudge`: one message in the bell and the 小帮手; `urgent` when it is due within a day, the
- * only mail that may be pushed. `brief`: one line in the next morning brief. `log`: the mail log only. `path`: the kind's own path (an event,
- * a reply to a wait, a transaction, a trip, an opportunity, ignore). A mail from course staff with a due day is always a capture, whatever the
- * notice: it is scheduled silently, never reported (the owner's 「保留保底」).
+ * Where a sorted mail goes (2026-12-01). `capture`: a line in the inbox, planned like anything typed. `draft`: a reply draft and one message.
+ * `nudge`: one message in the bell and the 小帮手. `brief`: one line in the next morning brief. `log`: the mail log only. `path`: the kind's
+ * own path (an event, a reply to a wait, a transaction, a trip, an opportunity, ignore).
+ * `urgent`: the person is told at once, pushed (the owner, 2026-12-01: 「要我处理的当场推送，只是杂项和 app 提醒不要推送」) — every mail whose
+ * notice is `act`, whatever its due day. Reminders and evidence (an app's automatic reminder, a receipt, a confirmation) are the model's
+ * `log`, never `act`. A mail from course staff with a due day is always a capture, whatever the notice: scheduled silently when it is not
+ * `act` (the owner's 「保留保底」).
  */
 export type MailHome = "capture" | "draft" | "nudge" | "brief" | "log" | "path";
-export function mailHome(item: Pick<MailTriage["items"][number], "kind" | "notice" | "waitingId" | "courseStaff" | "due">, today: string): { home: MailHome; urgent: boolean } {
-  const notice = noticeOf(item);
-  const quiet = notice === "know" ? "brief" : "log";
+export function mailHome(item: Pick<MailTriage["items"][number], "kind" | "notice" | "waitingId" | "courseStaff" | "due">): { home: MailHome; urgent: boolean } {
+  const act = noticeOf(item) === "act";
+  const quiet = noticeOf(item) === "know" ? "brief" : "log";
   const dated = /^\d{4}-\d{2}-\d{2}$/.test(item.due ?? "");
   switch (item.kind) {
     case "todo": case "date":
-      return { home: (item.courseStaff === true && dated) || notice === "act" ? "capture" : quiet, urgent: false };
+      return act ? { home: "capture", urgent: true } : { home: item.courseStaff === true && dated ? "capture" : quiet, urgent: false };
     case "reply":
-      return { home: item.waitingId ? "path" : notice === "act" ? "draft" : quiet, urgent: false };
-    case "reminder": {
-      if (notice !== "act") return { home: quiet, urgent: false };
-      const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-      return { home: "nudge", urgent: dated && item.due! <= tomorrow };
-    }
+      return item.waitingId ? { home: "path", urgent: false } : act ? { home: "draft", urgent: true } : { home: quiet, urgent: false };
+    case "reminder":
+      return act ? { home: "nudge", urgent: true } : { home: quiet, urgent: false };
     case "info":
       return { home: quiet, urgent: false };
     default:

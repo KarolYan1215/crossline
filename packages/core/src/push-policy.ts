@@ -7,8 +7,8 @@
  * - `interrupt`: pushed when no page is open (the producers already keep it out of the quiet hours and inside the day's cap).
  * - `always`: pushed whatever the hour, and the bell pops it. Empty since 2026-12-01: account-security mail used to be here
  *   (「账号安全提醒照推」), and every login or charge notice the triage called a reminder was pushed; the owner overturned it (「大部分异常登录、
- *   陌生扣款也不要报告」). A mail now reaches the person only when its own text asks them to act (`mailHome`), and is pushed only when that is
- *   due within a day (`mail_check` without `listOnly`).
+ *   陌生扣款也不要报告」). A mail now reaches the person only when its own text asks them to act (`mailHome`), and then it is pushed at
+ *   once (「要我处理的当场推送，只是杂项和 app 提醒不要推送」): `mail_check` and `mail_reply`, outside the quiet hours.
  * - `list`: never pushed.
  */
 export type PushPolicy = "interrupt" | "always" | "list";
@@ -30,8 +30,9 @@ const INTERRUPT: ReadonlySet<string> = new Set([
   // A Skill's blocking question to the person whose task or milestone is due within 48 hours (`pushesPersonQuestion`, ask-tool.ts):
   // only those are said at all; every other question only waits on 待确认.
   "person_question",
-  // A mail that asks the person to act within a day (`mailHome` urgent, out of the quiet hours); any other `mail_check` carries `listOnly`.
-  "mail_check"
+  // A mail that asks the person to act (`mailHome` urgent; during the quiet hours it carries `listOnly`), and a mail that needs their
+  // reply, its draft ready (`followUpReplies` says it only out of the quiet hours). App reminders and evidence are never said.
+  "mail_check", "mail_reply"
 ]);
 const ALWAYS: ReadonlySet<string> = new Set<string>();
 
