@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { RECORDING_CONSENT, recordingPace, sourceFolderIndexSetting, type FolderIndexEntry, type SourceFolder } from "@crossline/core";
+import { RECORDING_CONSENT, recordingPace, type FolderIndexEntry, type SourceFolder } from "@crossline/core";
 import { CrosslineStore } from "@crossline/db";
 import { recordingPass, transcribeConcurrency, transcribeNextRecording, type RecordingDeps } from "./recordings";
 import { addFolder, syncFolder } from "./source-folders";
@@ -33,7 +33,7 @@ const deps = async (over: Partial<RecordingDeps> = {}, ready = true): Promise<Re
   return { transcriber, dataDir: data, timeZone: "America/Chicago", idleMs: () => 10 * 60_000, sleep: async () => undefined, ...over };
 };
 const put = (name: string, content: string) => { const full = path.join(root, "phone", name); mkdirSync(path.dirname(full), { recursive: true }); writeFileSync(full, content); return full; };
-const index = () => JSON.parse(store.getSetting(workspaceId, sourceFolderIndexSetting(folder.id)) ?? "{}") as Record<string, FolderIndexEntry>;
+const index = () => store.folderIndex(workspaceId, folder.id) as Record<string, FolderIndexEntry>;
 const transcripts = () => store.listSourceDocuments(workspaceId).filter((doc) => doc.fileName.endsWith("转写.txt"));
 
 beforeEach(async () => {

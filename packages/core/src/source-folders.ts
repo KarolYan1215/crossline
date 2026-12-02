@@ -11,13 +11,9 @@ import { tFor, type Locale } from "./i18n";
  * file over 50 MB is recorded by name only. A folder belongs to one or more lines, proposed by a model and changeable by the person.
  */
 export const SOURCE_FOLDERS_SETTING = "sources.folders";
-/** Per folder, what was read: relative path → size, modification time and the document it became. */
-export const sourceFolderIndexSetting = (id: string) => `sources.folder.index:${id}`;
-/**
- * Per folder, the per-directory roll-up of the last complete walk (apps/worker/src/folder-tree.ts): read by the next start's walk, which
- * compares only the directories whose roll-up moved. Device-local like the folder list; written and read only by `syncFolder`.
- */
-export const sourceFolderTreeSetting = (id: string) => `sources.folder.tree:${id}`;
+// Per folder, what was read (relative path → `FolderIndexEntry`) and the per-directory roll-up of the last complete walk
+// (apps/worker/src/folder-tree.ts) live in the ledger's `folder_index` and `folder_trees` tables (migration 30, 2026-12-01; before it
+// they were the settings `sources.folder.index:<id>` and `sources.folder.tree:<id>`): `store.folderIndex` / `store.folderTree`.
 
 export const FOLDER_FILE_LIMIT = 50 * 1024 * 1024;
 /**

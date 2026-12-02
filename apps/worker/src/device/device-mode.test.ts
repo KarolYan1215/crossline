@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { DEVICE_LIMITS, SLEEP_TRACKING_CONSENT, SOURCE_FOLDERS_SETTING, sourceFolderIndexSetting } from "@crossline/core";
+import { DEVICE_LIMITS, SLEEP_TRACKING_CONSENT, SOURCE_FOLDERS_SETTING, type FolderIndexEntry } from "@crossline/core";
 import { createMemorySecretStore } from "@crossline/connectors";
 import { CrosslineStore } from "@crossline/db";
 import { ACTIVITY_DETAIL_CONSENT, LOCAL_ACTIVITY_CONSENT } from "../activity-recorder";
@@ -140,8 +140,8 @@ test("folder files are queued once each by sha256, transcripts go as recordings,
     mediaType: "text/plain", sha256: sha, uri: "file:///x", extractedText: text, extractionStatus: "done", createdAt: "2026-10-21T00:00:00.000Z" });
   doc("d1", "a".repeat(64), "Downloads/syllabus.txt", "ECE 555");
   doc("d2", "b".repeat(64), "Downloads/录音.m4a 转写.txt", "[00:01] 明天交报告");
-  store.setSetting(ws, sourceFolderIndexSetting("f1"), JSON.stringify({ "syllabus.txt": { size: 1, mtimeMs: 1, documentId: "d1", created: true },
-    "录音.m4a": { size: 1, mtimeMs: 1, documentId: "d2", audio: "done" } }));
+  store.saveFolderIndex(ws, "f1", { "syllabus.txt": { size: 1, mtimeMs: 1, documentId: "d1", created: true },
+    "录音.m4a": { size: 1, mtimeMs: 1, documentId: "d2", audio: "done" } });
   store.appendEvent({ ownerId: owner, workspaceId: ws, idempotencyKey: `t:${"c".repeat(64)}`, type: "recording.changed", entityId: "c".repeat(64),
     payload: { fileName: "录音.m4a", seconds: 60, speechSeconds: 30, workMs: 1, wallMs: 1, documentId: "d2", folderId: "f1", change: "transcribed" } });
 
@@ -158,21 +158,21 @@ test("folder files are queued once each by sha256, transcripts go as recordings,
   expect(recordingItems(store, ws, state)).toEqual([]);
 
   store.deleteSourceDocument(ws, "d1");
-  store.setSetting(ws, sourceFolderIndexSetting("f1"), JSON.stringify({ "录音.m4a": { size: 1, mtimeMs: 1, documentId: "d2", audio: "done" } }));
+  store.saveFolderIndex(ws, "f1", { "录音.m4a": { size: 1, mtimeMs: 1, documentId: "d2", audio: "done" } });
   expect(sourceItems(store, ws, state).map((item) => item.body)).toEqual([{ remove: ["a".repeat(64)] }]);
 });
 
 test("folder batches are counted in bytes, so Chinese files fit the site's limit; a batch refused for size is sent again", () => {
   store.setSetting(ws, SOURCE_FOLDERS_SETTING, JSON.stringify([{ id: "f1", path: "C:/notes", label: "notes", addedAt: "" }]));
   const owner = store.getWorkspaceOwnerId(ws)!;
-  const index: Record<string, unknown> = {};
+  const index: Record<string, FolderIndexEntry> = {};
   // Three files of 1.2M Chinese characters: 3.6 MB each, under the old 3M-character batch twice over and over 8 MB together.
   for (const n of [1, 2, 3]) {
     store.saveSourceDocument({ id: `d${n}`, ownerId: owner, workspaceId: ws, kind: "text", fileName: `notes/${n}.txt`, mediaType: "text/plain", sha256: String(n).repeat(64),
       uri: "file:///x", extractedText: "讲".repeat(1_200_000), extractionStatus: "done", createdAt: "2026-11-01T00:00:00.000Z" });
     index[`${n}.txt`] = { size: 1, mtimeMs: 1, documentId: `d${n}`, created: true };
   }
-  store.setSetting(ws, sourceFolderIndexSetting("f1"), JSON.stringify(index));
+  store.saveFolderIndex(ws, "f1", index);
   const state = readDeviceState(dir);
   const batches = sourceItems(store, ws, state).filter((item) => item.id.startsWith("sources:"));
   expect(batches.length).toBeGreaterThan(1);

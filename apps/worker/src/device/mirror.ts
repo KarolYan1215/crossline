@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
-import { applyMirrorChanges, isMirrorChanges, isWorkspaceMirror, replaceWorkspaceFrom, type CrosslineStore } from "@crossline/db";
+import { applyMirrorChanges, DEVICE_LOCAL_TABLES, isMirrorChanges, isWorkspaceMirror, replaceWorkspaceFrom, type CrosslineStore } from "@crossline/db";
 import { tOfWorkspace } from "../locale";
 import { folderDocuments } from "../source-folders";
 import type { DeviceState } from "./payloads";
@@ -138,7 +138,7 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
         if (feed.changes.length) {
           await backupOnce(store, input.ledger, now);
           const ours = new Set(recordingShas());
-          const result = applyMirrorChanges(store, feed, { workspaceId, keep: deviceKeeps(store, workspaceId), spare: ["activity_segments"], twins });
+          const result = applyMirrorChanges(store, feed, { workspaceId, keep: deviceKeeps(store, workspaceId), spare: [...DEVICE_LOCAL_TABLES], twins });
           twins = result.twins;
           applied += result.applied;
           adoptSiteRecordings(ours);
@@ -159,7 +159,7 @@ export async function mirrorPass(input: { store: CrosslineStore; ledger: string;
     await backupOnce(store, input.ledger, now);
     const ours = new Set(recordingShas());
     let twins: Record<string, string> = {};
-    replaceWorkspaceFrom(store, mirror, { workspaceId, keep: deviceKeeps(store, workspaceId), spare: ["activity_segments"], onTwins: (found) => { twins = found; } });
+    replaceWorkspaceFrom(store, mirror, { workspaceId, keep: deviceKeeps(store, workspaceId), spare: [...DEVICE_LOCAL_TABLES], onTwins: (found) => { twins = found; } });
     adoptSiteRecordings(ours);
     return (state.mirror = { from, at: now.toISOString(), checkedAt: now.toISOString(), etag: response.headers.get("etag") ?? "",
       site: { workspaceId: mirror.workspaceId, ownerId: mirror.ownerId }, ...(typeof mirror.seq === "number" ? { seq: mirror.seq, twins } : {}) });

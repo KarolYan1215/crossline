@@ -1,5 +1,5 @@
-import { DELIVERABLE_CHECK_SCHEMA, onPersonsBoard, readSourceFolders, RESULT_FOLDERS_SETTING, SOURCE_FOLDERS_SETTING, sourceFolderIndexSetting,
-  taskTitleOf, validateDeliverableCheck, type DeliverableCheck, type FolderIndexEntry } from "@crossline/core";
+import { DELIVERABLE_CHECK_SCHEMA, onPersonsBoard, readSourceFolders, RESULT_FOLDERS_SETTING, SOURCE_FOLDERS_SETTING,
+  taskTitleOf, validateDeliverableCheck, type DeliverableCheck } from "@crossline/core";
 import { runCodexSkill, type CodexRpcBoundary } from "@crossline/codex";
 import type { CrosslineStore, StoredSourceDocument, StoredWorkOrder } from "@crossline/db";
 import { buildLedgerBrief } from "./ledger-brief";
@@ -31,8 +31,7 @@ export function newFolderFiles(store: CrosslineStore, workspaceId: string): NewF
   const docs = new Map(store.listSourceDocuments(workspaceId).map((doc) => [doc.id, doc]));
   const out: NewFile[] = [];
   for (const folder of readSourceFolders(store.getSetting(workspaceId, SOURCE_FOLDERS_SETTING))) {
-    let index: Record<string, FolderIndexEntry> = {};
-    try { index = JSON.parse(store.getSetting(workspaceId, sourceFolderIndexSetting(folder.id)) ?? "{}") as Record<string, FolderIndexEntry>; } catch { continue; }
+    const index = store.folderIndex(workspaceId, folder.id);
     const authorized = Date.parse(folder.addedAt);
     for (const [relative, entry] of Object.entries(index)) {
       const doc = entry.documentId ? docs.get(entry.documentId) : undefined;

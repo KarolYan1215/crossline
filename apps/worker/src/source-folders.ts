@@ -6,13 +6,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   FOLDER_MAX_ENTRIES, FOLDER_MAX_FILES, RECORDING_SETTLE_MS, SOURCE_FOLDERS_SETTING, cleanFolderNames, cleanFolderRules, credentialName, credentialText, excludedByRules, folderFileAction, folderGroup, folderLabel,
   folderPathProblem, LOCAL_ONLY_MASK, PDK_TERMS_SETTING, pdkHit, readPdkTerms, readSourceFolders, redactSecrets, sensitiveName, sensitiveText, skipFolderDirectory,
-  sourceFolderIndexSetting, sourceFolderTreeSetting, sourceKindFor, type FolderIndexEntry, type SourceFolder, type SourceKind, tFor, type Locale
+  sourceKindFor, type FolderIndexEntry, type SourceFolder, type SourceKind, tFor, type Locale
 } from "@crossline/core";
 import type { CrosslineStore, StoredSourceDocument } from "@crossline/db";
 import { ownerOf } from "./owner";
 import { privacyOf } from "./git-commits";
 import { localeOf } from "./locale";
-import { dirOf, dirtyDirs, readFolderTree, rollUpTree, rulesDigest } from "./folder-tree";
+import { dirOf, dirtyDirs, rollUpTree, rulesDigest, type FolderTree } from "./folder-tree";
 import type { FolderChanges } from "./folder-watch";
 
 /** 「内容含身份证号」: what a file's opening was found to hold, said in the workspace's language (the label is core's). */
@@ -138,9 +138,6 @@ const list = (store: CrosslineStore, workspaceId: string) => readSourceFolders(s
 const save = (store: CrosslineStore, workspaceId: string, folders: SourceFolder[]) => store.setSetting(workspaceId, SOURCE_FOLDERS_SETTING, JSON.stringify(folders));
 const update = (store: CrosslineStore, workspaceId: string, id: string, patch: Partial<SourceFolder>) =>
   save(store, workspaceId, list(store, workspaceId).map((folder) => folder.id === id ? { ...folder, ...patch } : folder));
-export const readIndex = (store: CrosslineStore, workspaceId: string, id: string): Record<string, FolderIndexEntry> => {
-  try { return JSON.parse(store.getSetting(workspaceId, sourceFolderIndexSetting(id)) ?? "{}") as Record<string, FolderIndexEntry>; } catch { return {}; }
-};
 
 export type FolderDeps = {
   dataDir: string;
@@ -236,7 +233,7 @@ export async function addFolder(store: CrosslineStore, workspaceId: string, raw:
 function dropDocuments(store: CrosslineStore, workspaceId: string, folder: SourceFolder, dropped: FolderIndexEntry[],
   remaining: FolderIndexEntry[], dataDir: string, reason: "excluded" | "revoked"): number {
   const inUse = new Set(remaining.map((entry) => entry.documentId));
-  for (const other of list(store, workspaceId)) if (other.id !== folder.id) for (const entry of Object.values(readIndex(store, workspaceId, other.id))) inUse.add(entry.documentId);
+  for (const other of list(store, workspaceId)) if (other.id !== folder.id) for (const entry of Object.values(store.folderIndex(workspaceId, other.id))) inUse.add(entry.documentId);
   const documents = new Map(store.listSourceDocuments(workspaceId).map((doc) => [doc.id, doc]));
   const sources = path.resolve(dataDir, "sources");
   let removed = 0;
@@ -265,10 +262,9 @@ export function removeFolder(store: CrosslineStore, workspaceId: string, id: str
   const before = list(store, workspaceId);
   const folder = before.find((item) => item.id === id);
   if (!folder) return { removed: false, purged: 0 };
-  const purged = options.purge && options.dataDir ? dropDocuments(store, workspaceId, folder, Object.values(readIndex(store, workspaceId, id)), [], options.dataDir, "revoked") : 0;
+  const purged = options.purge && options.dataDir ? dropDocuments(store, workspaceId, folder, Object.values(store.folderIndex(workspaceId, id)), [], options.dataDir, "revoked") : 0;
   save(store, workspaceId, before.filter((item) => item.id !== id));
-  store.deleteSetting(workspaceId, sourceFolderIndexSetting(id));
-  store.deleteSetting(workspaceId, sourceFolderTreeSetting(id));
+  store.deleteFolderIndex(workspaceId, id);
   store.appendEvent({ ownerId: ownerOf(store, workspaceId), workspaceId, idempotencyKey: `sources.folder_revoked:${id}:${randomUUID()}`,
     type: "person.decided", entityId: id, payload: { folderId: id, label: folder.label, purged, subject: "sources", decision: "folder_revoked" } });
   return { removed: true, purged };
@@ -312,12 +308,12 @@ export async function syncFolder(store: CrosslineStore, workspaceId: string, fol
   const rules = { ...saved, names: personNames(store, workspaceId, saved.names) };
   const terms = pdkTermsOf(store, workspaceId);
   const salt = JSON.stringify([rules.exclude ?? [], rules.include ?? [], rules.names ?? [], Boolean(saved.localOnly), terms, Boolean(deps.audio)]);
-  const before = readFolderTree(store.getSetting(workspaceId, sourceFolderTreeSetting(folder.id)));
+  const before = store.folderTree<FolderTree>(workspaceId, folder.id);
   let plan = deps.changes?.plan(folder.id) ?? { mode: "full" as const };
   // Rules changed since the last walk (no file event says so): everything is looked at again under the new ones.
   if (plan.mode !== "full" && before?.rules !== rulesDigest(salt)) plan = { mode: "full" };
   if (plan.mode === "idle") return { read: 0, waiting: 0, removed: 0 };
-  const index = readIndex(store, workspaceId, folder.id);
+  const index = store.folderIndex(workspaceId, folder.id);
 
   // What this pass looks at: a set of directories (`own` files only, or `deep` with everything below) plus paths that are gone.
   let inScope: (relative: string) => boolean = () => true;
@@ -400,9 +396,9 @@ export async function syncFolder(store: CrosslineStore, workspaceId: string, fol
     done += 1;
   }
   const waiting = toRead.length - tried;
-  store.setSetting(workspaceId, sourceFolderIndexSetting(folder.id), JSON.stringify(index));
+  store.saveFolderIndex(workspaceId, folder.id, index);
   // The roll-up is what the next start compares against: saved only when this walk left nothing for later.
-  if (tree && waiting === 0 && unsettled === 0) store.setSetting(workspaceId, sourceFolderTreeSetting(folder.id), JSON.stringify({ rules: rulesDigest(salt), dirs: tree }));
+  if (tree && waiting === 0 && unsettled === 0) store.saveFolderTree(workspaceId, folder.id, { rules: rulesDigest(salt), dirs: tree });
   deps.changes?.done(folder.id, { full: plan.mode === "full", waiting: waiting + unsettled });
   const { lastError: _cleared, onDemand: _mode, imported: _count, waiting: _waiting, ...rest } = list(store, workspaceId).find((item) => item.id === folder.id) ?? folder;
   // Copies of one content are one stored row: the entries beyond the first that point at a document already pointed at.
@@ -512,7 +508,7 @@ export async function syncFolders(store: CrosslineStore, workspaceId: string, de
 /** Documents that came from the authorized folders, by id, with the folder each came from. */
 export function folderDocuments(store: CrosslineStore, workspaceId: string): Map<string, SourceFolder> {
   const byDocument = new Map<string, SourceFolder>();
-  for (const folder of list(store, workspaceId)) for (const entry of Object.values(readIndex(store, workspaceId, folder.id))) if (entry.documentId) byDocument.set(entry.documentId, folder);
+  for (const folder of list(store, workspaceId)) for (const entry of Object.values(store.folderIndex(workspaceId, folder.id))) if (entry.documentId) byDocument.set(entry.documentId, folder);
   return byDocument;
 }
 
@@ -580,7 +576,7 @@ export async function listFolderEntries(store: CrosslineStore, workspaceId: stri
   let listing;
   try { listing = await readdir(real, { withFileTypes: true }); } catch { return { ok: false, message: t("读不到这个位置。") }; }
   const names = personNames(store, workspaceId, folder.names);
-  const index = readIndex(store, workspaceId, folder.id);
+  const index = store.folderIndex(workspaceId, folder.id);
   const documentOf = new Map(Object.entries(index).map(([relative, entry]) => [slash(relative), entry.documentId]));
   const lines: string[] = [];
   for (const entry of listing.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))) {
@@ -623,7 +619,7 @@ export async function readFolderFile(store: CrosslineStore, workspaceId: string,
   if (!info?.isFile()) return { ok: false, message: t("找不到这个文件。") };
   const action = folderFileAction(relative, info.size, { locale });
   if (action.action !== "read") return { ok: false, message: action.action === "name_only" ? action.reason : t("这种文件读不了正文。") };
-  const index = readIndex(store, workspaceId, folder.id);
+  const index = store.folderIndex(workspaceId, folder.id);
   const key = Object.keys(index).find((item) => slash(item) === relative) ?? relative.split("/").join(path.sep);
   const known = index[key];
   const mtimeMs = Math.round(info.mtimeMs);
@@ -633,9 +629,9 @@ export async function readFolderFile(store: CrosslineStore, workspaceId: string,
   const entry = await importFolderFile(store, workspaceId, folder, { relative: key, size: info.size, mtimeMs, action }, folder, deps, readingContext(store, workspaceId, index));
   if (!entry) return { ok: false, message: t("读不到这个文件。") };
   // Read the index again: a pass may have written it while the file was being read.
-  const now = readIndex(store, workspaceId, folder.id);
+  const now = store.folderIndex(workspaceId, folder.id);
   now[key] = entry;
-  store.setSetting(workspaceId, sourceFolderIndexSetting(folder.id), JSON.stringify(now));
+  store.saveFolderIndex(workspaceId, folder.id, now);
   if (!entry.documentId) return { ok: false, message: t("这个文件的内容含{{what}}，不读。", { what: entry.sensitive ?? "" }) };
   const doc = store.listSourceDocuments(workspaceId).find((item) => item.id === entry.documentId);
   return doc ? { ok: true, doc } : { ok: false, message: t("读不到这个文件。") };
@@ -659,7 +655,7 @@ export async function folderFileBytes(store: CrosslineStore, workspaceId: string
   const info = await stat(real).catch(() => undefined);
   if (!info?.isFile()) return { ok: false, message: t("找不到这个文件。") };
   if (info.size > maxBytes) return { ok: false, message: t("文件超过 {{mb}} MB。", { mb: Math.round(maxBytes / 1_048_576) }) };
-  const known = readIndex(store, workspaceId, folder.id)[Object.keys(readIndex(store, workspaceId, folder.id)).find((item) => slash(item) === relative) ?? ""];
+  const known = Object.entries(store.folderIndex(workspaceId, folder.id)).find(([item]) => slash(item) === relative)?.[1];
   if (known?.sensitive || known?.hard) return { ok: false, message: t("这个文件的内容含{{what}}，不读。", { what: known.sensitive ?? "" }) };
   return { ok: true, name: path.basename(real), size: info.size, data: await readFile(real) };
 }

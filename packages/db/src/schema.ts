@@ -8,12 +8,15 @@
 /** Tables derived from others and rebuilt from them (migration 19's passages): not exported, skipped on restore, rebuilt after it. */
 export const DERIVED_TABLES: readonly string[] = ["doc_chunks", "market_prices", "row_changes"];
 
+/** Rows of the computer that wrote them (its activity, its authorized folders' indexes): the device mirror spares them, a merge never moves them. */
+export const DEVICE_LOCAL_TABLES: readonly string[] = ["activity_segments", "folder_index", "folder_trees"];
+
 /**
  * Workspace tables the change feed leaves out (docs/plans/realtime-sync-1128.md §2.1): who the account is and its devices belong to each
- * ledger, `model_usage` is the server's own spend, `activity_segments` stays on the computer that recorded it, invites are the server's.
+ * ledger, `model_usage` is the server's own spend, invites are the server's, and `DEVICE_LOCAL_TABLES` stay on the computer that wrote them.
  */
 export const CHANGE_FEED_SKIPPED_TABLES: readonly string[] = ["workspace_members", "device_leases", "tailscale_bindings", "audit_events",
-  "model_usage", "activity_segments", "beta_invites"];
+  "model_usage", "beta_invites", ...DEVICE_LOCAL_TABLES];
 
 export const RETIRED_TABLES = ["outbox", "identities", "projects", "milestone_versions", "insight_proposals", "skill_versions"] as const;
 

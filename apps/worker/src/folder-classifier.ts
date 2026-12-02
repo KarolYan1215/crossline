@@ -1,5 +1,5 @@
-import { FOLDER_LINES_SCHEMA, FOLDER_SCREEN_SCHEMA, SOURCE_FOLDERS_SETTING, readSourceFolders, sourceFolderIndexSetting, validateFolderLines, validateFolderScreen,
-  type FolderIndexEntry, type FolderLinesAnswer, type FolderScreenAnswer } from "@crossline/core";
+import { FOLDER_LINES_SCHEMA, FOLDER_SCREEN_SCHEMA, SOURCE_FOLDERS_SETTING, readSourceFolders, validateFolderLines, validateFolderScreen,
+  type FolderLinesAnswer, type FolderScreenAnswer } from "@crossline/core";
 import { runCodexSkill, type CodexRpcBoundary } from "@crossline/codex";
 import type { CrosslineStore } from "@crossline/db";
 import { identityLines } from "./lines";
@@ -55,8 +55,7 @@ export function createFolderClassifier(store: CrosslineStore, workspaceId: strin
     if (!client) return { blocked: "CODEX_SUPERVISOR_UNAVAILABLE" };
     const documents = new Map(store.listSourceDocuments(workspaceId).map((doc) => [doc.id, doc]));
     const asked = folders.slice(0, 10).map((folder) => {
-      let index: Record<string, FolderIndexEntry> = {};
-      try { index = JSON.parse(store.getSetting(workspaceId, sourceFolderIndexSetting(folder.id)) ?? "{}") as Record<string, FolderIndexEntry>; } catch { /* unread */ }
+      const index = store.folderIndex(workspaceId, folder.id);
       const files = Object.keys(index).filter((name) => !localOnlyFile(folder, name, terms)).slice(0, 40).map((name) => name.replace(/\\/g, "/"));
       const openings = Object.entries(index).filter(([name]) => !localOnlyFile(folder, name, terms)).map(([name, entry]) => ({ name: name.replace(/\\/g, "/"), text: documents.get(entry.documentId)?.extractedText.slice(0, 400) ?? "" }))
         .filter((item) => item.text.trim()).slice(0, 4);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dirOf, dirtyDirs, readFolderTree, rollUpTree } from "./folder-tree";
+import { dirOf, dirtyDirs, rollUpTree } from "./folder-tree";
 
 const files = [
   { relative: "a.md", size: 1, mtimeMs: 1 },
@@ -34,12 +34,5 @@ describe("folder roll-ups (2026-12-01)", () => {
   it("no saved roll-up or a different salt (the rules changed) makes everything dirty", () => {
     expect(dirtyDirs(undefined, rollUpTree(files)).size).toBe(4);
     expect(dirtyDirs(rollUpTree(files, "a"), rollUpTree(files, "b")).size).toBe(4);
-  });
-
-  it("reads back only a well-formed saved roll-up", () => {
-    expect(readFolderTree(JSON.stringify({ rules: "r", dirs: rollUpTree(files) }))?.rules).toBe("r");
-    expect(readFolderTree("not json")).toBeUndefined();
-    expect(readFolderTree(JSON.stringify(rollUpTree(files)))).toBeUndefined();
-    expect(readFolderTree(undefined)).toBeUndefined();
   });
 });

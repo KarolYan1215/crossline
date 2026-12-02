@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   PACE_REST_FACTOR, RECORDING_CONSENT, RECORDING_MODEL_NOTICE, SOURCE_FOLDERS_SETTING,
-  readSourceFolders, recordingPace, sourceFolderIndexSetting, type FolderIndexEntry, type Locale, type RecordingTranscribed, type SourceFolder
+  readSourceFolders, recordingPace, type FolderIndexEntry, type Locale, type RecordingTranscribed, type SourceFolder
 } from "@crossline/core";
 import type { CrosslineStore } from "@crossline/db";
 import { ownerOf } from "./owner";
@@ -54,16 +54,12 @@ export type RecordingOutcome =
 
 export const recordingsOn = (store: CrosslineStore, workspaceId: string) => store.getSetting(workspaceId, RECORDING_CONSENT) === "granted";
 
-const readIndex = (store: CrosslineStore, workspaceId: string, id: string): Record<string, FolderIndexEntry> => {
-  try { return JSON.parse(store.getSetting(workspaceId, sourceFolderIndexSetting(id)) ?? "{}") as Record<string, FolderIndexEntry>; } catch { return {}; }
-};
-
 const claimKey = (folderId: string, relative: string) => `${folderId}:${relative}`;
 
 /** Recordings waiting, oldest first, leaving out those another lane has taken. */
 export function queuedRecordings(store: CrosslineStore, workspaceId: string, claimed?: Set<string>): Array<{ folder: SourceFolder; relative: string; entry: FolderIndexEntry }> {
   return readSourceFolders(store.getSetting(workspaceId, SOURCE_FOLDERS_SETTING))
-    .flatMap((folder) => Object.entries(readIndex(store, workspaceId, folder.id)).filter(([, entry]) => entry.audio === "queued")
+    .flatMap((folder) => Object.entries(store.folderIndex(workspaceId, folder.id)).filter(([, entry]) => entry.audio === "queued")
       .filter(([relative]) => !claimed?.has(claimKey(folder.id, relative))).map(([relative, entry]) => ({ folder, relative, entry })))
     .sort((a, b) => a.entry.mtimeMs - b.entry.mtimeMs || a.relative.localeCompare(b.relative));
 }
@@ -73,11 +69,11 @@ export function queuedRecordings(store: CrosslineStore, workspaceId: string, cla
  * being transcribed has been queued again as the new version, and is left to be.
  */
 function settle(store: CrosslineStore, workspaceId: string, folderId: string, relative: string, seen: FolderIndexEntry, patch: Partial<FolderIndexEntry> | "remove"): void {
-  const index = readIndex(store, workspaceId, folderId);
+  const index = store.folderIndex(workspaceId, folderId);
   const current = index[relative];
   if (!current || current.size !== seen.size || current.mtimeMs !== seen.mtimeMs) return;
   if (patch === "remove") delete index[relative]; else index[relative] = { ...current, ...patch };
-  store.setSetting(workspaceId, sourceFolderIndexSetting(folderId), JSON.stringify(index));
+  store.saveFolderIndex(workspaceId, folderId, index);
 }
 
 const clock = (seconds: number) => {

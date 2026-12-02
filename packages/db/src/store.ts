@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
 import { copyFileSync, existsSync } from "node:fs";
-import { type EventChange, type EventPayload, type EventType, type JobName, type PersonSubject, type CaptureProvenance, readProvenance, mergeLineTags, tFor, chunkText, ftsMatchExpression, searchTerms, SEGMENTER_VERSION, segmentText, type LedgerQuestion, byproductArtifactId, advanceWorkOrder, validateAnalysisProposal, validateAnalysisContext, validateMilestoneGateResult, requiredContractRequirements, validateSuccessCriteria, currentMineVersion, mineSkillSettingKey, readMineSkill, acceptanceStandardLines, type MilestoneGateResult, type SuccessCriterion, type WorkOrderEvent, type WorkOrderState, type MilestoneTemplateKind, type EvidenceQuestionTemplate, type MilestoneTemplateSource, type ChecklistAnswer, type DomainRecordInput, type StoredDomainRecord, type WealthAccount, type WealthSnapshot, type WealthHolding, type MarketPrice, type EligibilityTerm, type EligibilityVerdict, type Feasibility, type Opportunity, type OpportunityDecision, automationDefinition, type Automation, type StoredWorkflowVersion, type WorkflowKind, type WorkflowThread, type WorkflowTurn, type WorkflowTurnItem } from "@crossline/core";
+import { type EventChange, type EventPayload, type EventType, type JobName, type PersonSubject, type CaptureProvenance, readProvenance, mergeLineTags, tFor, chunkText, ftsMatchExpression, searchTerms, SEGMENTER_VERSION, segmentText, type LedgerQuestion, byproductArtifactId, advanceWorkOrder, validateAnalysisProposal, validateAnalysisContext, validateMilestoneGateResult, requiredContractRequirements, validateSuccessCriteria, currentMineVersion, mineSkillSettingKey, readMineSkill, acceptanceStandardLines, type MilestoneGateResult, type SuccessCriterion, type WorkOrderEvent, type WorkOrderState, type MilestoneTemplateKind, type EvidenceQuestionTemplate, type MilestoneTemplateSource, type ChecklistAnswer, type DomainRecordInput, type StoredDomainRecord, type WealthAccount, type WealthSnapshot, type WealthHolding, type MarketPrice, type EligibilityTerm, type EligibilityVerdict, type Feasibility, type Opportunity, type OpportunityDecision, automationDefinition, type Automation, type StoredWorkflowVersion, type WorkflowKind, type WorkflowThread, type WorkflowTurn, type WorkflowTurnItem, type FolderIndexEntry } from "@crossline/core";
 import { handOffArtifacts } from "./artifacts";
 import { readLocale } from "./locale";
 import type { RelationExtras, StoredMilestone, StoredMilestoneAnchor, StoredMilestoneRelation, StoredMilestoneTemplate } from "./milestone-types";
@@ -98,11 +98,21 @@ export const EXPORT_TABLES = [
   "task_step_plans", "task_steps", "preference_entries", "learned_archetypes", "conversations", "conversation_messages", "beta_invites", "evidence_sentences", "question_ledger", "workspace_counters", "domain_records",
   "run_lessons", "record_evidence", "opportunities", "wealth_accounts", "wealth_snapshots", "wealth_holdings",
   "workflows", "workflow_files", "workflow_versions", "workflow_threads", "workflow_turns",
+  "folder_index", "folder_trees",
   // Consent state is part of the ledger: a restore that silently re-enables collection is not a restore.
   "settings",
   "principals", "workspaces", "workspace_members", "tailscale_bindings", "device_leases", "audit_events"
 ] as const;
 export type ExportTable = (typeof EXPORT_TABLES)[number];
+
+type FolderIndexRow = { relative: string; size: number; mtime_ms: number; document_id: string; extra_json: string };
+/** A `folder_index` row as the entry the folder code reads: the extra flags (`created`, `audio`, …) live in `extra_json`. */
+function folderEntryOf(row: FolderIndexRow): FolderIndexEntry {
+  let extra: Partial<FolderIndexEntry> = {};
+  try { extra = JSON.parse(row.extra_json) as Partial<FolderIndexEntry>; } catch { /* an unreadable rest is no flags */ }
+  return { ...extra, size: row.size, mtimeMs: row.mtime_ms, documentId: row.document_id };
+}
+
 
 export class CrosslineStore {
   readonly #db: Database.Database;
@@ -211,6 +221,7 @@ export class CrosslineStore {
       numberDocuments: (workspaceId) => this.#numberDocuments(workspaceId),
       indexDocuments: (workspaceId) => this.#indexDocuments(workspaceId),
       adoptLegacyWorkflowSettings: () => this.adoptLegacyWorkflowSettings(),
+      adoptLegacyFolderSettings: () => this.adoptLegacyFolderSettings(),
     }, path);
   }
 
@@ -2960,6 +2971,90 @@ export class CrosslineStore {
     return rows.length;
   }
 
+  /**
+   * One authorized folder's index (migration 30, the owner's 「量大以后该搬到单独的表」 of 2026-12-01): what each file was when it was read,
+   * keyed by its path relative to the folder (native separators). Readers: the folder pass, the folder tools, recordings, the deliverable
+   * check, the classifier, measured capacity and the onboarding board. This computer's own: not in the change feed, spared by the device
+   * mirror, never merged.
+   */
+  folderIndex(workspaceId: string, folderId: string): Record<string, FolderIndexEntry> {
+    const rows = this.#prepare("SELECT relative, size, mtime_ms, document_id, extra_json FROM folder_index WHERE workspace_id = ? AND folder_id = ?")
+      .all(workspaceId, folderId) as FolderIndexRow[];
+    return Object.fromEntries(rows.map((row) => [row.relative, folderEntryOf(row)]));
+  }
+
+  /** Writes a folder's index as given: changed entries rewritten, missing ones deleted, the rest untouched. */
+  saveFolderIndex(workspaceId: string, folderId: string, index: Record<string, FolderIndexEntry>): void {
+    this.#db.transaction(() => {
+      const before = new Map((this.#prepare("SELECT relative, size, mtime_ms, document_id, extra_json FROM folder_index WHERE workspace_id = ? AND folder_id = ?")
+        .all(workspaceId, folderId) as FolderIndexRow[]).map((row) => [row.relative, [row.size, row.mtime_ms, row.document_id, row.extra_json].join("|")]));
+      const upsert = this.#prepare(`INSERT INTO folder_index (workspace_id, folder_id, relative, size, mtime_ms, document_id, extra_json) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(workspace_id, folder_id, relative) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, document_id = excluded.document_id,
+          extra_json = excluded.extra_json`);
+      for (const [relative, entry] of Object.entries(index)) {
+        const { size, mtimeMs, documentId, ...extra } = entry;
+        const row = [Number(size) || 0, Number(mtimeMs) || 0, documentId ?? "", JSON.stringify(extra)] as const;
+        if (before.get(relative) !== row.join("|")) upsert.run(workspaceId, folderId, relative, ...row);
+        before.delete(relative);
+      }
+      const remove = this.#prepare("DELETE FROM folder_index WHERE workspace_id = ? AND folder_id = ? AND relative = ?");
+      for (const relative of before.keys()) remove.run(workspaceId, folderId, relative);
+    })();
+  }
+
+  /** The folder's last walk rolled up by directory (folder-tree.ts): the rules digest it was taken under and its hashes. */
+  folderTree<T>(workspaceId: string, folderId: string): { rules: string; dirs: T } | undefined {
+    const row = this.#prepare("SELECT rules, dirs_json FROM folder_trees WHERE workspace_id = ? AND folder_id = ?").get(workspaceId, folderId) as
+      { rules: string; dirs_json: string } | undefined;
+    if (!row) return undefined;
+    try {
+      const dirs = JSON.parse(row.dirs_json) as unknown;
+      return dirs && typeof dirs === "object" && !Array.isArray(dirs) ? { rules: row.rules, dirs: dirs as T } : undefined;
+    } catch { return undefined; }
+  }
+
+  saveFolderTree(workspaceId: string, folderId: string, tree: { rules: string; dirs: unknown }): void {
+    this.#prepare(`INSERT INTO folder_trees (workspace_id, folder_id, rules, dirs_json, updated_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(workspace_id, folder_id) DO UPDATE SET rules = excluded.rules, dirs_json = excluded.dirs_json, updated_at = excluded.updated_at`)
+      .run(workspaceId, folderId, tree.rules, JSON.stringify(tree.dirs), new Date().toISOString());
+  }
+
+  /** A folder taken off the list: its index and its tree go with it. */
+  deleteFolderIndex(workspaceId: string, folderId: string): void {
+    this.#db.transaction(() => {
+      this.#prepare("DELETE FROM folder_index WHERE workspace_id = ? AND folder_id = ?").run(workspaceId, folderId);
+      this.#prepare("DELETE FROM folder_trees WHERE workspace_id = ? AND folder_id = ?").run(workspaceId, folderId);
+    })();
+  }
+
+  /**
+   * Moves the folder settings still in `settings` (`sources.folder.index:<id>`, `sources.folder.tree:<id>`) into their tables (migration 30;
+   * a restored backup or an old mirror written before it), then deletes the keys. An unreadable value is dropped: the next pass reads the
+   * folder again, which is what an unreadable index already meant.
+   */
+  adoptLegacyFolderSettings(workspaceId?: string): number {
+    const rows = this.#prepare(`SELECT workspace_id, key, value FROM settings WHERE (key LIKE 'sources.folder.index:%' OR key LIKE 'sources.folder.tree:%')
+      ${workspaceId ? "AND workspace_id = ?" : ""}`).all(...(workspaceId ? [workspaceId] : [])) as Array<{ workspace_id: string; key: string; value: string }>;
+    for (const row of rows) {
+      const tree = row.key.startsWith("sources.folder.tree:");
+      const folderId = row.key.slice(tree ? "sources.folder.tree:".length : "sources.folder.index:".length);
+      let value: unknown;
+      try { value = JSON.parse(row.value); } catch { value = undefined; }
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        if (tree) {
+          const saved = value as { rules?: unknown; dirs?: unknown };
+          if (typeof saved.rules === "string" && saved.dirs && typeof saved.dirs === "object") this.saveFolderTree(row.workspace_id, folderId, { rules: saved.rules, dirs: saved.dirs });
+        } else {
+          const index = Object.fromEntries(Object.entries(value as Record<string, unknown>)
+            .filter((entry): entry is [string, FolderIndexEntry] => Boolean(entry[1]) && typeof entry[1] === "object" && !Array.isArray(entry[1])));
+          this.saveFolderIndex(row.workspace_id, folderId, { ...this.folderIndex(row.workspace_id, folderId), ...index });
+        }
+      }
+      this.#prepare("DELETE FROM settings WHERE workspace_id = ? AND key = ?").run(row.workspace_id, row.key);
+    }
+    return rows.length;
+  }
+
   listWorkflowVersions(workspaceId: string, kind: WorkflowKind, workflowId: string): StoredWorkflowVersion[] {
     return (this.#prepare(`SELECT * FROM workflow_versions WHERE workspace_id = ? AND kind = ? AND workflow_id = ? ORDER BY version`)
       .all(workspaceId, kind, workflowId) as Array<Record<string, string | number>>).map((row) => ({
@@ -3369,6 +3464,8 @@ export class CrosslineStore {
       this.#indexDocuments(snapshot.workspaceId);
       // A backup taken before migration 27 carries the workflows as settings: moved into their tables as the migration moved them.
       this.adoptLegacyWorkflowSettings(snapshot.workspaceId);
+      // A backup taken before migration 30 carries the folder indexes as settings: moved into their tables as the migration moved them.
+      this.adoptLegacyFolderSettings(snapshot.workspaceId);
       // A backup or mirror written before migration 28 carries the old event names: condensed as the migration condensed them.
       condenseEventTypes(this.#db, snapshot.workspaceId);
     })();

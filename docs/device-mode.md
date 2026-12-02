@@ -112,7 +112,7 @@
 
 - **方向只有一个：服务器到本机。** 设备不经这条路往上写任何东西（往上只有发件箱），所以没有冲突要合并，模型工作也不会跑两遍。任何账号连上的设备都这样，不只本人的。
 - **多久一次：** 设备 worker 启动时取一次整份；托管站有改动流时（2026-11-28 起，docs/plans/realtime-sync-1128.md §2.1）之后一直跟着改动流走，手机上的改动约一秒到本机；托管站还没有改动流（旧版本，`/api/device/changes` 回 404）时仍每 10 分钟取一次整份（`apps/worker/src/device/mirror.ts` `mirrorPass`、`nextMirrorDelay`）。
-- **改动流：** 托管站（只在 `CROSSLINE_PUBLIC_BETA=1` 时）打开账本时按表结构给每张带 `workspace_id` 且有主键的表装 `AFTER INSERT/UPDATE/DELETE` 触发器（`installChangeFeed`，`rc_<表>_i/u/d`；身份表、`model_usage`、`activity_segments`、`beta_invites` 不装，见 `CHANGE_FEED_SKIPPED_TABLES`），把改动的主键写进 `row_changes`（迁移 29，派生表，不导出），保留 7 天（`pruneChanges`）。
+- **改动流：** 托管站（只在 `CROSSLINE_PUBLIC_BETA=1` 时）打开账本时按表结构给每张带 `workspace_id` 且有主键的表装 `AFTER INSERT/UPDATE/DELETE` 触发器（`installChangeFeed`，`rc_<表>_i/u/d`；身份表、`model_usage`、`beta_invites` 和本机自己的表 `DEVICE_LOCAL_TABLES`（`activity_segments`、文件夹索引 `folder_index`/`folder_trees`）不装，见 `CHANGE_FEED_SKIPPED_TABLES`），把改动的主键写进 `row_changes`（迁移 29，派生表，不导出），保留 7 天（`pruneChanges`）。
   - `GET /api/device/changes?since=<seq>&wait=<秒>`：设备令牌；有改动立刻返回，没有就最多挂 25 秒，每半秒看一次。每个主键只给一次、给现在的整行（已删的只给主键，`op: "d"`），过滤与整份镜像相同（`mirrorChanges`）；一批最多 500 行，`more: true` 时接着取。`since` 比改动流现有的还早（剪掉了）或比现在还新（账本被换过）时回 `reset: true`，本机重新取整份。
   - 整份镜像带上取它那一刻的 `seq`（ETag 不算它），本机从这个数接着取改动流；同一行在两者之间改了会再发一遍，按主键再写一次无害。
   - 本机在一个事务里按主键写入或删除（`applyMirrorChanges` → `applyRows`，INSERT OR REPLACE），保留本机自己的行、改写工作区 id 和本人 id、记住同一文件的孪生 id（`twins`，存在 `state.json`），表或列不认识时与整份镜像一样报「需要更新这台电脑上的 Crossline」。
@@ -124,6 +124,7 @@
 - **本机保留自己的：**
   - 设置：`MACHINE_SETTINGS` 那份（屏幕活动与作息的同意和数据、文件夹授权与索引、运行时机主标记……），加上 Codex/Claude Code 使用记录、录音自动转写的同意和模型提示时间（`mirrorLocalSetting`）；
   - 屏幕活动片段（`activity_segments` 整张不动：窗口标题只在本机，导出会抹掉标题，所以不能导出再导回）；
+  - 授权文件夹的索引和目录哈希（`folder_index`、`folder_trees`，迁移 30 前是设置 `sources.folder.index:`/`sources.folder.tree:`）整张不动；托管站的整份镜像也不发这几张表（`DEVICE_LOCAL_TABLES`）；
   - 每天的活动合计（`local-activity:*`）；
   - 本机文件夹读进来的文件和本机转写的录音文字，以及它们的事件（`recording.transcribed/silent`、`sources.folder_*`）。
   - 镜像里与保留的行在主键或唯一索引上冲突的行让位。托管站那份「来自电脑」的同一文件（同一 sha256）让位给本机的，本机的文件接过它的 `src-N` 编号，镜像里其他地方对它 id 的引用改成本机 id；还没发上去的本机文件排在托管站最大编号之后。

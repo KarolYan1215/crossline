@@ -1,5 +1,5 @@
 import "server-only";
-import { SOURCE_FOLDERS_SETTING, readSourceFolders, sourceFolderIndexSetting, calendarWeek, capacityConflict, timelineDeadlines, lineWeights, skeletonDraft,
+import { SOURCE_FOLDERS_SETTING, readSourceFolders, calendarWeek, capacityConflict, timelineDeadlines, lineWeights, skeletonDraft,
   dateKindOf, type AccessContext, type AvailabilityWindow, type BusySpan, type DateCandidate, type RecurringMeeting, type SkeletonBlock, type WeekCalendarEvent, type WeekCapacity } from "@crossline/core";
 import { getStore, readLineShares, resolvedAvailability } from "./crossline";
 import { identityLines } from "./lines";
@@ -77,8 +77,7 @@ export function folderDocumentIds(ctx: AccessContext): Set<string> {
   const store = getStore();
   const ids = new Set<string>();
   for (const folder of readSourceFolders(store.getSetting(ctx.workspaceId, SOURCE_FOLDERS_SETTING))) {
-    try { for (const entry of Object.values(JSON.parse(store.getSetting(ctx.workspaceId, sourceFolderIndexSetting(folder.id)) ?? "{}") as Record<string, { documentId: string }>)) ids.add(entry.documentId); }
-    catch { /* unreadable index: nothing to hide */ }
+    for (const entry of Object.values(store.folderIndex(ctx.workspaceId, folder.id))) ids.add(entry.documentId);
   }
   return ids;
 }

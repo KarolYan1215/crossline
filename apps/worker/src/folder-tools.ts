@@ -3,7 +3,7 @@ import { SOURCE_FOLDERS_SETTING, readSourceFolders, type SourceFolder } from "@c
 import type { SkillTools } from "@crossline/codex";
 import type { CrosslineStore } from "@crossline/db";
 import { localeOf } from "./locale";
-import { cleanRelative, folderReaderFor, inside, leftOutOf, localOnlyFile, maskedDocument, pdkTermsOf, personNames, readFolderFile, readIndex } from "./source-folders";
+import { cleanRelative, folderReaderFor, inside, leftOutOf, localOnlyFile, maskedDocument, pdkTermsOf, personNames, readFolderFile } from "./source-folders";
 
 /**
  * The person's authorized folders as a coding agent sees a repository (the owner's decision of 2026-12-01): `glob_my_files` lists paths by
@@ -69,7 +69,7 @@ function indexedFiles(store: CrosslineStore, workspaceId: string, folderId?: str
   for (const folder of readSourceFolders(store.getSetting(workspaceId, SOURCE_FOLDERS_SETTING))) {
     if ((folderId && folder.id !== folderId) || folder.localOnly) continue;
     const names = personNames(store, workspaceId, folder.names);
-    for (const [key, entry] of Object.entries(readIndex(store, workspaceId, folder.id))) {
+    for (const [key, entry] of Object.entries(store.folderIndex(workspaceId, folder.id))) {
       const relative = key.replace(/\\/g, "/");
       if (!entry.documentId || masked.has(entry.documentId) || entry.audio || localOnlyFile(folder, relative, terms) || leftOutOf(folder, relative, names, locale, terms)) continue;
       files.push({ folder, relative, size: entry.size, mtimeMs: entry.mtimeMs, documentId: entry.documentId });
@@ -167,7 +167,7 @@ export function folderToolsFor(store: CrosslineStore, workspaceId: string, spend
         const refused = leftOutOf(folder, relative, personNames(store, workspaceId, folder.names), locale, terms);
         if (refused) return spend(refused);
         if (!(await inside(folder, relative))) return spend("只能读授权文件夹以内的文件。");
-        const known = Object.entries(readIndex(store, workspaceId, folder.id)).find(([key]) => key.replace(/\\/g, "/") === relative)?.[1];
+        const known = Object.entries(store.folderIndex(workspaceId, folder.id)).find(([key]) => key.replace(/\\/g, "/") === relative)?.[1];
         let text: string;
         if (known?.documentId && !known.sensitive) text = documentText(known.documentId);
         else {

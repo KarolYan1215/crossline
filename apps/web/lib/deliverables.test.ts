@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { CrosslineStore } from "@crossline/db";
-import { SOURCE_FOLDERS_SETTING, sourceFolderIndexSetting } from "@crossline/core";
+import { SOURCE_FOLDERS_SETTING } from "@crossline/core";
 vi.mock("server-only", () => ({}));
 vi.mock("./codex-runtime", () => ({ requestCodexSupervisor: vi.fn(async () => ({})), CodexSupervisorRequestError: class extends Error {} }));
 import { answerGap, gapAsks, settleDeliverables, withdrawDeliverables } from "./deliverables";
@@ -86,12 +86,12 @@ test("a file that closed a task and is then deleted or emptied takes the complet
     sha256: id, uri: `file:///C:/${id}.pdf`, extractedText: text, extractionStatus: "done", createdAt: NOW.toISOString() });
   for (const id of ["deleted", "emptied", "moved", "revised", "excluded"]) { order(id, "approved"); doc(`d-${id}`, "作业全文"); judged(`d-${id}`, id, "deliverable", "pass", { fileName: `${id}.pdf` }); }
   doc("d-empty", ""); doc("d-v2", "新版作业全文");
-  store.setSetting(ws, sourceFolderIndexSetting("f1"), JSON.stringify(Object.fromEntries(["deleted", "emptied", "moved", "revised", "excluded"].map((id) => [`${id}.pdf`, { size: 1, mtimeMs: 1, documentId: `d-${id}` }]))));
+  store.saveFolderIndex(ws, "f1", Object.fromEntries(["deleted", "emptied", "moved", "revised", "excluded"].map((id) => [`${id}.pdf`, { size: 1, mtimeMs: 1, documentId: `d-${id}` }])));
   settleDeliverables(TEST_CTX, NOW);
   expect(withdrawDeliverables(TEST_CTX, NOW)).toEqual([]);
   // On disk: one deleted, one emptied, one moved into a subfolder, one revised; the person excluded the last (its document leaves the ledger).
-  store.setSetting(ws, sourceFolderIndexSetting("f1"), JSON.stringify({ "emptied.pdf": { size: 0, mtimeMs: 2, documentId: "d-empty" },
-    "old\\moved.pdf": { size: 1, mtimeMs: 1, documentId: "d-moved" }, "revised.pdf": { size: 2, mtimeMs: 2, documentId: "d-v2" } }));
+  store.saveFolderIndex(ws, "f1", { "emptied.pdf": { size: 0, mtimeMs: 2, documentId: "d-empty" },
+    "old\\moved.pdf": { size: 1, mtimeMs: 1, documentId: "d-moved" }, "revised.pdf": { size: 2, mtimeMs: 2, documentId: "d-v2" } });
   store.deleteSourceDocument(ws, "d-excluded");
   expect(withdrawDeliverables(TEST_CTX, NOW).sort()).toEqual(["deleted", "emptied"]);
   expect(store.getWorkOrder(ws, "deleted")!.state).toBe("approved");
