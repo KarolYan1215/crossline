@@ -40,6 +40,10 @@ const apply = process.argv.includes("--apply"), replace = process.argv.includes(
 // prefix (`MACHINE_SETTINGS`, shared with the device mirror). `--keep-settings none` turns it off, `--keep-settings a,b` replaces the list.
 const keepSettings = arg("keep-settings") === "none" ? [] : arg("keep-settings")?.split(",").map((key) => key.trim()).filter(Boolean) ?? MACHINE_SETTINGS;
 const keptKey = (key: string) => copy ? mirrorLocalSetting(key) : keepSettings.some((rule) => key.startsWith(rule));
+// The authorized folders' indexes (migration 30) were the machine setting `sources.folder.index:<id>`: kept as it was, the target keeps its
+// own rows and the source's are not imported.
+const FOLDER_TABLES = ["folder_index", "folder_trees"];
+const folderTablesKept = keptKey("sources.folder.index:");
 const filesRoot = arg("files") ?? fromData;
 // A Windows path is resolved with Windows rules even on the Linux server, and the other way round.
 const pathFor = (dir: string) => (/^[A-Za-z]:[\\/]/.test(dir) ? path.win32 : path.posix);
@@ -154,7 +158,7 @@ function globalIdTables(): Array<[string, string]> {
 }
 const tables: Record<string, Array<Record<string, unknown>>> = {};
 for (const [table, rows] of Object.entries(snapshot.tables as Record<string, Array<Record<string, unknown>>>)) {
-  if (IDENTITY.has(table) || notCopied.has(table)) continue;
+  if (IDENTITY.has(table) || notCopied.has(table) || (folderTablesKept && FOLDER_TABLES.includes(table))) continue;
   tables[table] = rows.map((row) => Object.fromEntries(Object.entries(row).map(([column, value]) => [column, typeof value === "string" ? rewrite(remap(value)) : value])));
 }
 const keptSettings = (raw.prepare("SELECT key FROM settings WHERE workspace_id = ?").all(toWorkspace) as Array<{ key: string }>).map((row) => row.key).filter(keptKey);
@@ -187,7 +191,7 @@ if (apply) {
   const keptRows = keptSettings.map((key) => ({ key, value: target.getSetting(toWorkspace, key) })).filter((row): row is { key: string; value: string } => row.value !== undefined);
   const { model_usage: _sourceSpend, beta_invites: _sourceInvites, ...imported } = tables;
   const result = target.atomically(() => {
-    target.resetWorkspace(toWorkspace, { settingPrefixes: [], eventTypePrefixes: [] });
+    target.resetWorkspace(toWorkspace, { settingPrefixes: [], eventTypePrefixes: [] }, folderTablesKept ? { spare: FOLDER_TABLES } : {});
     const counts = target.importSnapshot({ ...snapshot, workspaceId: toWorkspace, tables: imported });
     for (const row of keptRows) target.setSetting(toWorkspace, row.key, row.value);
     return counts;

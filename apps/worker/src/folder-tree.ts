@@ -81,16 +81,8 @@ export function dirtyDirs(before: FolderTree | undefined, after: FolderTree): Se
 }
 
 /**
- * What is saved per folder: the roll-up and a digest of the rules it was made under. A pass driven by the watcher compares the rules
- * digest first: rules that changed since (an exclusion, 仅本地, the PDK terms) make that pass a full walk, since no file event says so.
+ * What is saved per folder (`folder_trees`, `store.saveFolderTree`): the roll-up and a digest of the rules it was made under. A pass
+ * driven by the watcher compares the rules digest first: rules that changed since (an exclusion, 仅本地, the PDK terms) make that pass a
+ * full walk, since no file event says so.
  */
-export type SavedTree = { rules: string; dirs: FolderTree };
 export const rulesDigest = (salt: string): string => digest(salt);
-
-export function readFolderTree(raw: string | undefined | null): SavedTree | undefined {
-  try {
-    const value = JSON.parse(raw ?? "null") as Partial<SavedTree> | null;
-    return value && typeof value.rules === "string" && value.dirs && typeof value.dirs === "object" && !Array.isArray(value.dirs)
-      ? { rules: value.rules, dirs: value.dirs } : undefined;
-  } catch { return undefined; }
-}

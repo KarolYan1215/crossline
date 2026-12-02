@@ -161,7 +161,7 @@ test("copies of one content are stored once, whichever name came first; no name 
   await syncFolder(store, workspaceId, folder, deps());
   expect(names().filter((name) => name.includes("proposal"))).toHaveLength(1);
   // Every copy points at that one row, so excluding one copy leaves the others' reading intact.
-  const index = JSON.parse(store.getSetting(workspaceId, `sources.folder.index:${folder.id}`)!) as Record<string, { documentId: string }>;
+  const index = store.folderIndex(workspaceId, folder.id) as Record<string, { documentId: string }>;
   const ids = Object.entries(index).filter(([relative]) => relative.includes("proposal")).map(([, entry]) => entry.documentId);
   expect(new Set(ids).size).toBe(1);
   expect(ids).toHaveLength(3);
@@ -182,21 +182,21 @@ test("everything is read, newest first; a pass that runs out of time leaves the 
   expect(names()).toEqual(["course/syllabus.md"]);
   expect(first()).toMatchObject({ waiting: 2, imported: 1 });
   // No roll-up is saved while files wait, so the next walk finds them again.
-  expect(store.getSetting(workspaceId, `sources.folder.tree:${folder.id}`)).toBeFalsy();
+  expect(store.folderTree(workspaceId, folder.id)).toBeUndefined();
   await syncFolder(store, workspaceId, folder, slow);
   expect(await syncFolder(store, workspaceId, folder, slow)).toEqual({ read: 1, waiting: 0, removed: 0 });
   expect(names()).toEqual(["course/syllabus.md", "course/week1/notes.txt", "course/week1/slides.pptx"]);
   expect(first().waiting).toBeUndefined();
-  expect(store.getSetting(workspaceId, `sources.folder.tree:${folder.id}`)).toBeTruthy();
+  expect(store.folderTree(workspaceId, folder.id)).toBeDefined();
 });
 
 test("files an older version only listed (D3) are read in now", async () => {
   const folder = await addCourse();
-  store.setSetting(workspaceId, `sources.folder.index:${folder.id}`, JSON.stringify({
+  store.saveFolderIndex(workspaceId, folder.id, {
     "syllabus.md": { size: 1, mtimeMs: 1, documentId: "", listed: true },
-    "week1/notes.txt": { size: 1, mtimeMs: 1, documentId: "", screened: true } }));
+    "week1/notes.txt": { size: 1, mtimeMs: 1, documentId: "", screened: true } });
   expect((await syncFolder(store, workspaceId, folder, deps())).read).toBe(3);
-  const index = JSON.parse(store.getSetting(workspaceId, `sources.folder.index:${folder.id}`)!) as Record<string, { documentId: string; listed?: true }>;
+  const index = store.folderIndex(workspaceId, folder.id) as Record<string, { documentId: string; listed?: true }>;
   expect(Object.values(index).every((entry) => entry.documentId && !entry.listed)).toBe(true);
 });
 
@@ -204,10 +204,9 @@ test("after a restart only directories whose roll-up moved are compared with the
   const folder = await addCourse();
   await syncFolder(store, workspaceId, folder, deps());
   // Take a file in an unchanged directory out of the index: a walk that skips clean directories does not notice.
-  const key = `sources.folder.index:${folder.id}`;
-  const index = JSON.parse(store.getSetting(workspaceId, key)!) as Record<string, unknown>;
+  const index = store.folderIndex(workspaceId, folder.id);
   delete index[path.join("week1", "notes.txt")];
-  store.setSetting(workspaceId, key, JSON.stringify(index));
+  store.saveFolderIndex(workspaceId, folder.id, index);
   put("week2/new.md", "new while the worker was off");
   extracted.length = 0;
   expect((await syncFolder(store, workspaceId, folder, deps())).read).toBe(1);
@@ -215,7 +214,7 @@ test("after a restart only directories whose roll-up moved are compared with the
   // Changed rules make every directory dirty, even with a watcher that saw nothing: the untracked file is found again.
   const idle = { plan: () => ({ mode: "idle" as const }), done: () => {} };
   expect(await setFolderRules(store, workspaceId, folder.id, { exclude: ["week2"] }, { ...deps(), changes: idle })).toMatchObject({ saved: true, read: 1 });
-  expect(Object.keys(JSON.parse(store.getSetting(workspaceId, key)!) as object)).toContain(path.join("week1", "notes.txt"));
+  expect(Object.keys(store.folderIndex(workspaceId, folder.id))).toContain(path.join("week1", "notes.txt"));
 });
 
 test("the watcher's paths: a deleted file loses its entry, a renamed directory is read under its new name as the same documents", async () => {
@@ -229,7 +228,7 @@ test("the watcher's paths: a deleted file loses its entry, a renamed directory i
   rmSync(path.join(root, "course", "syllabus.md"));
   renameSync(path.join(root, "course", "week1"), path.join(root, "course", "lectures"));
   await syncFolder(store, workspaceId, folder, { ...deps(), changes: changes(["syllabus.md", "week1", "lectures"]) });
-  const index = JSON.parse(store.getSetting(workspaceId, `sources.folder.index:${folder.id}`)!) as Record<string, { documentId: string }>;
+  const index = store.folderIndex(workspaceId, folder.id) as Record<string, { documentId: string }>;
   expect(Object.keys(index).map((key) => key.replace(/\\/g, "/")).sort()).toEqual(["lectures/notes.txt", "lectures/slides.pptx"]);
   expect(outcomes).toEqual([false]);
   // Same content: still one stored document for the notes.
@@ -315,7 +314,7 @@ test("credentials are never read, whatever the page asks: by name, by extension,
   expect(saved.autoExcluded?.filter((file) => file.hard).map((file) => file.relative).sort()).toEqual([
     ".env", "AccessKey.txt", "notes/deploy.md", "server.pem", "默认业务空间-apiKey-5728154.csv"]);
   // The key was found in the text when it was read: nothing kept, and the index remembers it so it is not read again.
-  const index = JSON.parse(store.getSetting(workspaceId, `sources.folder.index:${folder.id}`)!) as Record<string, unknown>;
+  const index = store.folderIndex(workspaceId, folder.id) as Record<string, unknown>;
   expect(Object.entries(index).find(([relative]) => relative.endsWith("deploy.md"))?.[1]).toMatchObject({ documentId: "", hard: true });
 });
 

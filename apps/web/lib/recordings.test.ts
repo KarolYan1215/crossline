@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
   RECORDING_CONSENT, SOURCE_FOLDERS_SETTING,
-  sourceFolderIndexSetting, transcribeWindowOpens
+  transcribeWindowOpens
 } from "@crossline/core";
 import { CrosslineStore } from "@crossline/db";
 import { recordingOverview, serverRecordings, setRecordingConsent } from "./recordings";
@@ -29,8 +29,8 @@ beforeEach(() => {
   store.appendEvent({ ownerId, workspaceId, idempotencyKey: "recording.transcribed:sha", type: "recording.changed", entityId: "sha",
     payload: { fileName: "a.m4a", seconds: 3600, speechSeconds: 1200, workMs: 6 * 60_000, wallMs: 7 * 60_000, documentId: "doc-1", change: "transcribed" } });
   store.setSetting(workspaceId, SOURCE_FOLDERS_SETTING, JSON.stringify([{ id: "f1", path: "C:\\phone", label: "phone", addedAt: "", lines: [], linesBy: "" }]));
-  store.setSetting(workspaceId, sourceFolderIndexSetting("f1"), JSON.stringify({ "a.m4a": { size: 1, mtimeMs: 1, documentId: "doc-1", audio: "done", created: true },
-    "b.m4a": { size: 1, mtimeMs: 2, documentId: "", audio: "queued" }, "c.m4a": { size: 1, mtimeMs: 3, documentId: "", audio: "failed", note: "格式读不了" } }));
+  store.saveFolderIndex(workspaceId, "f1", { "a.m4a": { size: 1, mtimeMs: 1, documentId: "doc-1", audio: "done", created: true },
+    "b.m4a": { size: 1, mtimeMs: 2, documentId: "", audio: "queued" }, "c.m4a": { size: 1, mtimeMs: 3, documentId: "", audio: "failed", note: "格式读不了" } });
 });
 afterEach(() => { store.close(); rmSync(data, { recursive: true, force: true }); });
 
@@ -82,6 +82,6 @@ test("turned off with the transcripts deleted, their rows and files go and the r
   expect(setRecordingConsent(store, workspaceId, false, { keep: false, dataDir: data, ownerId })).toEqual({ deleted: 1 });
   expect(store.listSourceDocuments(workspaceId)).toEqual([]);
   expect(existsSync(file)).toBe(false);
-  const index = JSON.parse(store.getSetting(workspaceId, sourceFolderIndexSetting("f1"))!) as Record<string, { audio?: string; documentId: string }>;
+  const index = store.folderIndex(workspaceId, "f1") as Record<string, { audio?: string; documentId: string }>;
   expect(index["a.m4a"]).toMatchObject({ audio: "done", documentId: "" });
 });

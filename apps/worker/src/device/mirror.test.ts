@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { SOURCE_FOLDERS_SETTING, sourceFolderIndexSetting } from "@crossline/core";
+import { SOURCE_FOLDERS_SETTING } from "@crossline/core";
 import { CrosslineStore, mirrorChanges, mirrorSnapshot } from "@crossline/db";
 import { installVersion, mirrorPass, nextMirrorDelay } from "./mirror";
 import { readDeviceState } from "./payloads";
@@ -47,7 +47,7 @@ test("the device takes the site's ledger, keeps its folder files and its own tra
   local.saveSourceDocument({ id: "folder-doc", ownerId: owner, workspaceId: lw, kind: "text", fileName: "a.txt", mediaType: "text/plain", sha256: "a".repeat(64),
     uri: "file:///a.txt", extractedText: "a", extractionStatus: "done", createdAt: "2026-11-01T00:00:00.000Z" });
   local.setSetting(lw, SOURCE_FOLDERS_SETTING, JSON.stringify([{ id: "f1", path: "C:/notes", label: "notes", addedAt: "2026-11-01T00:00:00.000Z" }]));
-  local.setSetting(lw, sourceFolderIndexSetting("f1"), JSON.stringify({ "a.txt": { documentId: "folder-doc", size: 1, mtimeMs: 1 } }));
+  local.saveFolderIndex(lw, "f1", { "a.txt": { documentId: "folder-doc", size: 1, mtimeMs: 1 } });
   const state = readDeviceState(path.join(dir, "device"));
   state.recordings = ["e".repeat(64)];
   const { calls, fetchImpl } = site();
@@ -202,12 +202,12 @@ const localOnly = () => {
   local.saveSourceDocument({ id: "folder-doc", ownerId: owner, workspaceId: lw, kind: "text", fileName: "a.txt", mediaType: "text/plain", sha256: "a".repeat(64),
     uri: "file:///a.txt", extractedText: "a", extractionStatus: "done", createdAt: "2026-11-01T00:00:00.000Z" });
   local.setSetting(lw, SOURCE_FOLDERS_SETTING, JSON.stringify([{ id: "f1", path: "C:/notes", label: "notes", addedAt: "2026-11-01T00:00:00.000Z" }]));
-  local.setSetting(lw, sourceFolderIndexSetting("f1"), JSON.stringify({ "a.txt": { documentId: "folder-doc", size: 1, mtimeMs: 1 } }));
+  local.saveFolderIndex(lw, "f1", { "a.txt": { documentId: "folder-doc", size: 1, mtimeMs: 1 } });
   local.setSetting(lw, "localActivity.consent", "on");
 };
 const expectLocalOnlyKept = () => {
   expect(local.listSourceDocuments(lw).map((doc) => doc.id)).toEqual(["folder-doc"]);
-  expect(local.getSetting(lw, sourceFolderIndexSetting("f1"))).toContain("folder-doc");
+  expect(local.folderIndex(lw, "f1")["a.txt"]?.documentId).toBe("folder-doc");
   expect(local.getSetting(lw, "localActivity.consent")).toBe("on");
 };
 

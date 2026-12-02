@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CrosslineStore } from "@crossline/db";
-import { SOURCE_FOLDERS_SETTING, SOURCE_SIZE_LIMIT, sourceFolderIndexSetting, uploadRules } from "@crossline/core";
+import { SOURCE_FOLDERS_SETTING, SOURCE_SIZE_LIMIT, uploadRules } from "@crossline/core";
 vi.mock("server-only", () => ({}));
 vi.mock("./codex-runtime", () => ({ requestCodexSupervisor: vi.fn(async () => ({})), CodexSupervisorRequestError: class extends Error {} }));
 import { formFiles, removeUploadedSource, restoreUploadedSource, saveSourceFiles, UNDO_WINDOW_MS, uploadTooLarge } from "./sources";
@@ -90,7 +90,7 @@ test("the same content another workspace uploaded keeps its copy; a folder's fil
   const second = kept.documents[0];
 
   store.setSetting(ws, SOURCE_FOLDERS_SETTING, JSON.stringify([{ id: "f1", path: "/home/x/notes", label: "notes", addedAt: "2026-10-01T00:00:00Z", lines: [], linesBy: "model" }]));
-  store.setSetting(ws, sourceFolderIndexSetting("f1"), JSON.stringify({ "b.txt": { documentId: second!.id, size: 1, mtimeMs: 1 } }));
+  store.saveFolderIndex(ws, "f1", { "b.txt": { documentId: second!.id, size: 1, mtimeMs: 1 } });
   expect(removeUploadedSource(TEST_CTX, second!.id)).toEqual({ ok: false, code: "SOURCE_FROM_FOLDER" });
 });
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { CrosslineStore } from "@crossline/db";
-import { RESULT_FOLDERS_SETTING, SOURCE_FOLDERS_SETTING, sourceFolderIndexSetting } from "@crossline/core";
+import { RESULT_FOLDERS_SETTING, SOURCE_FOLDERS_SETTING } from "@crossline/core";
 import { DELIVERABLE_SKILL, deliverableCheckPass, newFolderFiles } from "./deliverable-check";
 import { fakeRuntime } from "./testing/fake-runtime";
 
@@ -22,11 +22,11 @@ beforeEach(() => {
   const doc = (id: string, name: string, text: string) => store.saveSourceDocument({ id, ownerId: "user-1", workspaceId: ws, kind: "text", fileName: name, mediaType: "text/plain",
     sha256: id, uri: `file:///C:/课程/${name}`, extractedText: text, extractionStatus: "done", createdAt: AUTHORIZED });
   doc("old", "syllabus.txt", "课程大纲：每周一次作业"); doc("new", "hw4_final.txt", HW); doc("note", "grocery.txt", "牛奶 鸡蛋 面包");
-  store.setSetting(ws, sourceFolderIndexSetting("f1"), JSON.stringify({
+  store.saveFolderIndex(ws, "f1", {
     // Read at the folder's first reading: never judged, so authorizing a folder completes nothing.
     "syllabus.txt": { size: 1, mtimeMs: Date.parse(AUTHORIZED) - 86_400_000, documentId: "old" },
     "ECE555\\hw4_final.txt": { size: 1, mtimeMs: Date.parse("2026-11-20T10:00:00.000Z"), documentId: "new" },
-    "grocery.txt": { size: 1, mtimeMs: Date.parse("2026-11-19T10:00:00.000Z"), documentId: "note" } }));
+    "grocery.txt": { size: 1, mtimeMs: Date.parse("2026-11-19T10:00:00.000Z"), documentId: "note" } });
 });
 afterEach(() => store.close());
 

@@ -1,4 +1,5 @@
 import type { CrosslineStore } from "./index";
+import { DEVICE_LOCAL_TABLES } from "./schema";
 import { EXPORT_TABLES } from "./store";
 
 /**
@@ -128,11 +129,12 @@ export function applyMirrorChanges(store: CrosslineStore, feed: MirrorChanges,
 
 /**
  * The snapshot's tables one at a time, each read when it is asked for: the hosted route streams them into gzip so the whole ledger is
- * never in memory at once (on 2026-11-29 building it whole ran the web container out of memory eighteen times).
+ * never in memory at once (on 2026-11-29 building it whole ran the web container out of memory eighteen times). `DEVICE_LOCAL_TABLES`
+ * are not sent: the device spares its own, and a device older than the folder tables (migration 30) would refuse a table it does not know.
  */
 export function* mirrorTables(store: CrosslineStore, workspaceId: string): Generator<[string, Row[]]> {
   for (const table of EXPORT_TABLES) {
-    if (IDENTITY.has(table)) continue;
+    if (IDENTITY.has(table) || DEVICE_LOCAL_TABLES.includes(table)) continue;
     const rows = store.exportTable(workspaceId, table);
     yield [table, table === "settings" ? rows.filter((row) => !mirrorLocalSetting(String(row.key))) : rows];
   }
@@ -147,7 +149,7 @@ export function mirrorSnapshot(store: CrosslineStore, workspaceId: string): Work
 /**
  * What a snapshot's ETag is made of, read without touching a row: the migration level and the number of the workspace's last change a
  * device would receive. A content hash meant building the whole body on every poll just to answer 304. Tables the feed leaves out
- * (`model_usage`, `beta_invites`; `activity_segments` the device spares) do not move it — the feed does not carry them either. A ledger
+ * (`model_usage`, `beta_invites`; `DEVICE_LOCAL_TABLES` the device spares) do not move it — the feed does not carry them either. A ledger
  * without the feed (anything but the hosted beta) falls back to the file's change token, which moves with every write: never a 304 there,
  * but never a stale one.
  */

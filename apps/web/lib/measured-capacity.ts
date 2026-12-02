@@ -2,8 +2,8 @@ import "server-only";
 import {
   ACTIVITY_HOURLY, ACTIVITY_RULES, AGENT_HISTORY_CONSENT, attributedBlockSpans, type ActivityRule, CAPACITY_FACTOR_SETTING, CAPACITY_FACTORS, nextCapacityFactor, parseCapacityFactor, planRealization, scheduledMinutesKey, weekStartOf,
   type CapacityFactorRecord, AGENT_HISTORY_SUMMARY, CAPACITY_LOOKBACK_DAYS, MEASURED_CAPACITY_SETTING, PRODUCTIVE, SOURCE_FOLDERS_SETTING,
-  dayCapacityMinutes, measuredCapacity, measuredWeeklyHours, measuredWorkDays, mergeSpans, minutesWithin, planBasisOf, readSourceFolders, sourceFolderIndexSetting, weeklyAvailableHours,
-  type AccessContext, type ActivityCategory, type ActivityHour, type AgentHistorySummary, type PlanCapacityBasis, type FolderIndexEntry, type MeasuredCapacity,
+  dayCapacityMinutes, measuredCapacity, measuredWeeklyHours, measuredWorkDays, mergeSpans, minutesWithin, planBasisOf, readSourceFolders, weeklyAvailableHours,
+  type AccessContext, type ActivityCategory, type ActivityHour, type AgentHistorySummary, type PlanCapacityBasis, type MeasuredCapacity,
   type MeasuredCapacityRecord, type MeasuredDay, type MeasuredSignals, type Span
 } from "@crossline/core";
 import { formatInTimeZone } from "date-fns-tz";
@@ -73,7 +73,7 @@ function hourlyActive(ctx: AccessContext): ActivityHour[] {
 function fileChanges(ctx: AccessContext, since: number): number[] {
   const store = getStore();
   return readSourceFolders(store.getSetting(ctx.workspaceId, SOURCE_FOLDERS_SETTING) ?? undefined).flatMap((folder) =>
-    Object.values(json<Record<string, FolderIndexEntry>>(store.getSetting(ctx.workspaceId, sourceFolderIndexSetting(folder.id)), {}))
+    Object.values(store.folderIndex(ctx.workspaceId, folder.id))
       .map((entry) => entry.mtimeMs).filter((at) => Number.isFinite(at) && at >= since));
 }
 

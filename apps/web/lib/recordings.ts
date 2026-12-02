@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   RECORDING_CONSENT, RECORDING_FILE, RECORDING_INBOX_SEGMENTS, RECORDING_VOICEPRINT_CONSENT, RECORDING_VOICEPRINT_SEGMENTS, RECORDING_MODEL_NOTICE, RECORDING_SERVER_CONSENT, SOURCE_FOLDERS_SETTING, TRANSCRIBE_WINDOW,
-  readSourceFolders, sourceFolderIndexSetting, transcribeWindowOpens, transcriptionCost, type FolderIndexEntry, type RecordingTranscribed
+  readSourceFolders, transcribeWindowOpens, transcriptionCost, type RecordingTranscribed
 } from "@crossline/core";
 import { readLocale, type CrosslineStore } from "@crossline/db";
 import { tFor } from "./i18n";
@@ -38,9 +38,7 @@ export type ServerRecordings = {
 export type VoiceprintState = { on: boolean; state: "none" | "pending" | "ready" | "failed"; seconds?: number; at?: string; message?: string };
 
 const entries = (store: CrosslineStore, workspaceId: string) => readSourceFolders(store.getSetting(workspaceId, SOURCE_FOLDERS_SETTING)).flatMap((folder) => {
-  let index: Record<string, FolderIndexEntry> = {};
-  try { index = JSON.parse(store.getSetting(workspaceId, sourceFolderIndexSetting(folder.id)) ?? "{}") as Record<string, FolderIndexEntry>; } catch { /* unreadable counts as empty */ }
-  return Object.entries(index).filter(([, entry]) => entry.audio).map(([relative, entry]) => ({ folder, relative, entry }));
+  return Object.entries(store.folderIndex(workspaceId, folder.id)).filter(([, entry]) => entry.audio).map(([relative, entry]) => ({ folder, relative, entry }));
 });
 
 export function recordingOverview(store: CrosslineStore, workspaceId: string, dataDir?: string, timeZone = "America/Chicago", now = new Date()): RecordingOverview {
@@ -132,12 +130,10 @@ function purgeRecordingTranscripts(store: CrosslineStore, workspaceId: string, d
     try { const file = fileURLToPath(gone.uri); if (path.resolve(file).startsWith(sources + path.sep)) rmSync(file, { force: true }); } catch { /* not a local copy */ }
   }
   for (const folder of readSourceFolders(store.getSetting(workspaceId, SOURCE_FOLDERS_SETTING))) {
-    const key = sourceFolderIndexSetting(folder.id);
-    let index: Record<string, FolderIndexEntry> = {};
-    try { index = JSON.parse(store.getSetting(workspaceId, key) ?? "{}") as Record<string, FolderIndexEntry>; } catch { continue; }
+    const index = store.folderIndex(workspaceId, folder.id);
     let changed = false;
     for (const entry of Object.values(index)) if (entry.audio === "done" && entry.documentId) { entry.documentId = ""; entry.note = tFor(readLocale(store, workspaceId))("转写已按本人选择删除"); changed = true; }
-    if (changed) store.setSetting(workspaceId, key, JSON.stringify(index));
+    if (changed) store.saveFolderIndex(workspaceId, folder.id, index);
   }
   store.appendEvent({ ownerId, workspaceId, idempotencyKey: `recording.transcripts_deleted:${Date.now()}`, type: "recording.changed", entityId: workspaceId, payload: { deleted, change: "transcripts_deleted" } });
   return deleted;

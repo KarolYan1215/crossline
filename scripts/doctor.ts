@@ -136,6 +136,20 @@ if (Number(db.pragma("user_version", { simple: true })) >= 20) {
   }
 }
 
+// Authorized folders' indexes (migration 30): the tables exist, no folder setting was left behind by the move, and no index outlived its
+// folder (removing a folder deletes both; one left over is a half-applied removal).
+if (Number(db.pragma("user_version", { simple: true })) >= 30) {
+  for (const table of ["folder_index", "folder_trees"]) if (!present.includes(table)) findings.push(`schema 不完整：缺少 ${table}（半迁移）`);
+  const leftover = (db.prepare(`SELECT COUNT(*) AS c FROM settings WHERE key LIKE 'sources.folder.index:%' OR key LIKE 'sources.folder.tree:%'`).get() as { c: number }).c;
+  if (leftover) findings.push(`${leftover} 个文件夹索引仍在设置里（迁移 30 未搬完）`);
+  if (present.includes("folder_index") && present.includes("folder_trees")) {
+    const listed = `SELECT 1 FROM settings s, json_each(CASE WHEN json_valid(s.value) THEN s.value ELSE '[]' END) f
+      WHERE s.workspace_id = x.workspace_id AND s.key = 'sources.folders' AND json_extract(f.value, '$.id') = x.folder_id`;
+    for (const table of ["folder_index", "folder_trees"]) orphans(`${table} 的文件夹已不在授权列表`,
+      `SELECT DISTINCT x.folder_id AS id, x.folder_id AS target FROM ${table} x WHERE NOT EXISTS (${listed})`);
+  }
+}
+
 const version = Number(db.pragma("user_version", { simple: true }));
 const wal =(() => { try { return statSync(`${file}-wal`).size; } catch { return 0; } })();
 const counts = Object.fromEntries(["events", "work_orders", "captures", "milestones", "materials"]

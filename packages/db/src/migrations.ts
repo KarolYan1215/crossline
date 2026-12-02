@@ -15,6 +15,7 @@ export type MigrationLedger = {
   numberDocuments(workspaceId?: string): void;
   indexDocuments(workspaceId?: string): void;
   adoptLegacyWorkflowSettings(): void;
+  adoptLegacyFolderSettings(): void;
 };
 
 /**
@@ -558,6 +559,21 @@ export function runMigrations(ledger: MigrationLedger, path: string): void {
           op TEXT NOT NULL CHECK(op IN ('u','d')), at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS row_changes_by_workspace ON row_changes(workspace_id, seq);
         CREATE INDEX IF NOT EXISTS row_changes_by_time ON row_changes(at);`);
+    } },
+    // Authorized folders' indexes (the owner's 「文件夹索引…量大以后该搬到单独的表。现在搬」 of 2026-12-01): one row per file instead of one
+    // JSON setting per folder (`sources.folder.index:<id>`, up to 50 000 files), and the per-directory hashes (`sources.folder.tree:<id>`).
+    // Both settings are moved here and deleted. This computer's own, like the settings were: not in the change feed, spared by the device
+    // mirror (`DEVICE_LOCAL_TABLES`), never merged. Exported, so a backup restores them.
+    { version: 30, up: () => {
+      ledger.db.exec(`
+        CREATE TABLE IF NOT EXISTS folder_index (
+          workspace_id TEXT NOT NULL, folder_id TEXT NOT NULL, relative TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, mtime_ms REAL NOT NULL DEFAULT 0,
+          document_id TEXT NOT NULL DEFAULT '', extra_json TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(workspace_id, folder_id, relative));
+        CREATE INDEX IF NOT EXISTS folder_index_by_document ON folder_index(workspace_id, document_id);
+        CREATE TABLE IF NOT EXISTS folder_trees (
+          workspace_id TEXT NOT NULL, folder_id TEXT NOT NULL, rules TEXT NOT NULL, dirs_json TEXT NOT NULL, updated_at TEXT NOT NULL,
+          PRIMARY KEY(workspace_id, folder_id));`);
+      ledger.adoptLegacyFolderSettings();
     } }
   ];
 

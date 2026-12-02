@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { gapWorthAsking, onPersonsBoard, readSourceFolders, SOURCE_FOLDERS_SETTING, sourceFolderIndexSetting, taskTitleOf, tidySentenceEnds, type AccessContext, type Ask, type AskOption, type DeliverableJudgement } from "@crossline/core";
+import { gapWorthAsking, onPersonsBoard, readSourceFolders, SOURCE_FOLDERS_SETTING, taskTitleOf, tidySentenceEnds, type AccessContext, type Ask, type AskOption, type DeliverableJudgement } from "@crossline/core";
 import { acceptWorkOrderEvidence, appNow, completeWorkOrderExecution, getStore, planToday, startWorkOrderExecution } from "./crossline";
 import { recordOp, reopenWorkOrders } from "./undo";
 import { tOf } from "./locale";
@@ -112,9 +112,7 @@ export function answerGap(ctx: AccessContext, ask: Ask, optionId: string): { ok:
 function deliverableGone(ctx: AccessContext, file: JudgedFile, docs: ReadonlyMap<string, { extractedText: string }>, folders: ReadonlySet<string>): boolean | undefined {
   // Left out by the person's exclusions or purged with its folder: the document is gone from the ledger, and that is not a withdrawal.
   if (!file.folderId || !folders.has(file.folderId) || !docs.has(file.doc)) return undefined;
-  let index: Record<string, { documentId?: string }> = {};
-  try { index = JSON.parse(getStore().getSetting(ctx.workspaceId, sourceFolderIndexSetting(file.folderId)) ?? "{}") as typeof index; } catch { return undefined; }
-  const entries = Object.entries(index).map(([relative, entry]) => ({ relative: relative.replace(/\\/g, "/"), documentId: entry.documentId ?? "" }));
+  const entries = Object.entries(getStore().folderIndex(ctx.workspaceId, file.folderId)).map(([relative, entry]) => ({ relative: relative.replace(/\\/g, "/"), documentId: entry.documentId ?? "" }));
   // Still in the folder (moved inside it keeps the same document).
   if (entries.some((entry) => entry.documentId === file.doc)) return false;
   const now = entries.find((entry) => entry.relative === file.fileName);

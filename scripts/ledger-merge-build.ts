@@ -17,7 +17,7 @@
  *
  * The old interview's conversation (its session and messages) is not brought: a second, completed interview would be read by the
  * portrait and the opportunity agent as the current one. It stays in the hosted pack and in the copy the server makes before applying.
- * The rows of this computer that never leave it (§3) are taken out first: `mirrorLocalSetting` settings and `activity_segments`.
+ * The rows of this computer that never leave it (§3) are taken out first: `mirrorLocalSetting` settings and `DEVICE_LOCAL_TABLES`.
  *
  *   pnpm exec tsx scripts/ledger-merge-build.ts --local-data <dir> --hosted-db <crossline.db> --hosted-workspace <id>
  *     --to-email <address> --out <crossline-transfer.tgz> [--local-workspace <id>] [--extra-db <db> --extra-workspace <id> [--extra-data <dir>]]
@@ -28,7 +28,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { MACHINE_SETTINGS, mirrorLocalSetting } from "../packages/db/src/index";
+import { DEVICE_LOCAL_TABLES, MACHINE_SETTINGS, mirrorLocalSetting } from "../packages/db/src/index";
 
 type Row = Record<string, unknown>;
 type Db = { prepare: (sql: string) => { all: (...a: unknown[]) => Row[]; get: (...a: unknown[]) => Row | undefined; run: (...a: unknown[]) => { changes: number } };
@@ -94,9 +94,10 @@ m.transaction(() => {
   // What never leaves this computer (§3).
   const removedSettings = localRows("settings").map((row) => String(row.key)).filter((key) => mirrorLocalSetting(key) && !machine(key));
   for (const key of removedSettings) m.prepare("DELETE FROM settings WHERE workspace_id = ? AND key = ?").run(localWs, key);
-  const removedSegments = m.prepare("DELETE FROM activity_segments WHERE workspace_id = ?").run(localWs).changes;
   counts.settings_removed_local = { brought: 0, skipped: removedSettings.length };
-  counts.activity_segments_removed_local = { brought: 0, skipped: removedSegments };
+  // A ledger older than migration 30 has no folder tables yet (its folder indexes are machine settings, kept as such above).
+  for (const table of DEVICE_LOCAL_TABLES.filter((name) => m.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name)))
+    counts[`${table}_removed_local`] = { brought: 0, skipped: m.prepare(`DELETE FROM ${table} WHERE workspace_id = ?`).run(localWs).changes };
 })();
 const serverDb = h;
 for (const source of sources) {

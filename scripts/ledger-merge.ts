@@ -17,7 +17,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { MACHINE_SETTINGS } from "../packages/db/src/index";
+import { DEVICE_LOCAL_TABLES, MACHINE_SETTINGS } from "../packages/db/src/index";
 
 const arg = (name: string) => { const index = process.argv.indexOf(`--${name}`); return index > 0 ? process.argv[index + 1] : undefined; };
 const need = (name: string) => arg(name) ?? (() => { throw new Error(`missing --${name}`); })();
@@ -49,7 +49,7 @@ const CATEGORIES: Array<{ id: string; label: string; tables: string[]; choice: s
 /** Never merged: identity, usage counted by the site, leases, invites, counters (renumbered). */
 /** Rows every ledger seeds for itself (templates, the first plan version): equal keys there are no conflict and nothing is brought. */
 const SEEDED = new Set(["milestone_templates", "plan_versions"]);
-const NEVER = ["workspaces", "workspace_members", "principals", "device_leases", "tailscale_bindings", "beta_invites", "model_usage", "workspace_counters", "activity_segments"];
+const NEVER = ["workspaces", "workspace_members", "principals", "device_leases", "tailscale_bindings", "beta_invites", "model_usage", "workspace_counters", ...DEVICE_LOCAL_TABLES];
 
 const LABELS = ["title", "intent", "file_name", "slot", "key", "text", "day", "name"];
 
